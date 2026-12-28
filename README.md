@@ -5,6 +5,8 @@
 
 A web UI framework for [Blood](https://github.com/anomalyco/blood), built on signals. When a value changes, only the parts of the page that read it are updated.
 
+[See it running](https://kiranvm143.github.io/platelix/) · [Guide](docs/guide.md) · [For coding agents](docs/PLATELIX.md) · [What comes next](docs/roadmap.md)
+
 > [!WARNING]
 > Platelix is new, and Blood itself is pre-alpha. Use it to experiment, not in production.
 
