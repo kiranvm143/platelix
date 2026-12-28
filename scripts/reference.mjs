@@ -13,6 +13,7 @@ for (const f of files) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     if (l.startsWith("///")) { doc.push(l.slice(4)); continue; }
+    if (l.startsWith("@derive")) continue;
     const made = /^pub fn (?:(\w+)\.)?(\w+)/.exec(l);
     if (made) {
       let sig = l;
@@ -22,8 +23,8 @@ for (const f of files) {
       sig = sig.replace(/\s*\{(\s.*)?$/, "").replace(/^pub fn /, "").replaceAll(": std.Storable", "").replace(/ needs$| needs \{ std\.test\.Asserts \}/, "").replace(/\(\s+/, "(").replace(/,\s*\)/, ")");
       const owner = made[1] ?? "platelix";
       // Written as it is called: v.when(...), not View.when<S>(mut v: View<S>, ...).
-      const dot = { View: "v", Reader: "r", Cx: "cx", Page: "p", Parts: "parts" }[owner];
-      sig = sig.replace(/^(\w+)\.(\w+)(?:<[^>]*>)?\((mut )?_?\w+: (?:View|Reader|Cx|Page|Parts)(?:<\w+>)?(?:, )?/, (_, o, n) => `${dot}.${n}(`);
+      const dot = { View: "v", Reader: "r", Cx: "cx", Page: "p", Parts: "parts", Names: "n" }[owner];
+      sig = sig.replace(/^(\w+)\.(\w+)(?:<[^>]*>)?\((mut )?_?\w+: (?:View|Reader|Cx|Page|Parts|Names)(?:<\w+>)?(?:, )?/, (_, o, n) => `${dot}.${n}(`);
       if (!fns.has(owner)) fns.set(owner, []);
       fns.get(owner).push({ name: made[2], sig, doc: doc.join(" ") });
     }
@@ -37,7 +38,8 @@ for (const f of files) {
   }
 }
 // The engine's own doors, which exports.blood and the driver use.
-const INNER = new Set(["View.with_data", "View.mount", "View.event", "View.frame", "View.new", "View.state", "Cx.new"]);
+const INNER = new Set(["View.with_data", "View.mount", "View.event", "View.frame", "View.new", "View.state", "Cx.new",
+  "Watched.open", "Watched.begin", "Watched.event", "Watched.frame", "Watched.ask", "Watched.answer"]);
 const link = (s) => s.replace(/\[\[([\w.]+)\]\]/g, "`$1`");
 const GROUPS = [
   ["View", "`v`: building the page", "Elements: `" + tags.map((t) => "v." + t).join("`, `") + "`, each with a body `{ v => ... }`. For any other, `v.el(\"tag\") { v => ... }`."],
@@ -45,6 +47,7 @@ const GROUPS = [
   ["Cx", "`cx`: changing things, in `init`, handlers and `derive`", ""],
   ["Parts", "`Parts`: state of a component's copies", ""],
   ["platelix", "Plain functions, called as `platelix.name(...)`", ""],
+  ["Names", "`Names`: what `p.watch` gives you, to name signals", ""],
   ["Page", "`Page`: driving an app in a test", "The page an app shows, used by the names a person sees."],
 ];
 let out = read("docs/reference.head.md");
@@ -58,7 +61,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 
 `;
 out += "## Types\n\n";
-for (const t of types.filter((t) => !["View", "Reader", "Cx", "Page"].includes(t.name))) out += `- \`${t.name}\`: ${link(t.doc)}${t.fields.length ? ` Fields: \`${t.fields.join("`, `")}\`.` : ""}\n`;
+for (const t of types.filter((t) => !["View", "Reader", "Cx", "Page", "Watched"].includes(t.name))) out += `- \`${t.name}\`: ${link(t.doc)}${t.fields.length ? ` Fields: \`${t.fields.join("`, `")}\`.` : ""}\n`;
 for (const [owner, title, note] of GROUPS) {
   out += `\n## ${title}\n\n${note ? note + "\n\n" : ""}`;
   for (const f of fns.get(owner) ?? []) if (!INNER.has(`${owner}.${f.name}`)) out += `- \`${f.sig}\`${f.doc ? `  \n  ${link(f.doc)}` : ""}\n`;

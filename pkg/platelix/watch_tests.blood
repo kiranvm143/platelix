@@ -1,0 +1,211 @@
+namespace platelix
+
+// An app with one of everything that a slot can be.
+struct Thing { on: Signal<bool>, twice: Signal<u64> }
+
+struct WState {
+    n: Signal<u64>
+    double: Signal<u64>
+    sum: Signal<u64>
+    ids: Signal<Vec<u64>>
+    things: Map<u64, Thing>
+    pick: Choice
+    unread: Signal<u64>
+    secret: Signal<str>
+    parts: Parts<Signal<u64>>
+}
+
+fn w_init(mut cx: Cx) -> WState {
+    let things: Map<u64, Thing> = Map.new()
+    for i in 1u64..=3 { things.insert(i, Thing { on: cx.signal(false), twice: cx.signal(0) }) }
+    WState {
+        n: cx.signal(1), double: cx.signal(0), sum: cx.signal(0), ids: cx.signal([1, 2, 3]), things: move things, pick: cx.choice(),
+        unread: cx.signal(0), secret: cx.signal(""), parts: Parts.new(),
+    }
+}
+
+fn w_on(s: WState, mut r: Reader, id: u64) -> bool { match s.things.get_view(id) { .Some(t) => r.get(t.on), .None => false } }
+
+fn w_app(mut v: View<WState>) {
+    v.main { v =>
+        v.derive { s, r, cx => cx.set(mut s.double, r.get(s.n) * 2) }
+        v.derive { s, r, cx => cx.set(mut s.sum, r.get(s.n) + r.get(s.double)) }
+        v.title { s, r => "n is ${r.get(s.n)}" }
+        v.button { v =>
+            v.text("Up")
+            v.on_click { s, cx => cx.update(mut s.n) { n => n += 1 } }
+        }
+        v.button { v =>
+            v.text("Same")
+            v.on_click { s, cx => cx.set(mut s.n, cx.peek(s.n)) }
+        }
+        v.button { v =>
+            v.text("Unread")
+            v.on_click { s, cx => cx.update(mut s.unread) { n => n += 1 } }
+        }
+        v.button { v =>
+            v.text("Turn")
+            v.on_click { s, cx => cx.update(mut s.ids) { ids => ids = if ids[0] == 1 { [3, 4, 1] } else { [1, 2, 3] } } }
+        }
+        v.p { v =>
+            v.bind("title") { s, r => "${r.get(s.n) / 10}" }
+            v.bind_opt("aria-sort") { s, r => if r.get(s.n) > 2 { .Some("=up") } else { .None } }
+            v.flag("hidden") { s, r => r.get(s.n) > 100 }
+            v.show { s, r => "${r.get(s.sum)}" }
+        }
+        v.input { v =>
+            v.attr("type", "password")
+            v.attr("aria-label", "Secret")
+            v.value { s, r => r.get(s.secret) }
+            v.on_input { s, cx => cx.set(mut s.secret, cx.input()) }
+        }
+        v.ul { v =>
+            v.each({ s, r => r.get(s.ids) }) { v, id =>
+                v.derive { s, r, cx =>
+                    let n = r.get(s.n)
+                    if s.things.index_of_opt(id) is .Some(at) { s.things.with_value_mut(at) { t => cx.set(mut t.twice, n * id) } }
+                }
+                v.li { v =>
+                    v.bind("class") { s, r => if r.chosen(s.pick, id) { "on" } else { "" } }
+                    v.button { v =>
+                        v.on_click { s, cx =>
+                            cx.choose(mut s.pick, id)
+                            if s.things.index_of_opt(id) is .Some(at) { s.things.with_value_mut(at) { t => cx.update(mut t.on) { x => x = !x } } }
+                        }
+                        v.show { s, r => "Row $id${if w_on(s, mut r, id) { " on" } else { "" }}" }
+                    }
+                    v.when({ s, r => w_on(s, mut r, id) }) { v =>
+                        v.b { v => v.show { s, r => match s.things.get_view(id) { .Some(t) => "twice ${r.get(t.twice)}", .None => "" } } }
+                    }
+                }
+            }
+        }
+        v.component({ s, cx, me => s.parts.open(me, cx.signal(0)) }) { v, me =>
+            v.button { v =>
+                v.on_click { s, cx => s.parts.edit(me) { n => cx.update(mut n) { x => x += 1 } } }
+                v.show { s, r => "Part ${r.get(s.parts.at(me))}" }
+            }
+        }
+    }
+}
+
+fn w_names(s: WState, mut n: Names) {
+    n.add("n", s.n)
+    n.add("double", s.double)
+    n.add("sum", s.sum)
+    n.add("ids", s.ids)
+    n.add("pick", s.pick)
+    n.add("secret", s.secret)
+    n.add("parts", s.parts)
+    for id in s.things.keys_view() {
+        if s.things.get_view(id) is .Some(t) {
+            n.add("things[$id].on", t.on)
+            n.add("things[$id].twice", t.twice)
+        }
+    }
+}
+
+fn watched() -> Page<WState> needs { std.test.Asserts } {
+    let p = Page.open(w_init, w_app, "/")
+    p.watch(w_names)
+    p
+}
+
+test "each run says what ran, why, who set what it follows, and what came of it" {
+    let p = watched()
+    p.press("Up")
+    assert p.why() == r#"click on <button> "Up"
+  The handler changed n.
+  - derived value of double: it set double. Why: n, set by the handler
+  - derived value of sum: it set sum. Why: n, set by the handler
+  - derived value of things[1].twice: it set things[1].twice. Why: n, set by the handler
+  - derived value of things[2].twice: it set things[2].twice. Why: n, set by the handler
+  - derived value of things[3].twice: it set things[3].twice. Why: n, set by the handler
+  - derived value of sum: it set nothing new. Why: double, set by derived value of double
+  - title of the tab: "n is 1" became "n is 2". Why: n, set by the handler
+  - attribute title of <p> "6": the same as before, so the page was left alone. Why: n, set by the handler
+  - attribute aria-sort of <p> "6": the same as before, so the page was left alone. Why: n, set by the handler
+  - attribute hidden of <p> "6": the same as before, so the page was left alone. Why: n, set by the handler
+  - text of <p> "6": "3" became "6". Why: sum, set by derived value of sum
+  12 others did not run: nothing they follow changed.
+"#
+    p.press("Up")
+    let sort = p.notes()[0].ran.filter { r => r.kind == "attribute aria-sort" }
+    assert sort[0].was == "(none)" && sort[0].now == "=up"
+}
+
+test "a handler that changes nothing, or something nobody reads, says so" {
+    let p = watched()
+    p.press("Same")
+    assert p.why().contains("The handler changed no signal")
+    p.press("Unread")
+    // It is in the state, but `w_names` leaves it out.
+    assert p.why().contains("(no name) (nothing on the page follows it)")
+    p.leave()
+    assert p.why() == "No handler ran.\n"
+}
+
+test "without watch there are no notes" {
+    let p = Page.open(w_init, w_app, "/")
+    p.press("Up")
+    assert p.why().contains("call p.watch") && p.notes().is_empty()
+}
+
+test "lists say which rows came and went, and rows that are new or reused are known" {
+    let p = watched()
+    p.press("Row 2")
+    assert p.notes()[0].on == "<button> \"Row 2\""
+    assert p.why().contains("Why: pick (row 2), set by the handler")
+    assert p.why().contains("`each` or `when` in <li")
+    assert p.why().contains("what it holds was added")
+    p.press("Turn")
+    assert p.why().contains("1 added (4), 1 removed (2), put in another order")
+    // Row 4 is new and has no thing, and row 1 has moved.
+    p.press("Row 4")
+    assert p.why().contains("The handler changed pick.")
+    p.press("Turn")
+    p.press("Row 2 on")
+    assert p.why().contains("\"Row 2 on\" became \"Row 2\"")
+    p.press("Part 0")
+    assert p.why().contains("The handler changed parts[")
+    assert p.why().contains("\"Part 0\" became \"Part 1\"")
+}
+
+test "what is typed in a password field is not in the notes" {
+    let p = watched()
+    p.fill("Secret", "hunter2")
+    assert !p.why().contains("hunter2")
+    assert p.notes()[0].input == "(hidden)"
+    let all = std.json.encode(p.notes()[0])
+    assert !all.contains("hunter2")
+}
+
+/// The handlers on the page, in page order.
+fn hooks_of(dom: Dom) -> Vec<DomHook> {
+    let out: Vec<DomHook> = []
+    for at in dom_all(dom) { for h in dom.nodes[at.to_u64()].hooks { out.push(h.clone()) } }
+    out
+}
+
+test "watching changes nothing: every frame is the same" (seed: u64) {
+    let plain = View.new(w_init)
+    plain.mount(w_app)
+    let seen = View.new(w_init)
+    seen.mount(w_app)
+    let dom = Dom.new()
+    dom.apply(seen.frame().view_of())
+    let w = Watch.new()
+    w.start(mut seen, dom, w_names, w_app)
+    let chance = seed * 7919 + 13
+    for _ in 0..60 {
+        chance = (chance * 1103515245 + 12345) % 2147483648
+        let all = hooks_of(dom)
+        let h = all[(chance / 65536) % all.len()].clone()
+        plain.event(h.scope, h.slot, 0, "x$chance", w_app)
+        w.begin(dom, h.scope, h.slot, 0, "x$chance")
+        seen.event_by(mut w, h.scope, h.slot, 0, "x$chance", w_app)
+        assert plain.frame().view_of() == seen.frame().view_of()
+        dom.apply(seen.frame().view_of())
+        let _ = w.finish(mut seen, dom, w_names, w_app)
+    }
+}

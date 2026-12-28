@@ -1,0 +1,94 @@
+namespace platelix
+
+/// The names of signals. A signal knows only its number, so its name is the way to it from the
+/// app's state, such as `books[3].read`.
+pub struct Names {
+    priv all: Map<u64, str>
+}
+
+/// What [[Names.add]] takes: something that is, or holds, signals.
+pub trait Named {
+    fn name_in(x: Self, mut n: Names, path: str)
+}
+
+/// Call the signal, or everything with signals in it, `path`. For [[Page.watch]].
+pub fn Names.add<T: Named>(mut n: Names, path: str, x: T) { x.name_in(mut n, path) }
+
+impl<T> Named for Signal<T> {
+    fn name_in(x: Signal<T>, mut n: Names, path: str) { n.all.insert(x.id.to_u64(), path.clone()) }
+}
+impl Named for Choice {
+    fn name_in(x: Choice, mut n: Names, path: str) { n.all.insert(x.id.to_u64(), path.clone()) }
+}
+impl Named for Field {
+    fn name_in(x: Field, mut n: Names, path: str) {
+        n.add("$path.text", x.text)
+        n.add("$path.error", x.error)
+        n.add("$path.fault", x.fault)
+        n.add("$path.shown", x.shown)
+    }
+}
+impl Named for Form {
+    fn name_in(x: Form, mut n: Names, path: str) {
+        n.add("$path.busy", x.busy)
+        n.add("$path.error", x.error)
+    }
+}
+impl Named for Route {
+    fn name_in(x: Route, mut n: Names, path: str) {
+        n.add("$path.path", x.path)
+        n.add("$path.query", x.query)
+    }
+}
+impl<T> Named for Cache<T> {
+    fn name_in(x: Cache<T>, mut n: Names, path: str) {
+        n.add("$path.known", x.known)
+        for e in x.all {
+            n.add("$path[${e.url}]", e.value)
+            n.add("$path[${e.url}].failed", e.failed)
+            n.add("$path[${e.url}].busy", e.busy)
+        }
+    }
+}
+impl Named for Picker {
+    fn name_in(x: Picker, mut n: Names, path: str) {
+        n.add("$path.text", x.text)
+        n.add("$path.chosen", x.chosen)
+        n.add("$path.offered", x.offered)
+        n.add("$path.open", x.open)
+        n.add("$path.at", x.at)
+        n.add("$path.error", x.error)
+    }
+}
+impl Named for Order {
+    fn name_in(x: Order, mut n: Names, path: str) {
+        n.add("$path.by", x.by)
+        n.add("$path.down", x.down)
+    }
+}
+impl Named for Toasts {
+    fn name_in(x: Toasts, mut n: Names, path: str) {
+        n.add("$path.all", x.all)
+        n.add("$path.next", x.next)
+    }
+}
+impl Named for LongList {
+    fn name_in(x: LongList, mut n: Names, path: str) {
+        n.add("$path.moved", x.moved)
+        n.add("$path.shown", x.shown)
+    }
+}
+impl<T: Named> Named for Vec<T> {
+    fn name_in(x: Vec<T>, mut n: Names, path: str) { for i in 0..x.len() { n.add("$path[$i]", x[i]) } }
+}
+impl<T: Named> Named for Option<T> {
+    fn name_in(x: Option<T>, mut n: Names, path: str) { if x is .Some(y) { n.add(path, y) } }
+}
+impl<K: Eq + std.Hash + std.Show, T: Named> Named for Map<K, T> {
+    fn name_in(x: Map<K, T>, mut n: Names, path: str) {
+        for k in x.keys_view() { if x.get_view(k) is .Some(y) { n.add<T>("$path[$k]", y) } }
+    }
+}
+impl<T: Named> Named for Parts<T> {
+    fn name_in(x: Parts<T>, mut n: Names, path: str) { n.add(path, x.all) }
+}

@@ -21,4 +21,5 @@ node tests/server.mjs
 node tests/stream.mjs
 node tests/security.mjs
 node tests/cli.mjs
+node tests/tools.mjs
 for seed in 1 2 3; do SEED=$seed node tests/stress.mjs; done

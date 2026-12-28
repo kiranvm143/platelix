@@ -18,6 +18,8 @@ pub struct Page<S> {
     priv cursor: Option<u32>
     priv edited: bool
     priv files: u32
+    /// One, after [[Page.watch]].
+    priv noted: Vec<Noted<S>>
 }
 
 /// A request that is waiting for [[Page.answer]].
@@ -39,7 +41,7 @@ pub fn Page.open<S: std.Storable>(init: (mut Cx) -> S, app: fn(mut View<S>) -> (
 pub fn Page.open_with<S: std.Storable>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), address: str) -> Page<S> needs { std.test.Asserts } {
     let p = Page<S> {
         v: View.with_data(init, data), app: app, dom: Dom.new(), steps: [dom_address(address)], step: 0, title: "", said: [],
-        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0,
+        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0, noted: [],
     }
     p.v.mount { v => app(mut v) }
     p.dom.apply(p.v.frame().view_of())
@@ -735,6 +737,10 @@ priv fn Page.data_value<S: std.Storable>(p: Page<S>, from: u32) -> str {
 }
 
 priv fn Page.run<S: std.Storable>(mut p: Page<S>, h: DomHook, input: str, status: u32) {
+    if p.noted.len() > 0 {
+        p.noted[0].run(mut p.v, p.app, mut p.dom, h, input, status)
+        return
+    }
     drive(mut p.v, p.app, h.scope, h.slot, status, input)
     p.dom.apply(p.v.frame().view_of())
 }
@@ -781,6 +787,7 @@ priv fn Page.settle<S: std.Storable>(mut p: Page<S>) {
     }
     let live = p.streams.filter { a => p.dom.replies.any({ h => h.name == a.tag }) }
     p.streams = move live
+    if p.noted.len() > 0 { p.noted[0].end() }
 }
 
 priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {

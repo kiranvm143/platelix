@@ -16,3 +16,17 @@ test "tasks are added, ticked off and removed" {
     p.expect_gone("Milk")
     p.expect("1 left")
 }
+
+test "ticking a task off touches its own row and the count" {
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("New task", "Milk")
+    p.press("Add")
+    p.watch { s, n =>
+        n.add("left", s.left)
+        for id in s.items.keys_view() { if s.items.get_view(id) is .Some(i) { n.add("items[$id].done", i.done) } }
+    }
+    p.press("Milk")
+    assert [r.kind.clone() for r in p.notes()[0].ran if r.changed] == ["attribute class", "attribute checked", "text"]
+    // `dbg(p.why())` prints all of it.
+    assert p.why().contains("text of <p> \"0 left\": \"1 left\" became \"0 left\". Why: left, set by the handler")
+}

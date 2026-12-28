@@ -120,7 +120,8 @@ pub fn View.mount<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
         v.next_node = ROOT + 1
         v.pass(.Build, view)
     }
-    v.settle(view)
+    let by = Plain {}
+    v.settle(mut by, view)
     for c in std.mem.take(mut v.cx.commands) { kept.push(c.clone()) }
     v.cx.commands = latest(kept)
     v.send_commands()
@@ -129,6 +130,12 @@ pub fn View.mount<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
 /// Run the handler at `scope`/`slot`, then refresh only what depends on what it changed.
 /// An event for a row that is already gone does nothing. `status` is for `on_reply`.
 pub fn View.event<S>(mut v: View<S>, scope: u32, slot: u32, status: u32, input: str, view: (mut View<S>) -> ()) {
+    let by = Plain {}
+    v.event_by(mut by, scope, slot, status, input, view)
+}
+
+/// The same, with the passes run by `by`.
+fn View.event_by<S, W: Around<S>>(mut v: View<S>, mut by: W, scope: u32, slot: u32, status: u32, input: str, view: (mut View<S>) -> ()) {
     v.ops.bytes.clear()
     if scope.to_u64() >= v.scopes.len() { return }
     if slot.to_u64() >= v.scopes[scope.to_u64()].slots.len() { return }
@@ -141,14 +148,14 @@ pub fn View.event<S>(mut v: View<S>, scope: u32, slot: u32, status: u32, input: 
     v.cx.input = input.clone()
     v.cx.status = status
     v.cx.part = 0
-    v.pass(.Dispatch { scope: scope, slot: slot }, view)
-    v.settle(view)
+    v.run(mut by, .Dispatch { scope: scope, slot: slot }, view)
+    v.settle(mut by, view)
     v.send_commands()
 }
 
 /// Bring the page up to date with every changed signal. Derived values are worked out first, so
 /// nothing on the page is written twice.
-priv fn View.settle<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
+priv fn View.settle<S, W: Around<S>>(mut v: View<S>, mut by: W, view: (mut View<S>) -> ()) {
     let steps: u32 = 0
     while v.cx.dirty.len() > 0 {
         v.round += 1
@@ -159,10 +166,33 @@ priv fn View.settle<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
             assert steps < 100
             v.fresh = std.mem.replace(mut v.cx.dirty, Map.new())
             for d in v.fresh.keys_view() { v.now.insert(d, 0) }
-            if v.derives { v.pass(.Settle, view) }
+            if v.derives { v.run(mut by, .Settle, view) }
             if v.cx.dirty.len() == 0 { break }
         }
-        v.pass(.Update, view)
+        v.run(mut by, .Update, view)
+    }
+}
+
+/// What goes on around each pass of an event. An app has [[Plain]], which is nothing and compiles to
+/// nothing; `platelix dev` and [[Page.watch]] have [[Watch]], which takes notes.
+trait Around<S> {
+    fn before(mut by: Self, mut v: View<S>, mode: Mode)
+    /// Answers whether to run the same pass once more.
+    fn after(mut by: Self, mut v: View<S>) -> bool
+}
+
+struct Plain {}
+
+impl<S> Around<S> for Plain {
+    fn before(mut _by: Plain, mut _v: View<S>, _mode: Mode) {}
+    fn after(mut _by: Plain, mut _v: View<S>) -> bool { false }
+}
+
+priv fn View.run<S, W: Around<S>>(mut v: View<S>, mut by: W, mode: Mode, view: (mut View<S>) -> ()) {
+    by.before(mut v, mode)
+    loop {
+        v.pass(mode, view)
+        if !by.after(mut v) { break }
     }
 }
 
@@ -233,7 +263,7 @@ fn latest(all: Vec<Command>) -> Vec<Command> {
     out
 }
 
-priv fn View.pass<S>(mut v: View<S>, mode: Mode, view: (mut View<S>) -> ()) {
+fn View.pass<S>(mut v: View<S>, mode: Mode, view: (mut View<S>) -> ()) {
     v.mode = mode
     v.scope = 0
     v.cursor = 0

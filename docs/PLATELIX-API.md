@@ -5,7 +5,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 ## Types
 
 - `Cache`: What the server said, by address. Any number of parts may ask for the same address; it is asked for once. `T` is what an answer is decoded into.
-- `File`:  Fields: `id: u32`, `name: str`, `size: u64`, `kind: str`.
+- `File`: A file the person has chosen. The browser keeps its contents; the app has only this. Fields: `id: u32`, `name: str`, `size: u64`, `kind: str`.
 - `Field`: One text field: what is in it, what is wrong with it, and whether to say so yet. An error stays hidden until the person leaves the field or tries to submit.
 - `FieldView`: What a `View.field` shows. Fields: `id: str`, `text: str`, `error: str`.
 - `Form`: The state of one submission: whether it is on its way, and what went wrong with it as a whole.
@@ -14,17 +14,21 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Order`: Which column a table is sorted by, and which way.
 - `OrderView`: What a `View.sort_heading` shows. Make one yourself to keep the order in the address. Fields: `by: str`, `down: bool`.
 - `Toasts`: Short messages that show over the page for a while.
-- `Toast`:  Fields: `id: u64`, `text: str`, `action: str`.
+- `Toast`: One message. It goes by itself, unless it offers something to press. Fields: `id: u64`, `text: str`, `action: str`.
 - `ToastsView`: What a `View.toasts` shows. Fields: `id: str`, `all: Vec<Toast>`.
 - `LongList`: The state of a `View.long_list` or `View.long_rows`.
-- `LongView`:  Fields: `keys: Vec<u64>`, `places: Vec<u64>`, `before: str`, `after: str`, `total: u64`, `held: u64`, `held_top: str`, `go: str`.
+- `LongView`: The rows of a long list that exist now. Fields: `keys: Vec<u64>`, `places: Vec<u64>`, `before: str`, `after: str`, `total: u64`, `held: u64`, `held_top: str`, `go: str`.
+- `Names`: The names of signals. A signal knows only its number, so its name is the way to it from the app's state, such as `books[3].read`.
 - `Request`: A request that is waiting for `Page.answer`. Fields: `tag: str`, `method: str`, `url: str`, `body: str`.
 - `Route`: Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a search box that lives in the address does not touch parts that only follow the path.
 - `Signal`: A value the page can depend on. Fields are private, so every write goes through `Cx` and every tracked read goes through `Reader`; a change cannot be missed.
 - `Choice`: Which one of many is selected, open or current. Keys are the `u64` keys of a list; 0 is none.
-- `Part`: 
+- `Part`: One running copy of a component. Only `View.component` makes them.
 - `Parts`: State owned by the running copies of a component. Keep one in the app's state per component, and fill it from `View.component`. A closed part's state is dropped when its place is reused.
 - `ServerPage`: A page a server has rendered, and what it is still waiting for. Fields: `html: str`, `needs: Vec<str>`.
+- `Note`: What one event did. Fields: `event: str`, `on: str`, `node: u32`, `input: str`, `changed: Vec<NoteSignal>`, `ran: Vec<NoteRun>`, `rest: u64`, `text: str`.
+- `NoteSignal`: A signal that changed, who changed it, and how many things on the page follow it. Fields: `name: str`, `by: str`, `followers: u64`.
+- `NoteRun`: Something that ran because of the event. `now` is empty when it came to the same as before. Fields: `kind: str`, `on: str`, `node: u32`, `because: Vec<NoteSignal>`, `changed: bool`, `was: str`, `now: str`, `set: Vec<str>`.
 
 ## `v`: building the page
 
@@ -331,6 +335,11 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
 - `data_script(json: str) -> str`  
   Carries JSON to the browser, where `mount` finds it and `init` reads it. JSON only: `<` is written as an escape, which JSON strings undo and other formats do not.
 
+## `Names`: what `p.watch` gives you, to name signals
+
+- `n.add(path: str, x: T)`  
+  Call the signal, or everything with signals in it, `path`. For `Page.watch`.
+
 ## `Page`: driving an app in a test
 
 The page an app shows, used by the names a person sees.
@@ -403,3 +412,9 @@ The page an app shows, used by the names a person sees.
   The app's state, for what the page does not show.
 - `p.outline() -> str`  
   The page as an indented outline, one thing to a line. To see it, write `dbg(p.outline())` and then `assert false`: Blood prints nothing from a test that passes.
+- `p.watch(names: fn(S, mut Names) -> ())`  
+  Take notes from here on, for `Page.why`. A signal has no name of its own, so give the ones you want to read about: `p.watch { s, n => n.add("left", s.left) }`. `n.add` takes a signal, a `Field`, a `Cache` or any other part of the state that Platelix made, and lists and maps of them. `p.watch { _, _ => {} }` names none.
+- `p.why() -> str`  
+  Why the page changed, or did not: every handler that ran in the last thing the test did, what it changed, and what ran because of that. `Page.watch` first. To read it, `dbg(p.why())` and then `assert false`.
+- `p.notes() -> Vec<Note>`  
+  `Page.why` as data.
