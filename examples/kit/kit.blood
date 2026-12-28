@@ -11,7 +11,6 @@ pub struct State {
     pub undo: platelix.Signal<u64>
     pub next: platelix.Signal<u64>
     pub person: platelix.Picker
-    pub problem: platelix.Signal<str>
     pub more: platelix.Picker
     pub order: platelix.Order
     pub tab: platelix.Signal<str>
@@ -27,7 +26,7 @@ pub fn init(mut cx: platelix.Cx) -> State {
     let first: Vec<Member> = [Member { id: 1, name: "Priya", role: "Owner" }, Member { id: 2, name: "Dev", role: "Viewer" }]
     State {
         members: cx.signal(move first), shown: cx.signal([]), before: cx.signal([]), undo: cx.signal(0), next: cx.signal(3)
-        person: cx.picker(""), problem: cx.signal(""), more: cx.picker(""), order: cx.order("Name")
+        person: cx.picker(""), more: cx.picker(""), order: cx.order("Name")
         tab: cx.signal("Members"), asking: cx.signal(false), toasts: cx.toasts()
     }
 }
@@ -45,17 +44,17 @@ fn ordered(s: State, mut r: platelix.Reader) -> Vec<u64> {
 fn add(mut s: State, mut cx: platelix.Cx) {
     let name = cx.picked(s.person)
     if name.is_empty() {
-        cx.set(mut s.problem, "Pick a person from the list.")
+        cx.refuse(mut s.person, "Pick a person from the list.")
+        cx.focus_error()
         return
     }
     if cx.peek(s.members).any({ m => m.name == name }) {
-        cx.set(mut s.problem, "$name is already a member.")
+        cx.refuse(mut s.person, "$name is already a member.")
         return
     }
     let id = cx.peek(s.next)
     cx.set(mut s.next, id + 1)
     cx.update(mut s.members) { all => all.push(Member { id: id, name: name.clone(), role: role_of(name) }) }
-    cx.set(mut s.problem, "")
     cx.set_picker(mut s.person, "")
     cx.toast(mut s.toasts, "Added $name")
 }
@@ -118,17 +117,10 @@ pub fn app(mut v: platelix.View<State>) {
 
 fn members(mut v: platelix.View<State>) {
     v.form { v =>
+        v.attr("novalidate", "")
         v.on_submit { s, cx => add(mut s, mut cx) }
-        v.combobox("Person", { s, r => r.picker(s.person) }) { s, cx =>
-            let _ = cx.pick(mut s.person)
-            cx.set(mut s.problem, "")
-        }
+        v.combobox("Person", { s, r => r.picker(s.person) }) { s, cx => let _ = cx.pick(mut s.person) }
         v.button { v => v.text("Add") }
-    }
-    v.p { v =>
-        v.attr("class", "error")
-        v.attr("role", "alert")
-        v.show { s, r => r.get(s.problem) }
     }
     v.table { v =>
         v.thead { v =>

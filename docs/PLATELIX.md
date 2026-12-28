@@ -66,7 +66,7 @@ v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
 }
 
 v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }
-v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }   // then r.picked(s.city)
+v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }   // picked: r.picked(s.city); error: cx.refuse(mut s.city, "...")
 
 v.tabs("Account", ["Profile", "Billing"], { s, r => r.get(s.tab) }) { s, cx => cx.set(mut s.tab, cx.input()) }
 v.tab_panel("Account", "Profile", { s, r => r.get(s.tab) }) { v => profile(mut v) }          // one for each name

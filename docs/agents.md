@@ -28,16 +28,22 @@ The small model shipped three faulty apps on 0.6. It had no way to try them, and
 - **We corrected the judge once.** It read hidden screen reader text as if it were on the page, and marked that repeat run 19 of 20. We judged every app again with the correction, and no other result changed.
 - **It says nothing about other frameworks.** We have not run these tasks on any.
 
+## With 0.8
+
+Two single runs of the small model on 0.8, just before release. An order desk with tabs, a menu, a search field with suggestions, sorting and Undo met 17 of 17 requirements, for 116,000 tokens. The stock table met 20 of 20 again. We tried the order desk on 0.7 too, but stopped that run before the agent had finished, so there is no fair comparison to give.
+
 ## What the agents found
 
 Each was asked for a blunt list of what confused it. These led to changes in 0.7:
 
 | They said | Now |
 | --- | --- |
-| There are no docs, so I read the source | One file, `PLATELIX.md`, in every project |
+| There are no docs, so I read the source | `PLATELIX.md` in every project |
 | I cannot test without counting slot numbers | `platelix.Page` uses the names a person sees |
 | An attribute cannot be taken off | `v.bind_opt` |
 | A second `set_query` undoes the first | They add up |
 | A row that moves loses the cursor | It keeps it |
 | I cannot tell in a handler whether the form is on its way | `cx.busy` |
 | A timer cannot be called off | `cx.stop` |
+| The guide is too long to read in one go | Half as long since 0.8, with the function list in a file to search |
+| A combobox has nowhere to show an error | `cx.refuse` |

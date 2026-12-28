@@ -5,11 +5,12 @@
 A component kit. Each part has the roles and keys of the ARIA Authoring Practices, works in tests without a browser, and is audited with axe-core in light and dark. An app that does not use the kit does not carry it.
 
 - **Menu** with `v.menu`: arrows, Home, End, first letters and Escape.
-- **Combobox** with `v.combobox`: suggestions as the person types, from a list or a server.
+- **Combobox** with `v.combobox`: suggestions as the person types, from a list or a server, and an error under it with `cx.refuse`.
 - **Tabs** with `v.tabs` and `v.tab_panel`: the open one in a signal or in the address.
 - **Sortable headings** with `v.sort_heading`.
 - **Toasts** with `v.toasts` and `cx.toast`: they wait under the pointer, and can offer "Undo".
 - **Looks** in `css/kit.css`, which new projects get as `public/kit.css`. Light, dark and high contrast.
+- **A shorter guide for agents.** `PLATELIX.md` is half as long, and `PLATELIX-API.md` lists every function, to search rather than read.
 - `data-keys` on an element lists the keys the app handles in place of the browser. `data-value` on a child tells a handler further out, such as one on a list, what was pressed.
 
 In tests, `p.key("Enter")` now presses the button that has the cursor.

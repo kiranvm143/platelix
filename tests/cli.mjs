@@ -176,7 +176,7 @@ try {
   rmSync(join(root, "public", "leak.txt"));
   assert.ok(run(root, "build").ok);
   assert.ok(run(root, "build").ok, "a second build replaces the first");
-  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.wasm", "index.html", "platelix.js", "start.js", "style.css"]);
+  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.wasm", "index.html", "kit.css", "platelix.js", "start.js", "style.css"]);
   dist = http.createServer((q, r) => {
     const name = q.url === "/" ? "index.html" : q.url.slice(1), file = join(root, "dist", name);
     if (!readdirSync(join(root, "dist")).includes(name)) return r.writeHead(404).end();

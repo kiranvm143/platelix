@@ -32,6 +32,7 @@ pub struct Picker {
     priv open: Signal<bool>
     /// The place of the item in use, from 1; 0 for none.
     priv at: Signal<u64>
+    priv error: Signal<str>
 }
 
 /// What a [[View.menu]] or a [[View.combobox]] shows.
@@ -41,20 +42,24 @@ pub struct PickerView {
     pub offered: Vec<str>
     pub open: bool
     pub at: u64
+    pub error: str
 }
 
 /// A closed one. `start` is the text a combobox begins with; use "" for a menu.
 pub fn Cx.picker(mut cx: Cx, start: str) -> Picker {
-    Picker { text: cx.signal(start.clone()), chosen: cx.signal(start.clone()), offered: cx.signal([]), open: cx.signal(false), at: cx.signal(0) }
+    Picker { text: cx.signal(start.clone()), chosen: cx.signal(start.clone()), offered: cx.signal([]), open: cx.signal(false), at: cx.signal(0), error: cx.signal("") }
 }
 
 /// What `v.menu` and `v.combobox` need to know.
 pub fn Reader.picker(mut r: Reader, p: Picker) -> PickerView {
-    PickerView { id: picker_id(p), text: r.get(p.text), offered: r.get(p.offered), open: r.get(p.open), at: r.get(p.at) }
+    PickerView { id: picker_id(p), text: r.get(p.text), offered: r.get(p.offered), open: r.get(p.open), at: r.get(p.at), error: r.get(p.error) }
 }
 
 /// What has been typed in a combobox, for working out what to offer.
 pub fn Reader.typed(mut r: Reader, p: Picker) -> str { r.get(p.text) }
+
+/// The same, inside a handler.
+pub fn Cx.typed(cx: Cx, p: Picker) -> str { cx.peek(p.text) }
 
 /// What was picked from the list of a combobox, or "" once the text has been changed by hand.
 pub fn Reader.picked(mut r: Reader, p: Picker) -> str { r.get(p.chosen) }
@@ -69,10 +74,14 @@ pub fn Cx.offer(mut cx: Cx, mut p: Picker, options: Vec<str>) {
     if cx.peek(p.at) > cx.peek(p.offered).len() { cx.set(mut p.at, 0) }
 }
 
+/// Show an error under a combobox, until the person changes it. [[Cx.focus_error]] finds it.
+pub fn Cx.refuse(mut cx: Cx, mut p: Picker, error: str) { cx.set(mut p.error, error.clone()) }
+
 /// Put `text` in a combobox and close it, as if it had been picked.
 pub fn Cx.set_picker(mut cx: Cx, mut p: Picker, text: str) {
     cx.set(mut p.text, text.clone())
     cx.set(mut p.chosen, text.clone())
+    cx.set(mut p.error, "")
     cx.set(mut p.open, false)
     cx.set(mut p.at, 0)
 }
@@ -114,6 +123,7 @@ pub fn Cx.pick(mut cx: Cx, mut p: Picker) -> Option<str> {
         PART_COMBO_TEXT => {
             cx.set(mut p.text, input)
             cx.set(mut p.chosen, "")
+            cx.set(mut p.error, "")
             cx.set(mut p.at, 0)
             cx.set(mut p.open, true)
         }
@@ -189,7 +199,8 @@ pub fn View.menu<S>(mut v: View<S>, label: str, items: Vec<str>, read: (S, mut R
 }
 
 /// A text field that suggests as the person types. They may also type something else: to accept
-/// only what is on the list, check that `r.picked` is not "".
+/// only what is on the list, check in the handler that `cx.picked` is not "", and call [[Cx.refuse]]
+/// if it is.
 ///
 /// `v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }`
 ///
@@ -211,6 +222,8 @@ pub fn View.combobox<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> Pic
     v.attr("autocomplete", "off")
     v.attr("aria-autocomplete", "list")
     v.attr("aria-controls", "$id-list")
+    v.attr("aria-describedby", "$id-error")
+    v.bind("aria-invalid") { s, r => if read(s, mut r).error.is_empty() { "false" } else { "true" } }
     v.value { s, r => read(s, mut r).text }
     v.bind("aria-expanded") { s, r => if is_offering(read(s, mut r)) { "true" } else { "false" } }
     v.bind_opt("aria-activedescendant") { s, r =>
@@ -227,6 +240,11 @@ pub fn View.combobox<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> Pic
     v.close_el(above)
 
     v.combo_list(id, label, read, act)
+    let above = v.open_el("p")
+    v.attr("id", "$id-error")
+    v.attr("class", "field-error")
+    v.show { s, r => read(s, mut r).error }
+    v.close_el(above)
     v.close_el(outer)
 }
 
@@ -380,7 +398,7 @@ pub struct OrderView {
     pub down: bool
 }
 
-/// Sorted upwards by the column labelled `by`.
+/// Sorted upwards by the column labelled `by`, or by none if it is "".
 pub fn Cx.order(mut cx: Cx, by: str) -> Order { Order { by: cx.signal(by.clone()), down: cx.signal(false) } }
 
 /// The order now, for [[View.sort_heading]] and for the `derive` that sorts.

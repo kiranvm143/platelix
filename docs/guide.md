@@ -301,7 +301,7 @@ v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
 }
 ```
 
-**A combobox** shows what `cx.offer` gave it, 50 at most. For a list you have, use `platelix.matching`; for a server's, ask with a `Cache` in the same `derive`. The person can also type something that is not on the list, and then `r.picked` is `""`.
+**A combobox** shows what `cx.offer` gave it, 50 at most. For a list you have, use `platelix.matching`; for a server's, ask with a `Cache` in the same `derive`. The person can also type something that is not on the list, and then `r.picked` is `""`. To refuse that, show an error under it with `cx.refuse(mut s.city, "Pick a city from the list.")`.
 
 **Toasts** go after six seconds, and wait while the pointer or the cursor is on them. One with a button stays until it is pressed or closed: `let id = cx.toast_with(mut s.toasts, "Removed Tea", "Undo")`, and `cx.toasted` answers `.Some(id)` when it is pressed. While a dialog is open nothing outside it can be reached, toasts included, so show what matters inside the dialog.
 

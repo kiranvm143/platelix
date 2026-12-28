@@ -10,7 +10,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `FieldView`: What a `View.field` shows. Fields: `id: str`, `text: str`, `error: str`.
 - `Form`: The state of one submission: whether it is on its way, and what went wrong with it as a whole.
 - `Picker`: The state of a `View.menu` or a `View.combobox`.
-- `PickerView`: What a `View.menu` or a `View.combobox` shows. Fields: `id: str`, `text: str`, `offered: Vec<str>`, `open: bool`, `at: u64`.
+- `PickerView`: What a `View.menu` or a `View.combobox` shows. Fields: `id: str`, `text: str`, `offered: Vec<str>`, `open: bool`, `at: u64`, `error: str`.
 - `Order`: Which column a table is sorted by, and which way.
 - `OrderView`: What a `View.sort_heading` shows. Make one yourself to keep the order in the address. Fields: `by: str`, `down: bool`.
 - `Toasts`: Short messages that show over the page for a while.
@@ -58,7 +58,7 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
 - `v.menu(label: str, items: Vec<str>, read: (S, mut Reader) -> PickerView, act: (mut S, mut Cx) -> ())`  
   A button that opens a list of things to do.  `v.menu("Actions", ["Rename", "Delete"], { s, r => r.picker(s.actions) }) { s, cx => if cx.pick(mut s.actions) is .Some(item) { ... } }`  Works with the arrow keys, Home, End, Escape and first letters.
 - `v.combobox(label: str, read: (S, mut Reader) -> PickerView, act: (mut S, mut Cx) -> ())`  
-  A text field that suggests as the person types. They may also type something else: to accept only what is on the list, check that `r.picked` is not "".  `v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }`  `v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }`
+  A text field that suggests as the person types. They may also type something else: to accept only what is on the list, check in the handler that `cx.picked` is not "", and call `Cx.refuse` if it is.  `v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }`  `v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }`
 - `v.tabs(label: str, names: Vec<str>, read: (S, mut Reader) -> str, pick: (mut S, mut Cx) -> ())`  
   A row of tabs. The name of the open one is kept in a text signal, or in the address.  `v.tabs("Account", ["Profile", "Billing"], { s, r => r.get(s.tab) }) { s, cx => cx.set(mut s.tab, cx.input()) }`  Put a `View.tab_panel` for each name after it. The arrow keys, Home and End move between them.
 - `v.tab_panel(label: str, name: str, read: (S, mut Reader) -> str, body: (mut View<S>) -> ())`  
@@ -209,16 +209,20 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The answer is in. `problem` is shown for the form as a whole; "" for none.
 - `cx.picker(start: str) -> Picker`  
   A closed one. `start` is the text a combobox begins with; use "" for a menu.
+- `cx.typed(p: Picker) -> str`  
+  The same, inside a handler.
 - `cx.picked(p: Picker) -> str`  
   The same, inside a handler.
 - `cx.offer(mut p: Picker, options: Vec<str>)`  
   Set what a combobox offers: the first 50 of `options`. Call it in a `derive`, with `matching` for a list you have, or with what a server found.
+- `cx.refuse(mut p: Picker, error: str)`  
+  Show an error under a combobox, until the person changes it. `Cx.focus_error` finds it.
 - `cx.set_picker(mut p: Picker, text: str)`  
   Put `text` in a combobox and close it, as if it had been picked.
 - `cx.pick(mut p: Picker) -> Option<str>`  
   The handler of a `View.menu` or a `View.combobox`. `.Some` with the item when one is picked.
 - `cx.order(by: str) -> Order`  
-  Sorted upwards by the column labelled `by`.
+  Sorted upwards by the column labelled `by`, or by none if it is "".
 - `cx.sort(mut o: Order)`  
   The handler of a `View.sort_heading`: sorts by that column, or turns the order round if it already did.
 - `cx.toasts() -> Toasts`  

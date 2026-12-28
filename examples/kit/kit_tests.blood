@@ -44,6 +44,9 @@ test "a person is picked from what is offered" {
     p.fill("Person", "somebody")
     p.key("Enter")
     p.expect("Pick a person from the list.")
+    assert p.focused() == "Person"
+    p.fill("Person", "d")
+    p.expect_gone("Pick a person")
     p.fill("Person", "dev")
     p.press("Dev")
     p.press("Add")
