@@ -22,8 +22,11 @@ try {
     // Halfway through a fade, text is pale. Judge what is there when it has ended.
     await page.evaluate(() => Promise.allSettled(document.getAnimations({ subtree: true }).map((a) => a.finished)));
     await page.evaluate(axe);
-    const found = await page.evaluate(async () => (await axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] })).violations
+    const look = () => page.evaluate(async () => (await axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] })).violations
       .map((v) => `${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.html.slice(0, 160)).join("\n    ")}`));
+    let found = await look();
+    // WebKit may not have painted the last change yet.
+    if (found.length) { await page.waitForTimeout(400); found = await look(); }
     if (found.length) problems.push(`${what}:\n  ${found.join("\n  ")}`);
     audits++;
   };

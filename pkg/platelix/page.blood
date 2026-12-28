@@ -312,7 +312,7 @@ pub fn Page.heading<S: std.Storable>(p: Page<S>) -> str {
     ""
 }
 
-/// The text of each list item, in order.
+/// The text of each list item, in order. For the rows of a table, see `Page.rows`.
 pub fn Page.items<S: std.Storable>(p: Page<S>) -> Vec<str> {
     [p.dom.text_in(at) for at in p.dom.under(p.dom.over()) if p.dom.role(at) == "listitem"]
 }

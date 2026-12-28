@@ -152,6 +152,9 @@ globalThis.__platelixTools ??= (() => {
       if (a.el === b.el) continue;
       const w = Math.min(a.r, b.r) - Math.max(a.l, b.l), h = Math.min(a.b, b.b) - Math.max(a.t, b.t);
       if (w > 4 && h > 2) add(`"${short(a.text)}" lies over "${short(b.text)}".`, b.el);
+      // Blood code puts no space between two elements, and a person easily forgets it.
+      const [left, right] = a.l < b.l ? [a, b] : [b, a];
+      if (h > 2 && w <= 0 && w > -1.5 && /[\p{L}\p{M}\p{N}]{2}$/u.test(left.text) && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}]/u.test(right.text)) add(`Two words run together: "${short(left.text.slice(-20))}" and "${short(right.text)}". Put a space between them, with v.text(" ") or a gap in the style.`, right.el);
     }
     for (const el of reach()) if (usable(el, false) && role(el) !== "gridcell" && !name(el)) add(`Something to ${["textbox", "combobox"].includes(role(el)) ? "fill in" : "press"} has no name: <${el.localName}>.`, el);
     for (const el of document.images) {

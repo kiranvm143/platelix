@@ -206,8 +206,9 @@ export async function trusted(root) {
 }
 
 /** The findings as text; empty when the project is sound. */
-export async function check(root) {
-  const found = await findings(root);
+export async function check(root, { typing = false } = {}) {
+  // Someone who is still writing may not have come to use a style yet.
+  const found = (await findings(root)).filter((f) => !typing || f.code !== "platelix_class_unused");
   return found.length ? print(found) : "";
 }
 
@@ -438,7 +439,6 @@ pub fn app(mut v: platelix.View<State>) {
         v.h1 { v => v.text("${name}") }
         v.button { v =>
             v.attr("type", "button")
-            v.attr("class", "count")
             v.on_click { s, cx => cx.update(mut s.count) { n => n += 1 } }
             v.show { s, r => "Clicked \${r.get(s.count)} times" }
         }
@@ -468,7 +468,7 @@ const START = `import { mount } from "/platelix.js";
 await mount(document.getElementById("app"), "/app.wasm");
 `;
 
-const SHEET = `.count { font-variant-numeric: tabular-nums; }
+const SHEET = `/* Styles for the Blood file of the same name. Plain elements get theirs from public/style.css. */
 `;
 
 const TEST = (name) => `namespace ${name}

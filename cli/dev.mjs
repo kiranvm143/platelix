@@ -87,7 +87,7 @@ export async function dev(root, port, log = console.log, { base = "", extra = nu
         again = null;
         if (code) {
           const t = performance.now();
-          try { error = await check(root) || await inspected(root, entry, wasm, log);
+          try { error = await check(root, { typing: true }) || await inspected(root, entry, wasm, log);
             if (!error) site = await pages(root, entry, pub, base);
             if (!error) half = await serverHalf(root, half, log, (path) => given(path), base); } catch (e) { error = e.message; }
           if (error) { log(`\n${error}\n\n${good ? "Still showing the last version that worked." : "Waiting for a fix."}`); tell(); continue; }

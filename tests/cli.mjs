@@ -246,7 +246,8 @@ try {
   await until("the new style", () => button.evaluate((b) => getComputedStyle(b).color === "rgb(1, 2, 3)").catch(() => false));
   // A style beside the code arrives too.
   const own = app.replace(".blood", ".css");
-  writeFileSync(own, `${readFileSync(own, "utf8")}.count { letter-spacing: 7px; }\n`);
+  writeFileSync(own, ".count { letter-spacing: 7px; }\n");
+  writeFileSync(app, first.replace("Clicked", "Tapped").replace(`v.attr("type", "button")`, `v.attr("type", "button")\n            v.class("count")`));
   await until("the app's own style", () => button.evaluate((b) => getComputedStyle(b).letterSpacing === "7px").catch(() => false));
   // And so does a text in another language, as soon as its file is saved.
   mkdirSync(join(root, "app", "words"));
@@ -260,6 +261,7 @@ try {
   await alert.getByText('"hi" is not translated').waitFor();
   assert.match(run(root, "check").out, /mr\.json:1: platelix_words_missing/);
   writeFileSync(app, first.replace("Clicked", "Tapped"));
+  writeFileSync(own, "");
   rmSync(join(root, "app", "words"), { recursive: true });
   rmSync(join(root, "app", "words.blood"));
   assert.deepEqual(errors, []);
@@ -297,7 +299,8 @@ try {
   writeFileSync(source, plainText);
 
   // --- styles ---
-  const sheet = source.replace(".blood", ".css"), looks = readFileSync(sheet, "utf8");
+  writeFileSync(source, plainText.replace(`v.attr("type", "button")`, `v.attr("type", "button")\n            v.class("count")`));
+  const sheet = source.replace(".blood", ".css"), looks = ".count { font-variant-numeric: tabular-nums; }\n";
   writeFileSync(sheet, looks.replaceAll(".count", ".cuont"));
   const wrongClass = JSON.parse(run(root, "check", "--json").out).findings;
   assert.deepEqual(wrongClass.map((f) => f.code).sort(), ["platelix_class_unknown", "platelix_class_unused"]);
