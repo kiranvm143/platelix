@@ -9,6 +9,7 @@ pub fn init(mut cx: platelix.Cx) -> State {
 
 fn hit(mut v: platelix.View<State>, tag: str, attr: str) {
     v.el(tag) { v => v.bind(attr) { s, r => r.get(s.x) } }
+    v.el(tag) { v => v.bind_opt(attr) { s, r => .Some(r.get(s.x)) } }
 }
 
 pub fn app(mut v: platelix.View<State>) {

@@ -145,6 +145,10 @@ fn sorted_page(mut v: View<Sorted>) {
             }
             v.text("Leave")
         }
+        v.button { v =>
+            v.bind("aria-pressed") { s, r => if r.get(s.down) { "true" } else { "false" } }
+            v.text("Down")
+        }
         v.div { v =>
             v.on_reply("two") { s, cx => cx.set(mut s.down, false) }
             v.show { s, r => r.query(s.route, "b") }
@@ -155,8 +159,10 @@ fn sorted_page(mut v: View<Sorted>) {
 test "an attribute that comes and goes, and two query fields at once" {
     let p = Page.open(sorted, sorted_page, "/list")
     assert p.html().contains("<th title=\"\">")
+    assert !p.ticked("Down")
     p.press("Number")
     assert p.html().contains("<th aria-sort=\"descending\">")
+    assert p.ticked("Down")
     assert p.address() == "/list?sort=id&dir=desc"
     assert p.rows() == ["No. 1 | 10", "No. 2 | 20", "No. 3 | 30"]
     p.press("Leave")

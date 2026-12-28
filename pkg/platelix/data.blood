@@ -192,5 +192,5 @@ pub fn Cx.listen(mut cx: Cx, tag: str, url: str) {
     cx.commands.push(.Listen { tag: tag.clone(), url: url.clone() })
 }
 
-/// Close a connection, or give up on a request or an upload.
+/// Close a connection, call off a timer, or give up on a request or an upload.
 pub fn Cx.stop(mut cx: Cx, tag: str) { cx.commands.push(.Stop(tag.clone())) }

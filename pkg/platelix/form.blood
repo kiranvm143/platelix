@@ -207,6 +207,9 @@ pub fn Cx.form(mut cx: Cx) -> Form { Form { busy: cx.signal(false), error: cx.si
 /// Is it on its way? For `disabled` on the button.
 pub fn Reader.busy(mut r: Reader, f: Form) -> bool { r.get(f.busy) }
 
+/// Is it on its way? For a handler.
+pub fn Cx.busy(cx: Cx, f: Form) -> bool { cx.peek(f.busy) }
+
 /// What went wrong with the form as a whole, or "".
 pub fn Reader.problem(mut r: Reader, f: Form) -> str { r.get(f.error) }
 

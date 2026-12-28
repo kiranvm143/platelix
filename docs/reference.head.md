@@ -30,6 +30,9 @@ Write a test for each thing the app must do, as in the apps below. `platelix.Pag
 - Pass on `mut s`, `mut cx`, `mut r`, `mut v`: `add(mut s, mut cx)`. On the left of a dot it is added for you.
 - `s` and `r` cannot be used twice in one call: `f(mut r, r.get(s.x))` is refused. Put the inner call in a `let` first.
 - A closure cannot give away something it captured: pass `x.clone()`.
+- What a `for` or `match` gives you is borrowed. To keep it or return it, use `x.clone()`.
+- Whole numbers are `u64`, `u32` or `i64`. There is no `usize`.
+- `cx.set` compares old and new, so a struct in a signal needs `@derive(std.Eq)`.
 - A trailing closure starts on the same line: `v.div { v =>`. When a call takes several closures, only the last may follow the parentheses.
 - `??` gives a default for a failure or `.None`: `std.num.parse_u64(s) ?? 0`. `try f()` turns a failure into a `Result`, and `(try f()).ok()` into an `Option`.
 - Text: `"${n} left"`, `s.trim()`, `s.contains(t)`, `s.split(",")`, `std.text.lower(s)`. A `str` has no `+`; use `s.push(t)` or `"$a$b"`.
@@ -37,7 +40,7 @@ Write a test for each thing the app must do, as in the apps below. `platelix.Pag
 - A list of numbers needs a type: `[1u64, 2, 3]`.
 - `std.num.parse_u64` refuses spaces and `_`, and accepts a leading `+`.
 - Sorting: `xs.sort()` for numbers, text and tuples; otherwise `xs.sort_by { a, b => b.hits.cmp(a.hits).then(a.name.cmp(b.name)) }`.
-- Lists: `xs.push(x)`, `xs.len()`, `xs.filter { x => ... }`, `xs.contains(x)`, `[f(x) for x in xs if ok(x)]`, `xs[i]`, `xs[i] = x`.
+- Lists: `xs.push(x)`, `xs.len()` (a `u64`), `std.text.join(words, ", ")`, `xs.filter { x => ... }`, `xs.contains(x)`, `[f(x) for x in xs if ok(x)]`, `xs[i]`, `xs[i] = x`.
 - `Map<u64, Item>`: `insert`, `remove`, `for id in m.keys() { ... }`, `get_view(id)` for an `Option` to read, and `with_value_mut(at) { item => ... }` to change, where `at` is `index_of_opt(id) ?? 0`.
 - JSON: `@derive(std.Json)`, `std.json.encode(x)`, and `(try std.json.decode<T>(text)).ok()`.
 - `blood guide language` prints more.
@@ -46,7 +49,7 @@ Write a test for each thing the app must do, as in the apps below. `platelix.Pag
 
 - **Fields.** `v.field` and `v.text_area` make `<div class="field">` with a `<label>`, the input and `<p class="field-error">`. An error shows once the person has left the field or submitted. Give a form `v.attr("novalidate", "")`, or the browser stops it with messages of its own.
 - **A field without a `Field`**, such as a search box: `v.label { v => v.text("Search"); v.input { v => v.value { s, r => ... }; v.on_input { s, cx => ... cx.input() ... } } }`.
-- **A refused form.** On a 422: `cx.finish(mut s.form, "")`, then `cx.fault(mut s.email, message)`, then `cx.focus_error()`.
+- **An answered form.** A form stays busy until `cx.finish`, so call it on every answer. On a 422: `cx.finish(mut s.form, "")`, then `cx.fault(mut s.email, message)`, then `cx.focus_error()`.
 - **The cursor.** After a page change it goes to the new `h1` by itself, and after a dialog closes, back to where it was. A row that moves keeps it. A `when` that closes and opens again makes new elements and loses it, so change an element with bindings instead of swapping it.
 - **Attributes that come and go**, such as `aria-sort`: `v.bind_opt`, which takes `.None`. `v.bind` with `""` leaves an empty attribute.
 - **Addresses.** `cx.go` adds a step for Back; `cx.redirect` and `cx.set_query` replace the current one. All three run `on_route` again once the handler is done; until then `cx.path` and `cx.query_of` give the old address.

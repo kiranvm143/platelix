@@ -53,6 +53,10 @@ try {
   await page.getByLabel("Search products").waitFor();
   await audit("shop, the list");
 
+  await open("ranking", "/?by=points");
+  await page.locator("[aria-sort]").waitFor();
+  await audit("ranking, sorted");
+
   // A new page is read from its heading; the first page leaves the cursor alone.
   await open("pages");
   const at = () => page.evaluate(() => document.activeElement.textContent);

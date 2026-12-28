@@ -38,5 +38,6 @@ test "a form on its way is not sent again" {
     cx.finish(mut f, "No luck.")
     let r = Reader { deps: [] }
     assert !r.busy(f)
+    assert !cx.busy(f)
     assert r.problem(f) == "No luck."
 }

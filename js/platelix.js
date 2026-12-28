@@ -233,7 +233,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     n.focus({ preventScroll: true });
   }
 
-  let speaker;
+  let speaker, spoken;
   function say(text) {
     speaker ??= document.body.appendChild(document.createElement("div"));
     if (!speaker.role) {
@@ -243,6 +243,9 @@ export async function mount(root, source, { data = document.getElementById("plat
     // Emptied first, so that the same words twice are said twice.
     speaker.textContent = "";
     setTimeout(() => { speaker.textContent = text; }, 100);
+    // Said by then, and otherwise found again by someone reading on to the end of the page.
+    clearTimeout(spoken);
+    spoken = setTimeout(() => { speaker.textContent = ""; }, 7000);
   }
 
   const modals = new Map(); // id -> what had the cursor before it opened
@@ -515,7 +518,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         case 30: say(str()); break;
         case 31: opening.push(u32()); break;
         case 27: stream(str(), str()); break;
-        case 28: stop(str()); break;
+        case 28: { const tag = str(); clearTimeout(timers.get(tag)); timers.delete(tag); stop(tag); break; }
         case 29: upload(u32(), str(), str(), str()); break;
         case 25: document.title = str(); break;
         case 22: {

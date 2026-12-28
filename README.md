@@ -49,6 +49,10 @@ node path/to/platelix/cli/platelix.mjs dev
 
 Open the address it prints and edit the app. The page reloads when you save, and a mistake shows over the page while the last good version keeps running. `platelix build` writes a `dist/` folder ready for any web server.
 
+## Made for coding agents
+
+Most Platelix apps will be written by agents and reviewed by people. So a new project comes with one file that explains everything, tests that run without a browser, and errors that say how to fix them. We gave five plain-language tasks to a small, cheap model and tested the results in a real browser: with 0.6 it met 79 of 85 requirements, and with 0.7 all 85. It is a small sample, and [the details](docs/agents.md) say what it does not show.
+
 ## What works
 
 - Signals, with dependencies tracked for you
@@ -80,18 +84,18 @@ The view function must also keep a fixed shape. An app that breaks the rule stop
 
 | Script time, ms (lower is better) | Platelix | Blood Web |
 | --- | ---: | ---: |
-| Create 1,000 rows | 9.23 | 13 |
-| Replace 1,000 rows | 15 | 15 |
-| Create 10,000 rows | 78 | 108 |
-| Change every 10th of 1,000 | 0.59 | 1.07 |
-| Change every 10th of 10,000 | 3.04 | 7.34 |
-| Swap two rows | 0.49 | 0.46 |
-| Select a row | 0.28 | 0.31 |
-| Remove a row | 0.37 | 0.41 |
-| Clear 1,000 rows | 4.84 | 4.95 |
-| **Download, gzip** | **36.2 KB** | **60.7 KB** |
+| Create 1,000 rows | 12 | 13 |
+| Replace 1,000 rows | 17 | 16 |
+| Create 10,000 rows | 83 | 122 |
+| Change every 10th of 1,000 | 0.65 | 1.17 |
+| Change every 10th of 10,000 | 3.82 | 8.38 |
+| Swap two rows | 0.52 | 0.52 |
+| Select a row | 0.33 | 0.34 |
+| Remove a row | 0.38 | 0.42 |
+| Clear 1,000 rows | 5.50 | 5.84 |
+| **Download, gzip** | **36.3 KB** | **60.7 KB** |
 
-Replacing and swapping rows are ties. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 57 ms against 64 ms with layout.
+Replacing and swapping rows are ties. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 59 ms against 66 ms with layout.
 
 Both apps show the same table, are built with `--opt z`, and are checked to give the same rows before timing. Medians of 15 runs in headless Chromium 159 on a shared 2-core cloud machine, 28 December 2026. Times moved by a third or more between runs there, so rerun it on yours: `BLOOD_WEB=path/to/blood-web sh bench/run.sh`. We wrote both apps, and corrections to the Blood Web one are welcome.
 

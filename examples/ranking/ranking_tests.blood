@@ -19,3 +19,13 @@ test "an address opens in its order" {
     let p = platelix.Page.open(init, app, "/?by=name&dir=desc")
     assert p.rows()[0] == "Zoya | 3 | +5"
 }
+
+test "a game that is stopped stays stopped" {
+    let p = platelix.Page.open(init, app, "/?by=points")
+    p.press("Start the game")
+    p.wait(700)
+    assert p.rows()[0] == "Zoya | 6 | +5"
+    p.press("Stop the game")
+    p.wait(5000)
+    assert p.rows()[0] == "Zoya | 6 | +5"
+}

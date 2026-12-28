@@ -6,13 +6,14 @@ pub struct State {
     pub players: Map<u64, Player>
     pub shown: platelix.Signal<Vec<u64>>
     pub route: platelix.Route
+    pub playing: platelix.Signal<bool>
 }
 
 pub fn init(mut cx: platelix.Cx) -> State {
     let players: Map<u64, Player> = Map.new()
     let start: Vec<(str, u64)> = [("Meera", 7), ("Arjun", 12), ("Zoya", 3), ("Dev", 12)]
     for i in 0..start.len() { players.insert(i + 1, Player { name: start[i].0.clone(), points: cx.signal(start[i].1) }) }
-    State { players: move players, shown: cx.signal([]), route: cx.route("/") }
+    State { players: move players, shown: cx.signal([]), route: cx.route("/"), playing: cx.signal(false) }
 }
 
 /// The ids in the order the address asks for. Equal points go by name.
@@ -33,6 +34,17 @@ fn sort_by(mut s: State, mut cx: platelix.Cx, column: str) {
     let again = cx.query_of(s.route, "by") == column && cx.query_of(s.route, "dir") != "desc"
     cx.set_query(s.route, "by", column)
     cx.set_query(s.route, "dir", if again { "desc" } else { "" })
+}
+
+fn score(mut s: State, mut cx: platelix.Cx, id: u64, points: u64) {
+    let .Some(at) = s.players.index_of_opt(id) else { return }
+    s.players.with_value_mut(at) { p => cx.update(mut p.points) { n => n += points } }
+}
+
+/// While a game is on, Zoya scores a point every fifth of a second.
+fn play(mut s: State, mut cx: platelix.Cx) {
+    cx.set(mut s.playing, !cx.peek(s.playing))
+    if cx.peek(s.playing) { cx.after("tick", 200) } else { cx.stop("tick") }
 }
 
 /// What `aria-sort` says for this column. Only the one in use has it.
@@ -56,7 +68,15 @@ pub fn app(mut v: platelix.View<State>) {
     v.main { v =>
         v.on_route { s, cx => cx.arrive(mut s.route) }
         v.derive { s, r, cx => cx.set(mut s.shown, ordered(s, mut r)) }
+        v.on_reply("tick") { s, cx =>
+            score(mut s, mut cx, 3, 1)
+            cx.after("tick", 200)
+        }
         v.h1 { v => v.text("Ranking") }
+        v.button { v =>
+            v.on_click { s, cx => play(mut s, mut cx) }
+            v.show { s, r => if r.get(s.playing) { "Stop the game" } else { "Start the game" } }
+        }
         v.table { v =>
             v.thead { v =>
                 v.tr { v =>
@@ -79,10 +99,7 @@ fn row(mut v: platelix.View<State>, id: u64) {
         v.td { v =>
             v.button { v =>
                 v.bind("aria-label") { s, r => match s.players.get_view(id) { .Some(p) => "Add 5 to ${p.name}", .None => "" } }
-                v.on_click { s, cx =>
-                    let at = s.players.index_of_opt(id) ?? 0
-                    s.players.with_value_mut(at) { p => cx.update(mut p.points) { n => n += 5 } }
-                }
+                v.on_click { s, cx => score(mut s, mut cx, id, 5) }
                 v.text("+5")
             }
         }

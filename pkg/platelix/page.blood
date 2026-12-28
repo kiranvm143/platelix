@@ -277,10 +277,10 @@ pub fn Page.value<S: std.Storable>(p: Page<S>, label: str) -> str needs { std.te
     p.value_of(at)
 }
 
-/// Is the checkbox or radio button called `name` ticked?
+/// Is the checkbox or radio button called `name` ticked, or the button pressed in (`aria-pressed`)?
 pub fn Page.ticked<S: std.Storable>(p: Page<S>, name: str) -> bool needs { std.test.Asserts } {
     let .Some(at) = p.one(p.find(name, true), "checkbox or radio button", name, "") else { return false }
-    p.dom.has(at, "checked")
+    p.dom.has(at, "checked") || (p.dom.get(at, "aria-pressed") ?? "") == "true"
 }
 
 /// Is the button or field called `name` disabled?
@@ -733,7 +733,11 @@ priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {
             p.forget(tag)
             p.streams.push(Request { tag: tag.clone(), method: "GET", url: url.clone(), body: "" })
         }
-        .Stop { tag } => p.forget(tag),
+        .Stop { tag } => {
+            p.forget(tag)
+            let rest = p.timers.filter { t => t.tag != tag }
+            p.timers = move rest
+        }
         .Timer { tag, ms } => {
             let rest = p.timers.filter { t => t.tag != tag }
             p.timers = move rest

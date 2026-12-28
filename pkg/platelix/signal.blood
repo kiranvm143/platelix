@@ -150,7 +150,8 @@ pub fn Cx.go(mut cx: Cx, path: str) {
     cx.commands.push(.Go { path: path.clone(), replace: false })
 }
 
-/// Call `on_reply(tag)` once after `ms`. Setting it again restarts the wait.
+/// Call `on_reply(tag)` once after `ms`. Setting it again restarts the wait, and
+/// [[Cx.stop]] calls it off.
 pub fn Cx.after(mut cx: Cx, tag: str, ms: u32) {
     cx.commands.push(.After { tag: tag.clone(), ms: ms })
 }

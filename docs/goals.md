@@ -4,8 +4,8 @@ Platelix aims to be the best UI framework for Blood. We expect most Blood code t
 
 | Goal | What it means | Where it stands |
 | --- | --- | --- |
-| Made for agents | An AI agent can write an app, find its own mistakes and prove the result, and a person can review it quickly | Partly. There is a guide for agents and a build-time check. Measuring it is release 0.7. |
-| Lightweight | Smaller than the alternatives, and no JavaScript to write | Met. The benchmark app is 36.2 KB gzipped, against 60.7 KB for Blood Web. |
+| Made for agents | An AI agent can write an app, find its own mistakes and prove the result, and a person can review it quickly | Met for five small apps: a small model met 85 of 85 requirements with 0.7, against 79 with 0.6. [How we measured, and the limits](agents.md). |
+| Lightweight | Smaller than the alternatives, and no JavaScript to write | Met. The benchmark app is 36.3 KB gzipped, against 60.7 KB for Blood Web. |
 | Fast | Work follows what changed, not the size of the page | Mostly met. Ahead of or level with Blood Web on all nine measured operations. A list still checks each row, though very cheaply. |
 | Correct | The page always matches the state, and nothing leaks | Met. Random changes to nested lists, components and derived values are compared with a model of the page on every step (`tests/stress.mjs`). |
 | Safe | Text is never HTML, and unsafe links and attributes are refused | Met for the attacks in `tests/security.mjs`, in the browser and on the server. No outside review yet. |

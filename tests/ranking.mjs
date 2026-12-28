@@ -32,6 +32,14 @@ try {
       assert.equal(await add.evaluate((b) => b === document.activeElement), true, `press ${i + 1}, ${old ? "insertBefore" : "moveBefore"}`);
     }
     assert.equal((await names()).at(-1), "Zoya");
+    // A timer that is called off does not run.
+    const zoya = page.locator("tbody tr", { hasText: "Zoya" }).locator("td").nth(1);
+    await page.getByRole("button", { name: "Start the game" }).click();
+    await page.waitForFunction(() => /Zoya(19|2\d)/.test(document.body.textContent));
+    await page.getByRole("button", { name: "Stop the game" }).click();
+    const stopped = await zoya.textContent();
+    await page.waitForTimeout(500);
+    assert.equal(await zoya.textContent(), stopped);
     await page.reload();
     assert.equal((await names()).length, 4);
     assert.deepEqual(errors, []);

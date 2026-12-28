@@ -1,5 +1,27 @@
 # Release notes
 
+## 0.7.0
+
+Made for agents. We gave coding agents only a new project and a plain request, let them finish, and tested what they built in a real browser. The results are in [docs/agents.md](docs/agents.md), and most of what follows is what they ran into.
+
+- **Tests without a browser** with `platelix.Page`: press, type and read by the names a person sees. When something is missing, the page is printed. `platelix test` runs them.
+- **One file with everything**, [docs/PLATELIX.md](docs/PLATELIX.md): the rules, three complete apps and every function. It is made from the source, and a test fails when it is out of date. Each new project gets a copy and an `AGENTS.md`.
+- **Errors that say what to do.** `platelix check` adds a fix for the common mistakes, and `--json` gives code, file, line, message and fix.
+- **Choices**: `v.text_area`, `v.select_field` and `v.radio_field`.
+- **Attributes that come and go** with `v.bind_opt`, such as `aria-sort`.
+- **A row that moves keeps the cursor**, so a table can be sorted by keyboard. New example: `examples/ranking`.
+- `cx.data` and `cx.edit_data` read and change loaded data in a handler. `cx.focus_field` puts the cursor in a field, and `cx.path` gives the current path. `cx.busy` tells a handler whether a form is on its way, and `cx.stop` now calls off a timer too.
+
+Changed: `cx.reset(mut field, text)` now takes the new text. Use `""` for what it did before.
+
+Fixed:
+
+- Two `cx.set_query` calls in one handler: the second undid the first.
+- A form refused by the server could not be sent again without a change.
+- An announcement from `cx.say` stayed in the page after it was spoken, where a screen reader could find it again. It goes after seven seconds.
+- `r.failed` stayed true while trying again.
+- `platelix check` took an `if` in some closures of `v.field`, `v.page`, `v.title` and `v.derive` for a shape mistake.
+
 ## 0.6.0
 
 - **Dialogs** with `v.dialog`: named, holding the cursor, closing with Escape, and giving the cursor back.
