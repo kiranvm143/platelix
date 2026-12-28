@@ -121,6 +121,9 @@ impl Named for Outbox {
         n.add("$path.newer", x.newer)
     }
 }
+impl Named for More {
+    fn name_in(x: More, mut n: Names, path: str) { n.add("$path.now", x.now) }
+}
 impl Named for LongList {
     fn name_in(x: LongList, mut n: Names, path: str) {
         n.add("$path.moved", x.moved)

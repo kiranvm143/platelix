@@ -1,0 +1,61 @@
+namespace platelix
+
+/// A picture for [[View.photo]].
+pub struct Photo {
+    priv src: str
+    priv alt: str
+    priv width: u32
+    priv height: u32
+    priv widths: Vec<u32>
+    priv sizes: str
+    priv first: bool
+}
+
+/// `alt` says what the picture shows, for people who cannot see it; "" if it is only decoration.
+/// `width` and `height` are those of the file, in pixels. With them the page keeps room for the
+/// picture, and does not jump when it arrives.
+pub fn Photo.new(src: str, alt: str, width: u32, height: u32) -> Photo {
+    assert width > 0 && height > 0
+    Photo { src: src.clone(), alt: alt.clone(), width: width, height: height, widths: [], sizes: "", first: false }
+}
+
+/// For a picture that shows as soon as the page opens. Others wait until the person gets near them.
+pub fn Photo.at_once(move p: Photo) -> Photo {
+    p.first = true
+    p
+}
+
+/// Also offer smaller copies, this many pixels wide, so that a phone does not load the large one.
+/// `platelix build` makes them: `/tea.jpg` has `/tea-480.jpg` beside it. `sizes` says how wide the
+/// picture is on the page, such as `"100vw"` or `"(min-width: 40rem) 20rem, 100vw"`.
+/// Write the address and the widths out in full, or the build cannot find them.
+pub fn Photo.smaller(move p: Photo, widths: Vec<u32>, sizes: str) -> Photo {
+    p.widths = widths.clone()
+    p.sizes = sizes.clone()
+    p
+}
+
+/// A picture that keeps its room and loads when the person gets near it. The body is for more
+/// attributes, such as a class:
+///
+/// `v.photo(platelix.Photo.new("/tea.jpg", "A cup of tea", 1200, 800)) { _ => {} }`
+pub fn View.photo<S>(mut v: View<S>, p: Photo, body: (mut View<S>) -> ()) {
+    let outer = v.open_el("img")
+    v.attr("alt", p.alt)
+    v.attr("width", "${p.width}")
+    v.attr("height", "${p.height}")
+    if p.first { v.attr("fetchpriority", "high") } else { v.attr("loading", "lazy") }
+    v.attr("decoding", "async")
+    // Before `src`, or a browser may begin with the large one.
+    if p.widths.len() > 0 {
+        let dot = p.src.len()
+        for i in 0..p.src.len() { if p.src[i..i + 1] == "." { dot = i } }
+        let all = ""
+        for w in p.widths { all = "$all${p.src[..dot]}-$w${p.src[dot..]} ${w}w, " }
+        v.attr("sizes", p.sizes)
+        v.attr("srcset", "$all${p.src} ${p.width}w")
+    }
+    v.attr("src", p.src)
+    body(mut v)
+    v.close_el(outer)
+}

@@ -1,0 +1,35 @@
+namespace feed
+
+test "pages come one at a time, a failure can be tried again, and the end is said" {
+    let p = platelix.Page.open(init, app, "/")
+    p.answer(NEWS, 200, "Hello")
+    p.scroll_to_end()
+    p.scroll_to_end()
+    p.expect("Loading")
+    p.answer("/api/posts", 200, "{\"posts\": [{\"id\": 1, \"title\": \"One\"}], \"next\": 2}")
+    p.expect("One")
+    p.expect_gone("Loading")
+    p.scroll_to_end()
+    p.answer("/api/posts?q=&from=2", 500, "")
+    p.expect("That did not load.")
+    // Scrolling does not ask a server that is in trouble again and again.
+    p.scroll_to_end()
+    assert p.waiting().is_empty()
+    p.press("Try again")
+    p.answer("/api/posts?q=&from=2", 200, "{\"posts\": [{\"id\": 2, \"title\": \"Two\"}], \"next\": 0}")
+    p.expect("Two")
+    p.expect("That is all.")
+    p.scroll_to_end()
+    assert p.waiting().is_empty()
+}
+
+test "a search starts over, and an answer to the old one is not taken" {
+    let p = platelix.Page.open(init, app, "/")
+    p.answer(NEWS, 200, "Hello")
+    p.press("Load more")
+    p.fill("Search", "tea")
+    p.scroll_to_end()
+    assert p.waiting().len() == 1
+    p.answer("/api/posts?q=tea", 200, "{\"posts\": [{\"id\": 7, \"title\": \"Tea\"}], \"next\": 0}")
+    p.expect("Tea")
+}

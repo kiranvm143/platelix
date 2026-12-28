@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feed</title>
+<link rel="stylesheet" href="/css/kit.css">
+<link rel="stylesheet" href="/css/start.css">
+<div id="app"></div>
+<script type="module">
+  import { mount } from "/js/platelix.js";
+  await mount(document.getElementById("app"), "/dist/feed.wasm");
+</script>
+</html>

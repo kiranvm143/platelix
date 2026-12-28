@@ -1,0 +1,140 @@
+namespace platelix
+
+// Lists that come a page at a time. The app keeps the items; this keeps track of what comes next.
+// The browser says when the end of the list comes near (`+near` in js/platelix-browser.js).
+
+/// Where a list that loads as the person scrolls has got to. Made with [[Cx.more]].
+pub struct More {
+    priv tag: str
+    priv now: Signal<MoreView>
+}
+
+/// What [[View.load_more]] shows.
+@derive(Eq)
+pub struct MoreView {
+    /// What to ask for next, or "" after the last page.
+    pub next: str
+    pub busy: bool
+    pub failed: bool
+    /// Goes up with each page, so that the browser looks again whether the end is near.
+    priv turn: u32
+    /// The person pressed the button, rather than scrolled.
+    priv pressed: bool
+    priv words: MoreWords
+}
+
+/// The texts of [[View.load_more]], for an app in another language.
+@derive(Eq)
+pub struct MoreWords {
+    pub more: str
+    pub loading: str
+    pub failed: str
+    pub again: str
+    pub end: str
+}
+
+/// What [[Cx.more]] starts with.
+pub fn MoreWords.english() -> MoreWords {
+    MoreWords { more: "Load more", loading: "Loading", failed: "That did not load.", again: "Try again", end: "That is all." }
+}
+
+/// For `init`. `address` is where the first page is. It is asked for once [[View.load_more]] comes near.
+/// `tag` ties it to its `on_reply`, so give each list its own.
+pub fn Cx.more(mut cx: Cx, tag: str, address: str) -> More {
+    let view = MoreView { next: address.clone(), busy: false, failed: false, turn: 0, pressed: false, words: MoreWords.english() }
+    More { tag: tag.clone(), now: cx.signal(move view) }
+}
+
+/// Say it in other words, in `init` or when the language changes.
+pub fn Cx.more_words(mut cx: Cx, mut m: More, move words: MoreWords) { cx.update(mut m.now) { x => x.words = words.clone() } }
+
+/// What [[View.load_more]] needs to know.
+pub fn Reader.more(mut r: Reader, m: More) -> MoreView { r.get(m.now) }
+
+/// The handler of [[View.load_more]]: ask for the next page, unless one is on its way. After a failure
+/// only the button asks again.
+pub fn Cx.load_more(mut cx: Cx, mut m: More) {
+    let near = cx.input == "near"
+    let now = cx.peek(m.now)
+    if now.busy || now.next.is_empty() || (near && now.failed) { return }
+    cx.update(mut m.now) { x =>
+        x.busy = true
+        x.failed = false
+        x.pressed = !near
+    }
+    cx.fetch(m.tag, now.next)
+}
+
+/// In `on_reply`: the page that came, or `.None` if it failed, which [[View.load_more]] then says.
+/// This was the last page unless [[Cx.next_page]] follows.
+pub fn Cx.loaded<T>(mut cx: Cx, mut m: More, decode: (move str) -> Option<T>) -> Option<T> {
+    let got: Option<T> = if cx.ok() { decode(cx.input()) } else { .None }
+    let ok = got.is_some()
+    cx.update(mut m.now) { x =>
+        x.busy = false
+        x.failed = !ok
+        if ok { x.next = "" }
+    }
+    got
+}
+
+/// There is more, at `address`. It is asked for when the person gets there.
+pub fn Cx.next_page(mut cx: Cx, mut m: More, address: str) {
+    cx.update(mut m.now) { x =>
+        x.next = address.clone()
+        x.turn += 1
+    }
+}
+
+/// Begin again from `address`, such as after a search. Empty your own list first.
+pub fn Cx.start_over(mut cx: Cx, mut m: More, address: str) {
+    cx.stop(m.tag)
+    cx.update(mut m.now) { x =>
+        x.busy = false
+        x.failed = false
+    }
+    cx.next_page(mut m, address)
+}
+
+/// Put this after a list, in whatever it scrolls with. It asks for the next page when the person gets
+/// near the end, and has a button that does the same. It says when a page is on its way, when it
+/// failed, and when that was all.
+///
+/// `v.load_more({ s, r => r.more(s.more) }, { s, cx => cx.load_more(mut s.more) })`
+pub fn View.load_more<S>(mut v: View<S>, read: (S, mut Reader) -> MoreView, act: (mut S, mut Cx) -> ()) {
+    let outer = v.open_el("div")
+    v.attr("class", "load-more")
+    v.bind("data-near") { s, r =>
+        let m = read(s, mut r)
+        if m.next.is_empty() { "" } else { "${m.turn} ${m.next}" }
+    }
+    v.on("+near", act)
+
+    let line = v.open_el("p")
+    v.attr("role", "status")
+    v.show { s, r =>
+        let m = read(s, mut r)
+        if m.busy { m.words.loading.clone() } else if m.failed { m.words.failed.clone() } else if m.next.is_empty() { m.words.end.clone() } else { "" }
+    }
+    v.close_el(line)
+
+    let button = v.open_el("button")
+    v.attr("type", "button")
+    // It stays where it is while a page loads, so that the cursor does. At the end it goes, unless
+    // the cursor is on it.
+    v.bind_opt("aria-disabled") { s, r => 
+        let m = read(s, mut r)
+        if m.busy || m.next.is_empty() { .Some("true") } else { .None }
+    }
+    v.flag("hidden") { s, r =>
+        let m = read(s, mut r)
+        m.next.is_empty() && !m.busy && !m.pressed
+    }
+    v.show { s, r =>
+        let m = read(s, mut r)
+        if m.failed { m.words.again.clone() } else { m.words.more.clone() }
+    }
+    v.on("click", act)
+    v.close_el(button)
+    v.close_el(outer)
+}

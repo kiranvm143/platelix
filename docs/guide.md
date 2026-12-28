@@ -5,7 +5,7 @@ New here? Make [your first app](start.md) first. It takes about ten minutes, and
 You do not have to read this from start to end. The first group is what almost every app needs. Come back for the rest when you need it.
 
 - **The basics:** [What an app is made of](#what-an-app-is-made-of) · [What the page shows](#what-the-page-shows) · [Clicks and typing](#clicks-and-typing) · [Lists, and parts that come and go](#lists-and-parts-that-come-and-go) · [Values worked out from others](#values-worked-out-from-others) · [Forms](#forms) · [Pages](#pages) · [Loading data](#loading-data) · [Styles](#styles) · [Testing without a browser](#testing-without-a-browser) · [Letting your agent use the app](#letting-your-agent-use-the-app) · [Putting it online](#putting-it-online)
-- **Growing your app:** [Parts of a page](#parts-of-a-page) · [Components with their own state](#components-with-their-own-state) · [Ready-made components](#ready-made-components) · [Changes that show at once](#changes-that-show-at-once) · [Unsaved work](#unsaved-work) · [Remembering things in the browser](#remembering-things-in-the-browser) · [When things go wrong](#when-things-go-wrong) · [Long lists](#long-lists) · [Motion](#motion) · [Languages](#languages) · [Accessibility](#accessibility)
+- **Growing your app:** [Parts of a page](#parts-of-a-page) · [Components with their own state](#components-with-their-own-state) · [Ready-made components](#ready-made-components) · [Changes that show at once](#changes-that-show-at-once) · [Unsaved work](#unsaved-work) · [Remembering things in the browser](#remembering-things-in-the-browser) · [When things go wrong](#when-things-go-wrong) · [Long lists](#long-lists) · [Pictures and fonts](#pictures-and-fonts) · [Motion](#motion) · [Languages](#languages) · [Accessibility](#accessibility)
 - **Talking to a server:** [Server functions](#server-functions) · [Sending files](#sending-files) · [Live updates](#live-updates) · [WebSockets](#websockets) · [Request headers](#request-headers) · [Offline](#offline)
 - **Tools for you and your agent:** [When something breaks: a bug becomes a test](#when-something-breaks-a-bug-becomes-a-test) · [Seeing every page at once](#seeing-every-page-at-once) · [Looking over a change](#looking-over-a-change) · [Seeing why something ran](#seeing-why-something-ran) · [A newer Platelix](#a-newer-platelix)
 - **Other ways to deliver a page:** [Static sites](#static-sites) · [Islands](#islands) · [Rendering on a server](#rendering-on-a-server) · [Forms without JavaScript](#forms-without-javascript) · [Cloudflare Workers](#cloudflare-workers) · [Apps that run on the server](#apps-that-run-on-the-server) · [What link previews read](#what-link-previews-read)
@@ -261,7 +261,20 @@ You can build the address from your values. When they change, the new address is
 
 In a handler, `cx.data` reads an answer in the same way as `r.data`, and `cx.edit_data(mut s.items, url) { x => ... }` changes it.
 
-The cache keeps everything until the page is closed.
+**Keeping it fresh.** Once an answer is here, it is not asked for again. If other people can change it too, say how old it may get, in seconds:
+
+```blood
+// On an element that is always there, with a line for each cache:
+v.keep_fresh(60) { s, cx => cx.freshen(mut s.items) }
+```
+
+What the page shows is then asked for again when it gets too old, when the person comes back to the tab, and when a lost connection returns. The old answer stays on the page until the new one is there. Nothing is asked while nobody is looking.
+
+An answer that the page no longer shows is asked for the next time someone wants it. After ten times as long it is let go, so an app that stays open all day does not grow. If only a handler needs an answer, show it somewhere or ask for it again there.
+
+In a test, `p.pass_time(60)` lets a minute pass and `p.reconnect(60)` brings the connection back.
+
+Without `keep_fresh`, the cache keeps everything until the page is closed.
 
 **One request, without a cache:**
 
@@ -664,6 +677,53 @@ What it cannot do:
 - Do not put one long list inside another.
 
 It needs the last rules of `kit.css`. `examples/log` has long rows of differing height, in a list and in a table.
+
+### Loading more as you scroll
+
+When a list comes from a server a page at a time, keep the items yourself and let a `platelix.More` keep track of what comes next:
+
+```blood
+pub struct State { ..., pub more: platelix.More }   // cx.more("posts", "/api/posts") in init
+
+// Straight after the list, in whatever it scrolls with:
+v.load_more({ s, r => r.more(s.more) }, { s, cx => cx.load_more(mut s.more) })
+
+// On an element that is always there:
+v.on_reply("posts") { s, cx =>
+    let .Some(page) = cx.loaded(mut s.more) { move text => (try std.json.decode<Posts>(text)).ok() } else { return }
+    for post in page.posts { ... }                       // put them in your list
+    if page.next > 0 { cx.next_page(mut s.more, "/api/posts?from=${page.next}") }
+}
+```
+
+The next page is asked for when the person gets near the end, one at a time. There is also a "Load more" button, for a keyboard or a screen reader. If a page fails, the list says so, and the button tries again.
+
+- **What comes next** is any address, so it can hold a page number or a marker from the last answer. If you do not call `cx.next_page`, that was the last page, and the list says so.
+- **A new search:** empty your list and call `cx.start_over(mut s.more, address)`. An answer to the old search is not taken.
+- **In another language:** `cx.more_words(mut s.more, platelix.MoreWords { ... })`.
+- **In a test,** `p.scroll_to_end()` does what scrolling does.
+
+It works after `v.each` and after `v.long_list`. `examples/feed` has all of this.
+
+## Pictures and fonts
+
+```blood
+v.photo(platelix.Photo.new("/tea.jpg", "A cup of tea", 1200, 800)) { v => v.class("cover") }
+```
+
+Give the address, what the picture shows, and the width and height of the file. The page then keeps room for the picture and does not jump when it arrives. It loads when the person gets near it. For a picture at the top of the page, add `.at_once()`.
+
+**Smaller copies for phones.** Say which widths you want, and how wide the picture is on the page:
+
+```blood
+platelix.Photo.new("/tea.jpg", "A cup of tea", 1200, 800).smaller([480, 960], "100vw")
+```
+
+`platelix build` makes the copies, and each browser picks the one that fits. This needs ImageMagick on the computer that builds, or `sips`, which every Mac has. Without either, everything still works, but phones load the large picture, and the build tells you. Write the address and the widths out in full, or `platelix check` stops: the build could not find them.
+
+`platelix look` tells you when a picture is much larger than it is shown.
+
+**Fonts.** Put the `.woff2` file in `public/` and an `@font-face` in `public/style.css`. The build has the page ask for the first two at once, so text changes its looks sooner. Add `font-display: swap;` to each `@font-face`, or the text stays invisible until the font is there. The build reminds you.
 
 ## Motion
 

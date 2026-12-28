@@ -230,6 +230,11 @@ fn Watched.write_event<S>(mut x: Watched<S>, step: Step, at: u32, input: str) {
     let ticks = role == "checkbox" || role == "radio"
     let types = role == "textbox" || role == "combobox"
     if event.starts_with("+keys ") { return x.bug.say("p.shortcut(${blood_text(event[6..])})") }
+    if event == "+near" { return x.bug.say("p.scroll_to_end()") }
+    if event.starts_with("+fresh ") {
+        let seconds = std.num.parse_u64(event[7..]) ?? 1
+        return x.bug.say(if input == "back" { "p.reconnect($seconds)" } else { "p.pass_time(${(std.num.parse_u64(input) ?? 1) * seconds / 2 + 1})" })
+    }
     if event.starts_with("+media ") { return x.bug.say("p.set_media(${blood_text(event[7..])}, $input)") }
     if event.starts_with("+tabs ") { return x.bug.say("p.broadcast(${blood_text(event[6..])}, ${blood_text(input)})") }
     if event == "+told" { return x.bug.say("p.tell(${blood_text(input)})") }

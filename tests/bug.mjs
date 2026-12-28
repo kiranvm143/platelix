@@ -131,5 +131,5 @@ try {
 } finally {
   await browser?.close();
   server?.kill();
-  rmSync(base, { recursive: true, force: true });
+  rmSync(base, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
 }

@@ -1,0 +1,71 @@
+namespace feed
+
+@derive(Eq, std.Json)
+pub struct Post { pub id: u64, pub title: str }
+
+/// `next` is where the next page starts, or 0 if this was the last one.
+@derive(Eq, std.Json)
+pub struct Posts { pub posts: Vec<Post>, pub next: u64 }
+
+const NEWS: str = "/api/news"
+
+pub struct State {
+    pub posts: Map<u64, Post>
+    pub ids: platelix.Signal<Vec<u64>>
+    pub log: platelix.LongList
+    pub more: platelix.More
+    pub news: platelix.Cache<str>
+    pub find: platelix.Signal<str>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State {
+        posts: Map.new(), ids: cx.signal([]), log: cx.long_list(48)
+        more: cx.more("posts", "/api/posts"), news: cx.cache("news"), find: cx.signal("")
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_data("news") { s, cx => cx.received(mut s.news) { move text => .Some(move text) } }
+        v.derive { s, _, cx => cx.want(mut s.news, NEWS) }
+        v.keep_fresh(2) { s, cx => cx.freshen(mut s.news) }
+        v.on_reply("posts") { s, cx => take(mut s, mut cx) }
+        v.derive { s, r, cx => cx.fit(mut s.log, mut r, s.ids) }
+
+        v.h1 { v => v.text("Feed") }
+        v.p { v =>
+            v.show { s, r => r.data(s.news, NEWS, "No news yet", { text => text.clone() }) }
+        }
+        v.label { v =>
+            v.text("Search")
+            v.input { v =>
+                v.attr("type", "search")
+                v.value { s, r => r.get(s.find) }
+                v.on_input { s, cx => search(mut s, mut cx) }
+            }
+        }
+        v.scroll_area("Posts") { v =>
+            v.long_list({ s, r => r.long_list(s.log) }, { s, cx => cx.scrolled(mut s.log) }) { v, id =>
+                v.p { v => v.show { s, _ => match s.posts.get_view(id) { .Some(x) => x.title.clone(), .None => "" } } }
+            }
+            v.load_more({ s, r => r.more(s.more) }, { s, cx => cx.load_more(mut s.more) })
+        }
+    }
+}
+
+fn take(mut s: State, mut cx: platelix.Cx) {
+    let .Some(page) = cx.loaded(mut s.more) { move text => (try std.json.decode<Posts>(text)).ok() } else { return }
+    for post in page.posts {
+        if !s.posts.contains(post.id) { cx.update(mut s.ids) { all => all.push(post.id) } }
+        s.posts.insert(post.id, post.clone())
+    }
+    if page.next > 0 { cx.next_page(mut s.more, "/api/posts?q=${cx.peek(s.find)}&from=${page.next}") }
+}
+
+fn search(mut s: State, mut cx: platelix.Cx) {
+    cx.set(mut s.find, cx.input())
+    s.posts = Map.new()
+    cx.set(mut s.ids, [])
+    cx.start_over(mut s.more, "/api/posts?q=${cx.peek(s.find)}")
+}

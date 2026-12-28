@@ -104,6 +104,9 @@ v.text(words.hello(lang, "Asha"))   words.items(lang, 3)   words.format_number(l
 
   State that is compared, such as the open tab, must not be a translated text. In CSS use `margin-inline-start` and `text-align: start`, not left and right.
 - **Motion.** `v.animate()` on the outermost element of a row or a `when` fades it in and out. `v.animate_moves()` on the parent of an `each` slides its rows. Dialogs and toasts do this already. Tests take a part that is leaving as gone.
+- **Lists from a server, a page at a time.** `more: platelix.More` (`cx.more("posts", address)`), after the list `v.load_more({ s, r => r.more(s.more) }, { s, cx => cx.load_more(mut s.more) })`, and in `v.on_reply("posts")` first `cx.loaded(mut s.more) { move text => ... }`, then `cx.next_page(mut s.more, address)` if there is more. New search: `cx.start_over`. In a test `p.scroll_to_end()`.
+- **Data that others change too:** `v.keep_fresh(60) { s, cx => cx.freshen(mut s.items) }` beside `on_data`. In a test `p.pass_time(60)`.
+- **Pictures:** `v.photo(platelix.Photo.new("/tea.jpg", "A cup of tea", 1200, 800)) { _ => {} }`; `.at_once()` for one at the top, `.smaller([480, 960], "100vw")` for copies that the build makes.
 - **Long lists.** With more than a few hundred rows, let only the visible ones exist. Rows may differ in height:
 
 ```blood
