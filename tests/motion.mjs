@@ -70,8 +70,8 @@ try {
   await page.still();
   await page.press("Yes, clear it");
   const gone = await page.evaluate(() => ({ modal: !!document.querySelector("dialog:modal"), there: !!document.querySelector("dialog"), focus: document.activeElement.textContent }));
-  // Firefox does not fade it, and takes it away at once.
-  assert.deepEqual(gone, { modal: false, there: browser.browserType().name() !== "firefox", focus: "Clear" });
+  // Only Chromium fades it. Others take it away at once.
+  assert.deepEqual(gone, { modal: false, there: browser.browserType().name() === "chromium", focus: "Clear" });
   await page.still();
   await page.still();
   assert.equal(await page.locator("dialog").count(), 0);

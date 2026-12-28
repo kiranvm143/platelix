@@ -100,7 +100,7 @@ pub fn app(mut v: platelix.View<State>) {
         band(mut v, false) { v =>
             v.div { v =>
                 v.h2 { v => v.text("Made for AI agents") }
-                v.p { v => v.text("Tell your agent what you want. Every project comes with a short guide that teaches it Platelix, and it can test its own work. If it makes a mistake, the message says how to fix it.") }
+                v.p { v => v.text("Tell your agent what you want. Every project comes with a short guide that teaches it Platelix, and it can open the app, press buttons and test its own work. If it makes a mistake, the message says how to fix it.") }
                 v.p { v => v.text("The tests read like instructions, so you can check them too: press this, expect that.") }
                 v.p { v => to(mut v, "$REPO/blob/main/docs/agents.md", "See how agents did in our test") }
             }
@@ -131,6 +131,7 @@ pub fn app(mut v: platelix.View<State>) {
                         ("Your favourite libraries", "Add maps, charts and other JavaScript libraries."),
                         ("A bug becomes a test", "When your app fails, Platelix writes a test that does the same again. Fix it once, and it stays fixed."),
                         ("Review on one page", "See what a change really adds: new pages, other websites it talks to, and tests that went missing."),
+                        ("Every page on one sheet", "See each page empty, loading, failed, on a phone and in the dark, before your users do."),
                         ("Go back in time", "Drag a slider to see your app as it was a few clicks ago."),
                         ("See changes as you save", "The app updates in your browser and stays where you left it."),
                     ] {

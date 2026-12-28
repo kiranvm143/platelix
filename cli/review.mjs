@@ -272,7 +272,8 @@ function compare(old, fresh, shipped) {
     put(LOOK, "package", `"${name}" may now use more of the computer: ${all.map((f) => f.right).join(", ")}`, "Ask why it needs that.", all[0]);
   }
   const vendor = [...new Set([...old.keys(), ...fresh.keys()])].filter((p) => /(^|\/)vendor\//.test(p) && !(old.get(p) && fresh.get(p) && old.get(p).equals(fresh.get(p))));
-  const by = vendor.filter((p) => !(fresh.get(p) && shipped(p)?.equals(fresh.get(p))));
+  // platelix.json only says how the others came.
+  const by = vendor.filter((p) => !p.endsWith("vendor/platelix/platelix.json") && !(fresh.get(p) && shipped(p)?.equals(fresh.get(p))));
   if (by.length && old.size) put(LOOK, "package", `${many(by.length, "file")} in vendor/ changed`, "That is where Platelix itself lives, and nobody expects changes there. An upgrade is one good reason.", { file: by[0], line: 0 }, { files: by.slice(0, 20) });
   else if (vendor.length && old.size) put(KNOW, "package", `Platelix in vendor/ was brought up to date, ${many(vendor.length, "file")}`, "They are the same as those of the platelix command that you are running.", { file: "vendor/platelix", line: 0 });
 

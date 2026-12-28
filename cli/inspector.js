@@ -321,7 +321,8 @@
 
   let outbox = [], sending = false;
   async function report(what) {
-    if (picture) return;
+    // The page that an agent uses keeps its notes to itself.
+    if (picture || window.name === "platelix-agent") return;
     outbox.push(what);
     if (sending) return;
     sending = true;
@@ -908,5 +909,5 @@
   }, true);
   if (!picture) console.info(`Platelix: ${SHORTCUT} opens the inspector.`);
 
-  globalThis.__platelix = { mounted, reload };
+  globalThis.__platelix = { mounted, reload, notes };
 })();

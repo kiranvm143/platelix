@@ -39,6 +39,9 @@ node tests/host.mjs
 node tests/tools.mjs
 node tests/bug.mjs
 node tests/rewind.mjs
+node tests/look.mjs
+node tests/agent.mjs
+node tests/upgrade.mjs
 node tests/review.mjs
 for seed in 1 2 3; do SEED=$seed node tests/stress.mjs; done
 CRASH=1 SEED=4 node tests/stress.mjs

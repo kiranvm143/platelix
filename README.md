@@ -85,6 +85,8 @@ Open the address it prints and edit the app. The page reloads when you save, and
 - A dev server that keeps your place when you save, with [an inspector](docs/guide.md#seeing-why-something-ran)
 - **A bug becomes a test:** when your app fails, Platelix writes a test that does the same again
 - **Review on one page:** `platelix review` shows what a change really adds
+- **Every page on one sheet:** `platelix look` shows each page empty, loading, failed, on a phone and in the dark
+- **Your agent can use the app** while it builds it: see the page, press, type and check its work, also over MCP
 - **Go back in time**, and go from anything on the page to its line in the code
 - [Tests without a browser](docs/guide.md#testing-without-a-browser)
 - [Failures that stay small](docs/guide.md#when-things-go-wrong): one bad event is undone, and the app carries on
@@ -93,7 +95,7 @@ Open the address it prints and edit the app. The page reloads when you save, and
 
 Platelix is young, and Blood itself is pre-alpha. Use it for experiments and side projects, not in production.
 
-It is developed and tested on Linux with Chromium. Phones, Safari, Firefox, macOS and Windows have not been tried yet, and there is no published package: `platelix new` copies the framework into your project. If something breaks, [tell us](https://github.com/kiranvm143/platelix/issues).
+It is tested on Linux, in full with Chromium and mostly with Firefox and WebKit, the engine of Safari ([what does not pass yet](tests/engines.mjs)). Real phones, Safari itself, macOS and Windows have not been tried yet, and there is no published package: `platelix new` copies the framework into your project. If something breaks, [tell us](https://github.com/kiranvm143/platelix/issues).
 
 ## Learn more
 

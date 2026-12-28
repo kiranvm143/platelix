@@ -207,8 +207,8 @@ export async function openRuntime(root) {
 }
 
 /** The page with the inspector before any script of its own. */
-export function watchable(html, key) {
-  const script = `<script src="/__platelix/inspector.js" data-key="${key}"></script>`;
+export function watchable(html, key, before = []) {
+  const script = `${before.map((src) => `<script src="${src}"></script>`).join("")}<script src="/__platelix/inspector.js" data-key="${key}"></script>`;
   const m = /<head(?:\s[^>]*)?>/i.exec(html) ?? /<!doctype[^>]*>/i.exec(html);
   const at = m ? m.index + m[0].length : 0;
   return html.slice(0, at) + script + html.slice(at);
