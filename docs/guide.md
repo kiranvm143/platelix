@@ -79,7 +79,7 @@ v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) 
 | `cx.finish(mut s.form, problem)` | In `on_reply`: the answer is in. `problem` is for the form as a whole, or `""`. |
 | `cx.fault(mut s.email, message)` | Put a server's error on a field |
 
-`r.busy(s.form)` and `r.problem(s.form)` are for the button and the message. `examples/signup` is a complete form. File inputs, and `v.field` for select boxes and text areas, are not there yet.
+`r.busy(s.form)` and `r.problem(s.form)` are for the button and the message. `examples/signup` is a complete form. `v.field` for select boxes and text areas is not there yet.
 
 ## The one rule: a fixed shape
 
@@ -208,25 +208,68 @@ This decides what is shown, not what is allowed: anyone can read the app's code,
 
 A new page opens at the top or at its `#part`. Back, Forward and a reload return to where the person was, even when the page fills in late, unless they scroll first. `examples/pages` has all of this. There is no way yet to hold someone back from leaving unsaved work.
 
-## Loading data and waiting
+## Loading data
+
+A `Cache` holds what the server said, by address. Any part can say that it needs an address; the server is asked once.
 
 ```blood
-// In init or a handler:
-cx.fetch("note", "/api/note")
-cx.request("save", "POST", "/api/items", json)
-cx.after("reminder", 2000)
-```
+pub struct State { pub items: platelix.Cache<Vec<Item>> }   // cx.cache("items") in init
 
-```blood
-// In the view, inside an element:
-v.on_reply("note") { s, cx =>
-    if cx.ok() { cx.set(mut s.note, cx.input()) }
+// Once, on an element that is always there:
+v.on_data("items") { s, cx =>
+    cx.received(mut s.items) { move text => (try std.json.decode<Vec<Item>>(text)).ok() }
+}
+
+// In any part that needs it:
+v.derive { s, r, cx => cx.want(mut s.items, "/api/items") }
+v.show { s, r =>
+    if r.waiting(s.items, "/api/items") { "Loading" }
+    else { r.data(s.items, "/api/items", "", { all => "${all.len()} items" }) }
 }
 ```
 
-`request` takes any method and sends its body as JSON. `after` waits that many milliseconds, then calls `on_reply` with an empty input.
+Build the address from signals and a change asks for the new one; an answer always lands on the address it was for.
 
-`cx.status()` is the HTTP status, or 0 if no answer came. A newer request with the same tag replaces the older one. If the element that holds `on_reply` has left the page, the answer is dropped, so put it on an element that stays. Use one `on_reply` per tag.
+| Call | |
+| --- | --- |
+| `r.data(cache, url, missing, { x => ... })` | Read the answer in place, or `missing` |
+| `r.waiting`, `r.failed`, `r.asking` | Nothing yet; the last try failed; a request is on its way |
+| `cx.refresh(mut cache, "/api/items")` | After a save: ask again for every address that starts so. The old answer stays until the new one is in. |
+| `cx.put(mut cache, url, value)` | Fill it without asking, from data a server sent with the page |
+
+The cache keeps everything until the page is closed.
+
+**One request, without a cache.**
+
+```blood
+cx.fetch("products", "/api/products")          // in init, a handler or a derive
+cx.request("save", "POST", "/api/items", json) // any method; the body is sent as JSON
+cx.after("saved-note", 2000)                   // a timer
+cx.stop("save")                                // give up on it
+
+v.on_reply("products") { s, cx => if cx.ok() { ... cx.input() ... } }
+```
+
+`cx.status()` is the HTTP status, or 0 if no answer came. A newer request with the same tag replaces the older one. If the element that holds `on_reply` has left the page, the answer is dropped.
+
+**Trying again.** A GET that gets no answer, or a 429, 502, 503 or 504, is tried twice more with a growing wait. Nothing else is repeated, so a save is never sent twice.
+
+## Sending files
+
+```blood
+v.input { v =>
+    v.attr("type", "file")
+    v.on_change { s, cx => cx.set(mut s.chosen, cx.files()) }
+}
+```
+
+`cx.files()` gives each file's name, size and kind. The contents stay in the browser until `cx.upload(tag, url, "field", file)` sends them. The answer goes to `on_reply(tag)`, and `v.on_progress(tag)` runs along the way with `cx.percent()`. Check the size and kind again on the server.
+
+## Live updates
+
+`cx.listen("live", "/api/live")` stays connected for server-sent events, and each one runs `on_reply("live")`. The browser reconnects by itself. The connection closes with `cx.stop("live")`, or when the element with `on_reply` leaves the page.
+
+`examples/files` uses all of this, and `tests/files.mjs` has a server for it.
 
 ## Rendering on a server
 

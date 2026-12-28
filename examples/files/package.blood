@@ -1,0 +1,10 @@
+/// A shared list, uploads with progress, and live updates. Needs a server: see tests/files.mjs.
+Package {
+    name: "files"
+    src: "."
+    entry: "files.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

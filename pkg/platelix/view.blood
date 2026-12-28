@@ -106,7 +106,7 @@ pub fn View.mount<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
     for _ in 0..8 {
         if v.cx.dirty.len() == 0 { break }
         v.cx.dirty.clear()
-        v.cx.commands.clear()
+        // What a `derive` asked for stands; if it asks again, the later request takes over.
         v.ops = Ops.new()
         v.scopes = [empty_scope(0)]
         v.free_scopes.clear()
@@ -116,7 +116,7 @@ pub fn View.mount<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
     }
     v.settle(view)
     for c in std.mem.take(mut v.cx.commands) { kept.push(c.clone()) }
-    v.cx.commands = move kept
+    v.cx.commands = latest(kept)
     v.send_commands()
 }
 
@@ -184,12 +184,42 @@ priv fn View.send_commands<S>(mut v: View<S>) {
                 v.ops.id(OP_TIMER, ms)
                 v.ops.str(tag)
             }
+            .Upload { file, tag, url, field } => {
+                v.ops.id(OP_UPLOAD, file)
+                v.ops.str(tag)
+                v.ops.str(url)
+                v.ops.str(field)
+            }
+            .Listen { tag, url } => {
+                v.ops.op(OP_STREAM)
+                v.ops.str(tag)
+                v.ops.str(url)
+            }
+            .Stop { tag } => {
+                v.ops.op(OP_STOP)
+                v.ops.str(tag)
+            }
             .Focus { id } => {
                 v.ops.op(OP_FOCUS)
                 v.ops.str(id)
             }
         }
     }
+}
+
+/// Of requests with the same tag, only the last.
+fn latest(all: Vec<Command>) -> Vec<Command> {
+    let out: Vec<Command> = []
+    for i in 0..all.len() {
+        let again = false
+        if all[i] is .Fetch { tag, .. } {
+            for j in i + 1..all.len() {
+                if all[j] is .Fetch { tag: other, .. } && other == tag { again = true }
+            }
+        }
+        if !again { out.push(all[i].clone()) }
+    }
+    out
 }
 
 priv fn View.pass<S>(mut v: View<S>, mode: Mode, view: (mut View<S>) -> ()) {

@@ -1,0 +1,116 @@
+namespace files
+
+const LIST: str = "/api/files"
+
+@derive(Eq, std.Json)
+pub struct Stored {
+    pub id: u64
+    pub name: str
+}
+
+pub struct State {
+    pub list: platelix.Cache<Vec<Stored>>
+    pub chosen: platelix.Signal<Vec<platelix.File>>
+    pub percent: platelix.Signal<u64>
+    pub note: platelix.Signal<str>
+    pub live: platelix.Signal<bool>
+    pub watching: platelix.Signal<str>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State {
+        list: cx.cache("list"),
+        chosen: cx.signal([]),
+        percent: cx.signal(0),
+        note: cx.signal(""),
+        live: cx.signal(false),
+        watching: cx.signal(""),
+    }
+}
+
+fn send(mut s: State, mut cx: platelix.Cx) {
+    let all = cx.peek(s.chosen)
+    if all.is_empty() { return }
+    if all[0].size > 5_000_000 {
+        cx.set(mut s.note, "${all[0].name} is larger than 5 MB.")
+        return
+    }
+    cx.set(mut s.note, "")
+    cx.set(mut s.percent, 0)
+    cx.upload("send", LIST, "file", all[0])
+}
+
+fn sent(mut s: State, mut cx: platelix.Cx) {
+    cx.set(mut s.note, if cx.ok() { "Sent." } else { "That did not arrive. Try again." })
+    if cx.ok() { cx.refresh(mut s.list, LIST) }
+}
+
+/// Two of these are on the page; between them they ask the server once.
+fn count(mut v: platelix.View<State>, label: str) {
+    v.p { v =>
+        v.derive { s, _, cx => cx.want(mut s.list, LIST) }
+        v.show { s, r => if r.waiting(s.list, LIST) { "$label: loading" } else { "$label: ${r.data(s.list, LIST, 0, { all => all.len() })}" } }
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_data("list") { s, cx =>
+            cx.received(mut s.list) { move text => (try std.json.decode<Vec<Stored>>(text)).ok() }
+        }
+        v.on_reply("send") { s, cx => sent(mut s, mut cx) }
+        v.on_progress("send") { s, cx => cx.set(mut s.percent, cx.percent()) }
+        v.h1 { v => v.text("Files") }
+        count(mut v, "Stored")
+        v.label { v =>
+            v.text("Choose a file ")
+            v.input { v =>
+                v.attr("type", "file")
+                v.on_change { s, cx => cx.set(mut s.chosen, cx.files()) }
+            }
+        }
+        v.button { v =>
+            v.flag("disabled") { s, r => r.with(s.chosen) { all => all.is_empty() } }
+            v.on_click { s, cx => send(mut s, mut cx) }
+            v.show { s, r => r.with(s.chosen) { all => if all.is_empty() { "Send" } else { "Send ${all[0].name}" } } }
+        }
+        v.el("progress") { v =>
+            v.attr("max", "100")
+            v.attr("aria-label", "Sent so far")
+            v.bind("value") { s, r => "${r.get(s.percent)}" }
+        }
+        v.p { v =>
+            v.attr("role", "status")
+            v.show { s, r => r.get(s.note) }
+        }
+        v.ul { v =>
+            v.each({ s, r => r.data(s.list, LIST, [], { all => [f.id for f in all] }) }) { v, id =>
+                v.li { v => v.show { s, r => r.data(s.list, LIST, "", { all => name_of(all, id) }) } }
+            }
+        }
+        v.when({ s, r => r.failed(s.list, LIST) }) { v => v.p { v => v.text("The list could not be loaded.") } }
+        v.button { v =>
+            v.on_click { s, cx =>
+                let on = !cx.peek(s.live)
+                cx.set(mut s.live, on)
+                if on { cx.listen("live", "/api/live") }
+            }
+            v.show { s, r => if r.get(s.live) { "Stop watching" } else { "Watch" } }
+        }
+        v.when({ s, r => r.get(s.live) }) { v =>
+            v.p { v =>
+                v.on_reply("live") { s, cx =>
+                    cx.set(mut s.watching, if cx.ok() { cx.input() } else { "disconnected" })
+                    if cx.ok() { cx.refresh(mut s.list, LIST) }
+                }
+                v.show { s, r => "Latest: ${r.get(s.watching)}" }
+            }
+        }
+        count(mut v, "In all")
+    }
+}
+
+fn name_of(all: Vec<Stored>, id: u64) -> str {
+    for f in all { if f.id == id { return f.name.clone() } }
+    ""
+}

@@ -43,7 +43,7 @@ const bad = {
 const card = `fn card(mut v: platelix.View<State>, body: (mut platelix.View<State>) -> ()) { v.div(body) }
 fn field(mut v: platelix.View<State>, read: (State, mut platelix.Reader) -> str) { v.show(read) }`;
 const known = signatures([{ text: card }]);
-for (const app of ["todo", "shop", "signup", "pages", "stress", "hostile"]) {
+for (const app of ["todo", "shop", "signup", "pages", "files", "stress", "hostile"]) {
   assert.deepEqual(lint(readFileSync(new URL(`../examples/${app}/${app}.blood`, import.meta.url), "utf8")), [], `examples/${app}`);
 }
 for (const [name, body] of Object.entries(good)) assert.deepEqual(lint(view(body), known), [], name);

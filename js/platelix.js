@@ -88,25 +88,85 @@ export async function mount(root, source, { data = document.getElementById("plat
   }
 
   function reply(tag, text, status) {
-    const l = listeners.get(tag);
+    let l = listeners.get(tag);
+    if (!l) {
+      // An answer for a cache: its listener takes every address, so the address goes along.
+      const cut = tag.indexOf(":");
+      l = cut > 0 && listeners.get(tag.slice(0, cut) + ":*");
+      text = tag.slice(cut + 1) + "\n" + text;
+    }
     if (l) send(l.id, l.scope, l.slot, text, status);
   }
 
+  const BUSY = new Set([429, 502, 503, 504]);
   async function request(tag, method, url, body) {
-    requests.get(tag)?.abort();
+    stop(tag);
     const mine = new AbortController();
     requests.set(tag, mine);
     let text = "", status = 0;
-    try {
-      const init = { method, signal: mine.signal };
-      if (body) { init.body = body; init.headers = { "content-type": "application/json" }; }
-      const res = await fetch(url, init);
-      text = await res.text();
-      status = res.status;
-    } catch (e) { text = String(e?.message ?? e); }
-    if (requests.get(tag) !== mine) return;
+    for (let tries = 0; ; tries++) {
+      let wait = 0;
+      try {
+        const init = { method, signal: mine.signal };
+        if (body) { init.body = body; init.headers = { "content-type": "application/json" }; }
+        const res = await fetch(url, init);
+        text = await res.text();
+        status = res.status;
+        if (BUSY.has(status)) wait = Number(res.headers.get("retry-after")) * 1000 || 1;
+      } catch (e) { text = String(e?.message ?? e); status = 0; wait = 1; }
+      // Only a GET is safe to repeat. A server that asks for a long wait gets no second try.
+      if (requests.get(tag) !== mine) return;
+      if (!wait || method !== "GET" || tries === 2 || wait > 10000) break;
+      await new Promise((ok) => setTimeout(ok, Math.max(wait, 400 * 2 ** tries * (1 + Math.random() / 2))));
+      if (requests.get(tag) !== mine) return;
+    }
     requests.delete(tag);
     reply(tag, text, status);
+  }
+  function stop(tag) {
+    const r = requests.get(tag);
+    requests.delete(tag);
+    r?.abort();
+  }
+  function stream(tag, url) {
+    stop(tag);
+    const es = new EventSource(url);
+    requests.set(tag, { abort: () => es.close(), stream: true });
+    es.onmessage = (e) => reply(tag, e.data, 200);
+    es.onerror = () => { if (es.readyState === 2) { requests.delete(tag); reply(tag, "", 0); } };
+  }
+
+  // Chosen files stay here; the app gets their names and sends them by number.
+  const files = new Map();
+  let lastFile = 0;
+  function choose(input) {
+    for (const old of input.$files ?? []) files.delete(old);
+    input.$files = [];
+    return [...input.files].map((f) => {
+      files.set(++lastFile, f);
+      input.$files.push(lastFile);
+      return [lastFile, f.size, f.type.replace(/\s/g, ""), encodeURIComponent(f.name.toWellFormed())].join("\t");
+    }).join("\n");
+  }
+  function upload(id, tag, url, field) {
+    stop(tag);
+    const f = files.get(id);
+    if (!f) { queueMicrotask(() => reply(tag, "", 0)); return; }
+    const form = new FormData(), x = new XMLHttpRequest();
+    form.append(field, f, f.name);
+    const mine = { abort: () => x.abort() };
+    requests.set(tag, mine);
+    // fetch() cannot report how far an upload has got.
+    x.upload.onprogress = (e) => {
+      if (requests.get(tag) === mine && e.lengthComputable && listeners.has(tag + "%")) reply(tag + "%", String(Math.floor((e.loaded / e.total) * 100)), 200);
+    };
+    x.onloadend = () => {
+      if (requests.get(tag) !== mine) return;
+      requests.delete(tag);
+      reply(tag, x.responseText, x.status);
+    };
+    x.open("POST", url);
+    x.send(form);
   }
 
   const here = () => location.pathname + "\n" + location.search.slice(1);
@@ -238,6 +298,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   function dispatch(e, n, slot) {
     if (e.type === "submit") e.preventDefault();
     const text = e.type.startsWith("key") ? e.key
+      : n.type === "file" && e.type === "change" ? choose(n)
       : n.type === "checkbox" ? String(n.checked) : String(n.value ?? "");
     send(n.$id, n.$scope, slot, text);
   }
@@ -393,6 +454,9 @@ export async function mount(root, source, { data = document.getElementById("plat
         case 20: request(str(), str(), str(), str()); break;
         case 21: go(str()); break;
         case 26: go(str(), true); break;
+        case 27: stream(str(), str()); break;
+        case 28: stop(str()); break;
+        case 29: upload(u32(), str(), str(), str()); break;
         case 25: document.title = str(); break;
         case 22: {
           const ms = u32(), tag = str();
@@ -415,7 +479,10 @@ export async function mount(root, source, { data = document.getElementById("plat
 
   function forget(id) {
     for (const r of routes) if (r.id === id) routes.delete(r);
-    for (const [tag, l] of listeners) if (l.id === id) listeners.delete(tag);
+    for (const [tag, l] of listeners) if (l.id === id) {
+      listeners.delete(tag);
+      if (requests.get(tag)?.stream) stop(tag);
+    }
   }
 
   busy = true;

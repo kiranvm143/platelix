@@ -4,7 +4,7 @@ Platelix aims to be the best UI framework for Blood. This is how we judge that. 
 
 | Goal | What it means | Where it stands |
 | --- | --- | --- |
-| Lightweight | Smaller than the alternatives, and no JavaScript to write | Met. The benchmark app is 37.4 KB gzipped, against 60.7 KB for Blood Web. |
+| Lightweight | Smaller than the alternatives, and no JavaScript to write | Met. The benchmark app is 38.3 KB gzipped, against 60.7 KB for Blood Web. |
 | Fast | Work follows what changed, not the size of the page | Mostly met. Ahead of or level with Blood Web on all nine measured operations. A list still checks each row, though very cheaply. |
 | Correct | The page always matches the state, and nothing leaks | Met. Random changes to nested lists, components and derived values are compared with a model of the page on every step (`tests/stress.mjs`). |
 | Safe | Text is never HTML, and unsafe links and attributes are refused | Met for the attacks in `tests/security.mjs`, in the browser and on the server. No outside review yet. |

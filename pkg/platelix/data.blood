@@ -1,0 +1,173 @@
+namespace platelix
+
+/// What the server said, by address. Any number of parts may ask for the same address; it is
+/// asked for once. `T` is what an answer is decoded into.
+pub struct Cache<T> {
+    priv name: str
+    priv places: Map<str, u64>
+    priv all: Vec<Entry<T>>
+    /// Changes when an address is first asked for, for parts that read it before that.
+    priv known: Signal<u64>
+}
+
+struct Entry<T> {
+    url: str
+    value: Signal<Option<T>>
+    failed: Signal<bool>
+    busy: Signal<bool>
+}
+
+/// `name` ties the cache to its [[View.on_data]]. Give each cache its own.
+pub fn Cx.cache<T>(mut cx: Cx, name: str) -> Cache<T> {
+    // The name and the address share a tag, with this between them.
+    assert !name.contains(":")
+    Cache<T> { name: name.clone(), places: Map.new(), all: [], known: cx.signal(0) }
+}
+
+/// Say that `url` is needed. Asks for it unless it is here or on its way. Call it from a
+/// `derive`, so a change of address asks for the new one.
+pub fn Cx.want<T>(mut cx: Cx, mut c: Cache<T>, url: str) {
+    if c.places.contains(url) { return }
+    cx.entry(mut c, url, .None, true)
+    cx.ask(c, url)
+}
+
+/// Put an answer in without asking, such as one a server sent along with the page.
+pub fn Cx.put<T>(mut cx: Cx, mut c: Cache<T>, url: str, move value: T) {
+    let .Some(at) = c.places.lookup(url) else {
+        cx.entry(mut c, url, .Some(move value), false)
+        return
+    }
+    cx.fill(mut c.all[at], move value)
+}
+
+fn Cx.fill<T>(mut cx: Cx, mut e: Entry<T>, move value: T) {
+    e.value.value = .Some(move value)
+    let _ = cx.dirty.insert(e.value.id.to_u64())
+    cx.set(mut e.failed, false)
+    cx.set(mut e.busy, false)
+}
+
+/// Ask again for every address here that starts with `prefix`, after a save, say. What is
+/// already shown stays until the new answer is in.
+pub fn Cx.refresh<T>(mut cx: Cx, mut c: Cache<T>, prefix: str) {
+    for i in 0..c.all.len() {
+        if !c.all[i].url.starts_with(prefix) { continue }
+        cx.set(mut c.all[i].busy, true)
+        cx.ask(c, c.all[i].url)
+    }
+}
+
+/// The handler of [[View.on_data]]. `decode` answers `.None` for something it cannot read.
+pub fn Cx.received<T>(mut cx: Cx, mut c: Cache<T>, decode: (move str) -> Option<T>) {
+    let whole = cx.input()
+    let cut = whole.find("\n") ?? whole.len()
+    let .Some(at) = c.places.lookup(whole[..cut]) else { return }
+    let body: str = whole[std.num.min(cut + 1, whole.len())..].clone()
+    let got: Option<T> = if cx.ok() { decode(move body) } else { .None }
+    match move got {
+        .Some(x) => cx.fill(mut c.all[at], move x),
+        .None => {
+            cx.set(mut c.all[at].failed, true)
+            cx.set(mut c.all[at].busy, false)
+        }
+    }
+}
+
+/// Read an answer in place. `missing` is for when there is none yet.
+pub fn Reader.data<T, R>(mut r: Reader, c: Cache<T>, url: str, move missing: R, f: T -> R) -> R {
+    let .Some(at) = c.places.lookup(url) else {
+        r.track(c.known.id.to_u64())
+        return missing
+    }
+    r.track(c.all[at].value.id.to_u64())
+    match c.all[at].value.value { .Some(x) => f(x), .None => missing }
+}
+
+/// Nothing to show yet, and no failure.
+pub fn Reader.waiting<T>(mut r: Reader, c: Cache<T>, url: str) -> bool {
+    let .Some(at) = c.places.lookup(url) else {
+        r.track(c.known.id.to_u64())
+        return true
+    }
+    r.with(c.all[at].value, { v => v.is_none() }) && !r.get(c.all[at].failed)
+}
+
+/// The last attempt failed. An older answer may still be there to show.
+pub fn Reader.failed<T>(mut r: Reader, c: Cache<T>, url: str) -> bool {
+    let .Some(at) = c.places.lookup(url) else {
+        r.track(c.known.id.to_u64())
+        return false
+    }
+    r.get(c.all[at].failed)
+}
+
+/// A request for this address is on its way.
+pub fn Reader.asking<T>(mut r: Reader, c: Cache<T>, url: str) -> bool {
+    let .Some(at) = c.places.lookup(url) else {
+        r.track(c.known.id.to_u64())
+        return false
+    }
+    r.get(c.all[at].busy)
+}
+
+/// Runs for each answer to a cache called `name`. Put it on an element that is always there:
+/// `v.on_data("items") { s, cx => cx.received(mut s.items) { move text => decode(text) } }`.
+pub fn View.on_data<S>(mut v: View<S>, name: str, run: (mut S, mut Cx) -> ()) {
+    v.on_reply("$name:*", run)
+}
+
+fn Cx.entry<T>(mut cx: Cx, mut c: Cache<T>, url: str, move value: Option<T>, busy: bool) {
+    // A line break would end the address early in the answer.
+    assert !url.contains("\n")
+    c.places.insert(url.clone(), c.all.len())
+    c.all.push(Entry<T> { url: url.clone(), value: cx.signal(move value), failed: cx.signal(false), busy: cx.signal(busy) })
+    cx.update(mut c.known) { n => n += 1 }
+}
+
+fn Cx.ask<T>(mut cx: Cx, c: Cache<T>, url: str) { cx.fetch("${c.name}:$url", url) }
+
+/// A file the person has chosen. The browser keeps its contents; the app has only this.
+@derive(Eq)
+pub struct File {
+    pub id: u32
+    pub name: str
+    pub size: u64
+    /// Such as `image/png`. The browser guesses it from the name, so do not trust it.
+    pub kind: str
+}
+
+/// The files just chosen, in the `on_change` of an `<input type="file">`.
+pub fn Cx.files(cx: Cx) -> Vec<File> {
+    let out: Vec<File> = []
+    for line in cx.input.split("\n") {
+        let p = line.split("\t")
+        if p.len() != 4 { continue }
+        let name = ""
+        if (try std.url.decode_segment(p[3], mut name)).is_err() { continue }
+        out.push(File { id: (std.num.parse_u64(p[0]) ?? 0).to_u32(), size: std.num.parse_u64(p[1]) ?? 0, kind: p[2].clone(), name: move name })
+    }
+    out
+}
+
+/// Send a chosen file as the form field `field`. The answer goes to `on_reply(tag)`.
+pub fn Cx.upload(mut cx: Cx, tag: str, url: str, field: str, file: File) {
+    cx.commands.push(.Upload { file: file.id, tag: tag.clone(), url: url.clone(), field: field.clone() })
+}
+
+/// Runs as an upload goes on; [[Cx.percent]] is how far it has got.
+pub fn View.on_progress<S>(mut v: View<S>, tag: str, run: (mut S, mut Cx) -> ()) {
+    v.on_reply("$tag%", run)
+}
+
+pub fn Cx.percent(cx: Cx) -> u64 { std.num.parse_u64(cx.input) ?? 0 }
+
+/// Stay connected to `url` for server-sent events. Each one runs `on_reply(tag)` with its data.
+/// The browser reconnects by itself; if it gives up, `on_reply` runs with status 0. The
+/// connection closes when the element with `on_reply` leaves the page.
+pub fn Cx.listen(mut cx: Cx, tag: str, url: str) {
+    cx.commands.push(.Listen { tag: tag.clone(), url: url.clone() })
+}
+
+/// Close a connection, or give up on a request or an upload.
+pub fn Cx.stop(mut cx: Cx, tag: str) { cx.commands.push(.Stop(tag.clone())) }

@@ -1,0 +1,93 @@
+namespace platelix
+
+struct Lab { items: Cache<u64>, pick: Signal<u64> }
+
+fn lab(mut cx: Cx) -> Lab { Lab { items: cx.cache("items"), pick: cx.signal(1) } }
+
+fn item(n: u64) -> str { "/i/$n" }
+
+/// Reads before it asks, and asks twice.
+fn lab_page(mut v: View<Lab>) {
+    v.div { v =>
+        v.on_data("items") { s, cx =>
+            cx.received(mut s.items) { move t => if t.starts_with("n") { .Some(t.len()) } else { .None } }
+        }
+        v.p { v => v.show { s, r => if r.waiting(s.items, item(r.get(s.pick))) { "wait" } else { r.data(s.items, item(r.get(s.pick)), "none", { n => "$n" }) } } }
+        v.p { v => v.show { s, r => if r.failed(s.items, item(r.get(s.pick))) { "failed" } else { "" } } }
+        v.derive { s, r, cx => cx.want(mut s.items, item(r.get(s.pick))) }
+        v.derive { s, r, cx => cx.want(mut s.items, item(r.get(s.pick))) }
+        v.button { v => v.on_click { s, cx => cx.set(mut s.pick, 2) } }
+        v.button { v => v.on_click { s, cx => cx.refresh(mut s.items, "/i/") } }
+    }
+}
+
+fn shown(v: View<Lab>) -> str {
+    let n = v.state().pick.value
+    let r = Reader { deps: [] }
+    if r.waiting(v.state().items, item(n)) { return "wait" }
+    let seen = r.data(v.state().items, item(n), "none", { n => "$n" })
+    if r.failed(v.state().items, item(n)) { "$seen failed" } else { seen }
+}
+
+test "an address asked for twice is requested once" {
+    let v = View.new(lab)
+    v.mount(lab_page)
+    assert tally(v.frame().view_of(), OP_FETCH) == 1
+    assert shown(v) == "wait"
+    v.event(0, 0, 200, "/i/1\nnnn", lab_page)
+    assert shown(v) == "3"
+    assert tally(v.frame().view_of(), OP_FETCH) == 0
+}
+
+test "a new address asks, and going back does not" {
+    let v = View.new(lab)
+    v.mount(lab_page)
+    v.event(0, 5, 0, "", lab_page)
+    assert tally(v.frame().view_of(), OP_FETCH) == 1
+    // The slow first answer goes to its own address, not to what is shown now.
+    v.event(0, 0, 200, "/i/1\nn", lab_page)
+    assert shown(v) == "wait"
+}
+
+test "a refresh keeps the old answer, even if it fails" {
+    let v = View.new(lab)
+    v.mount(lab_page)
+    v.event(0, 0, 200, "/i/1\nnn", lab_page)
+    v.event(0, 6, 0, "", lab_page)
+    assert tally(v.frame().view_of(), OP_FETCH) == 1
+    assert shown(v) == "2"
+    v.event(0, 0, 500, "/i/1\nn", lab_page)
+    assert shown(v) == "2 failed"
+    v.event(0, 0, 200, "/i/1\nnnnn", lab_page)
+    assert shown(v) == "4"
+}
+
+test "an answer that cannot be read is a failure, and a stray one is ignored" {
+    let v = View.new(lab)
+    v.mount(lab_page)
+    v.event(0, 0, 200, "/i/1\nzzz", lab_page)
+    assert shown(v) == "none failed"
+    v.event(0, 0, 200, "/other\nn", lab_page)
+    v.event(0, 0, 200, "", lab_page)
+    assert shown(v) == "none failed"
+}
+
+test "what a server sent along is not asked for" {
+    let v = View.new({ cx =>
+        let s = lab(mut cx)
+        cx.put(mut s.items, item(1), 9)
+        s
+    })
+    v.mount(lab_page)
+    assert tally(v.frame().view_of(), OP_FETCH) == 0
+    assert shown(v) == "9"
+}
+
+test "file names are text, whatever is in them" {
+    let cx = Cx.new()
+    cx.input = "3\t12\timage/png\ta%20%3Cb%3E.png\nbroken\n4\t0\t\t%0A.."
+    let f = cx.files()
+    assert f.len() == 2
+    assert f[0].name == "a <b>.png" && f[0].id == 3 && f[0].size == 12
+    assert f[1].name == "\n.."
+}

@@ -14,6 +14,7 @@ Read [docs/guide.md](docs/guide.md) before writing a Platelix app. `examples/tod
 - For a selected row or tab use `platelix.Choice`: `cx.choice()`, `cx.choose(mut s.x, id)`, `r.chosen(s.x, id)`.
 - For a value worked out from signals use `v.derive` with `cx.set`. For state that belongs to one copy of a component use `v.component` with `platelix.Parts`.
 - For pages use `platelix.Route`, `cx.arrive` and `v.page`; copy `examples/pages/pages.blood`.
+- For data from a server use `platelix.Cache`, `cx.want` and `v.on_data`; copy `examples/files/files.blood`.
 - For forms use `platelix.Field` and `v.field`; copy `examples/signup/signup.blood`.
 - For lists, keep items in a `Map<u64, Item>` and their order in a `Signal<Vec<u64>>`. Remove the item and its key in the same handler. In a row, handle a missing item.
 - Put `on_reply` and `on_route` on an element that is always there.

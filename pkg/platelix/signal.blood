@@ -48,7 +48,7 @@ pub fn Reader.choice(mut r: Reader, c: Choice) -> u64 {
     c.key
 }
 
-priv fn Reader.track(mut r: Reader, id: u64) {
+fn Reader.track(mut r: Reader, id: u64) {
     if !r.deps.contains(id) { r.deps.push(id) }
 }
 
@@ -72,6 +72,9 @@ enum Command {
     After { tag: str, ms: u32 }
     /// An element's id, or "" for the first field in error.
     Focus { id: str }
+    Upload { file: u32, tag: str, url: str, field: str }
+    Listen { tag: str, url: str }
+    Stop { tag: str }
 }
 
 pub fn Cx.new() -> Cx {
@@ -132,7 +135,8 @@ pub fn Cx.fetch(mut cx: Cx, tag: str, url: str) {
     cx.request(tag, "GET", url, "")
 }
 
-/// Any method. A body is sent as JSON.
+/// Any method. A body is sent as JSON. A GET that fails on the way, or meets a busy server, is tried
+/// twice more; nothing else is ever repeated.
 pub fn Cx.request(mut cx: Cx, tag: str, method: str, url: str, body: str) {
     cx.commands.push(.Fetch { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone() })
 }

@@ -25,6 +25,7 @@ Use the repository's private "Report a vulnerability" form, not a public issue. 
 - **Do not put secrets in the app or in `data_script`.** Everyone who opens the page can read both.
 - **Choose where requests go.** `cx.fetch` calls the address you give it, so do not build one from text you were sent.
 - **Tag and attribute names, and the contents of `style` elements**, should come from your code and not from users.
+- **Check uploads on the server.** A file's name, size and kind are what the browser says they are.
 - **Set the policy above** on your server, as a second line of defence.
 
 Blood is pre-alpha, and its own TLS and cryptography are unaudited. Put an established web server in front.

@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.5.0
+
+- **Shared data** with `Cache`: parts that need the same address share one request, a save can refresh what it changed, and old answers stay up while new ones load.
+- **Retries** for a GET that fails on the way or meets a busy server. Nothing else is repeated.
+- **File uploads** with progress.
+- **Live updates** over server-sent events, closed when their part of the page goes.
+- `cx.stop` gives up on a request, an upload or a connection.
+
+Changed: `cx.fetch` now retries. A failed one takes about a second longer to say so.
+
 ## 0.4.0
 
 - **Pages** with `Route` and `v.page`: parameters, pages inside pages, and a page for unknown addresses.

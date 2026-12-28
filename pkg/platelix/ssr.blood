@@ -147,8 +147,13 @@ priv fn ssr_read(b: [u8]) -> Vec<SsrNode> {
             let _ = ssr_str(b, mut c)
         } else if op == OP_FETCH {
             for _ in 0..4 { let _ = ssr_str(b, mut c) }
-        } else if op == OP_GO || op == OP_FOCUS || op == OP_TITLE || op == OP_REPLACE {
+        } else if op == OP_GO || op == OP_FOCUS || op == OP_TITLE || op == OP_REPLACE || op == OP_STOP {
             let _ = ssr_str(b, mut c)
+        } else if op == OP_STREAM {
+            for _ in 0..2 { let _ = ssr_str(b, mut c) }
+        } else if op == OP_UPLOAD {
+            c.at += 4
+            for _ in 0..3 { let _ = ssr_str(b, mut c) }
         } else if op == OP_TIMER {
             c.at += 4
             let _ = ssr_str(b, mut c)

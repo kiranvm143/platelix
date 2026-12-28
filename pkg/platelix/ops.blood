@@ -37,6 +37,9 @@ const OP_NAME: u8 = 23      // string            takes the next number, from 1
 const OP_FOCUS: u8 = 24     // string            an element id, or "" for the first field in error
 const OP_TITLE: u8 = 25     // string
 const OP_REPLACE: u8 = 26   // string            like GO, in place of the current step
+const OP_STREAM: u8 = 27    // tag, url
+const OP_STOP: u8 = 28      // tag
+const OP_UPLOAD: u8 = 29    // file number, tag, url, field
 
 /// Longer or later strings are sent whole, so generated values cannot grow the table forever.
 const NAME_MAX_LEN: u64 = 32
