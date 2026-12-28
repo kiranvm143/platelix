@@ -84,6 +84,8 @@ And these are the pieces you just used:
 | `v.on_click { ... }` | What to do when someone clicks |
 | `v.when(...) { ... }` | Something that shows only some of the time |
 
+The app already has good looks, also in the dark and on a phone. They come from `public/style.css`. Change `--accent` at the top of that file to a colour you like, and save.
+
 You never tell the page to change. You change `glasses`, and everything that shows it follows.
 
 ## 4. Test it

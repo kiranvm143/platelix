@@ -117,6 +117,8 @@ try {
   execFileSync(process.execPath, [cli, "new", "shop"], { cwd: tmp });
   writeFileSync(join(root, "app/shop.blood"), SHOP);
   writeFileSync(join(root, "app/shop.css"), ".wide { width: 700px; }\n.cut { width: 5rem; height: 1.5rem; overflow: hidden; }\n.up { margin-top: -2.4rem; }\n");
+  // The looks of a new project break long words. This one has looks of its own that do not.
+  writeFileSync(join(root, "public/style.css"), ":root { color-scheme: light dark; } body { font: 18px/1.5 system-ui; margin: 1rem; }");
   rmSync(join(root, "app/shop_tests.blood"));
   assert.ok(findBrowser(), "this test needs Chrome");
   const got = run(["--json"]);

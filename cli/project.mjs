@@ -359,7 +359,7 @@ export async function create(name, parent = process.cwd()) {
     "app/exports.blood": exports.replace(/^namespace todo$/m, `namespace ${name}`),
     "public/index.html": PAGE(name),
     "public/start.js": START,
-    "public/style.css": STYLE,
+    "public/style.css": await readFile(join(home, "css", "start.css"), "utf8"),
     ".gitignore": "dist/\ndist-server/\n.platelix/\n",
     "README.md": README(name),
     "AGENTS.md": AGENTS(name),
@@ -462,12 +462,6 @@ await mount(document.getElementById("app"), "/app.wasm");
 `;
 
 const SHEET = `.count { font-variant-numeric: tabular-nums; }
-`;
-
-const STYLE = `:root { color-scheme: light dark; }
-body { font: 18px/1.5 system-ui, sans-serif; margin: 0; }
-main { max-width: 32rem; margin: 12vh auto; padding: 0 1.25rem; }
-button { font: inherit; padding: .6rem 1rem; }
 `;
 
 const TEST = (name) => `namespace ${name}

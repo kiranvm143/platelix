@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.21.0
+
+Apps look good from the start, and start with one command.
+
+- **Good looks without writing styles.** A new project comes with a style sheet for plain elements: headings, links, forms, fields, buttons, lists, tables and dialogs, in light and dark and on a phone. Its colours are at the top of `public/style.css`, and the ready-made components follow them. Your own rules always win.
+- **One command to install**: `npm install -g github:kiranvm143/platelix`, then `platelix new my_app`.
+- **The guide in plainer words**, in the order that people need it.
+
+**When you upgrade**: a project that you have keeps its own `public/style.css`. To use the new one, copy `css/start.css` from this repository.
+
 ## 0.20.0
 
 Tools for agents, and every page on one sheet.

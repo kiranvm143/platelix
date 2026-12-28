@@ -61,6 +61,7 @@ Open the address it prints and edit the app. The page reloads when you save, and
 ## Features
 
 **Interface**
+- **Good looks from the start**, in light and dark and on a phone, that you can change with a few colours
 - [Components](docs/guide.md#ready-made-components): menus, dialogs, tabs, search boxes, toasts, date pickers, trees and grids, all ready for the keyboard
 - [Long lists](docs/guide.md#long-lists) of 100,000 rows that scroll smoothly
 - [Motion](docs/guide.md#motion), [dragging, gestures and shortcuts](docs/guide.md#pointers-keys-and-sizes)
