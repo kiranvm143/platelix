@@ -285,7 +285,7 @@ priv fn View.element_slot<S>(mut v: View<S>) -> u64 {
     v.slot(node)
 }
 
-/// Any element. The named helpers in `html.blood` all come here.
+/// Any element.
 pub fn View.el<S>(mut v: View<S>, tag: str, body: (mut View<S>) -> ()) {
     let outer = v.open_el(tag)
     body(mut v)
@@ -402,7 +402,8 @@ pub fn View.on<S>(mut v: View<S>, event: str, run: (mut S, mut Cx) -> ()) {
     v.listen(OP_LISTEN, event, run)
 }
 
-/// Runs with the current path at start and after every navigation; read it with `cx.input()`.
+/// Runs when an address is opened, before its page shows: straight after the first page, and after
+/// every navigation. `cx.input()` is the path. Call [[Cx.arrive]] or [[Cx.redirect]] in it.
 pub fn View.on_route<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) {
     v.listen(OP_ROUTE, "") { s, cx =>
         let whole = cx.input()

@@ -1,0 +1,24 @@
+namespace cookbook.notes
+
+test "notes load, open and are added" {
+    let p = platelix.Page.open(init, app, "/")
+    p.expect("Loading")
+    p.answer(NOTES, 503, "")
+    p.press("Try again")
+    p.expect("Loading")
+    p.answer(NOTES, 200, "[{\"id\":1,\"text\":\"Buy milk\"}]")
+    p.press("Buy milk")
+    assert p.heading() == "Buy milk" && p.address() == "/note/1"
+
+    p.visit("/new")
+    p.press("Save")
+    p.expect("Write something.")
+    assert p.waiting().is_empty()
+    p.fill("Note", "Call home")
+    p.press("Save")
+    assert p.waiting()[0].body == "{\"text\":\"Call home\"}"
+    p.answer(NOTES, 201, "{\"id\":2,\"text\":\"Call home\"}")
+    assert p.heading() == "Call home"
+    p.press("All notes")
+    assert p.items() == ["Buy milk", "Call home"]
+}

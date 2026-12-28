@@ -3,7 +3,8 @@
 # Playwright and axe-core: npm install.
 set -eu
 cd "$(dirname "$0")/.."
-blood test pkg/platelix/*_tests.blood
+blood test pkg/platelix/*_tests.blood examples/*/*_tests.blood
+node scripts/reference.mjs --check
 sh scripts/build.sh
 node tests/todo.mjs
 node tests/shop.mjs

@@ -1,0 +1,8 @@
+/// Small complete apps, printed in docs/PLATELIX.md. Their tests show how to test an app.
+Package {
+    name: "cookbook"
+    src: "."
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+}

@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 import { relative } from "node:path";
 import { dev } from "./dev.mjs";
-import { Stop, build, check, create, findRoot } from "./project.mjs";
+import { Stop, build, create, findRoot, findings, print, test } from "./project.mjs";
 
 const HELP = `platelix new NAME       make a project in a new folder
 platelix dev [PORT]     run it, and reload when a file changes
-platelix check          type errors, and view calls that can change the view's shape
+platelix check [--json] type errors, and view calls that can change the view's shape
+platelix test [NAME]    run the tests, without a browser
 platelix build          write dist/, ready for a web server`;
 
 const [command, arg, ...rest] = process.argv.slice(2);
 try {
-  if (rest.length || (arg !== undefined && (command === "check" || command === "build"))) throw new Stop(`Too many arguments.\n\n${HELP}`);
+  if (rest.length || (arg !== undefined && ((command === "check" && arg !== "--json") || command === "build"))) throw new Stop(`Too many arguments.\n\n${HELP}`);
   switch (command) {
     case "new": {
       await create(arg);
@@ -27,9 +28,20 @@ try {
       break;
     }
     case "check": {
-      const wrong = await check(findRoot());
-      if (wrong) throw new Stop(wrong);
+      const found = await findings(findRoot());
+      if (arg === "--json") {
+        console.log(JSON.stringify({ ok: !found.length, findings: found }, null, 1));
+        if (found.length) process.exitCode = 1;
+        break;
+      }
+      if (found.length) throw new Stop(print(found));
       console.log("ok");
+      break;
+    }
+    case "test": {
+      const r = await test(findRoot(), arg);
+      console.log(r.out);
+      if (!r.ok) process.exitCode = 1;
       break;
     }
     case "build": {

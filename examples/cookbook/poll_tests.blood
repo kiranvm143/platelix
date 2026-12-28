@@ -1,0 +1,12 @@
+namespace cookbook.poll
+
+test "each card has an answer of its own" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Coffee")
+    p.press_in("Tea or coffee?", "Vote")
+    p.expect("You said Coffee")
+    p.expect("Votes: 1")
+    assert p.disabled("Tea") && !p.disabled("Early")
+    assert p.disabled("Vote")
+    assert p.said() == ["Vote counted"]
+}

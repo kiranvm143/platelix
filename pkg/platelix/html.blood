@@ -33,9 +33,15 @@ pub fn View.select<S>(mut v: View<S>, body: (mut View<S>) -> ()) { v.el("select"
 pub fn View.option<S>(mut v: View<S>, body: (mut View<S>) -> ()) { v.el("option", body) }
 pub fn View.img<S>(mut v: View<S>, body: (mut View<S>) -> ()) { v.el("img", body) }
 
+/// The same as `v.attr("class", name)`. For a class that changes, `v.bind("class")`.
 pub fn View.class<S>(mut v: View<S>, name: str) { v.attr("class", name) }
+/// The mouse, a finger, or Enter or Space on a button.
 pub fn View.on_click<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("click", run) }
+/// At every change while typing. `cx.input()` is the text.
 pub fn View.on_input<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("input", run) }
+/// When a choice is made, or a changed field is left. `cx.input()` is the value.
 pub fn View.on_change<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("change", run) }
+/// Enter in a field, or the form's button. Goes on the `v.form`. The page is not reloaded.
 pub fn View.on_submit<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("submit", run) }
+/// `cx.input()` is the key, such as "ArrowDown".
 pub fn View.on_keydown<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("keydown", run) }

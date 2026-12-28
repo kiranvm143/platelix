@@ -5,7 +5,7 @@
 const OPEN = { "(": ")", "[": "]", "{": "}" };
 const LOOPS = new Set(["for", "while", "loop"]);
 // Closures given to these get state and a reader or a context, never a view.
-const BINDINGS = new Set(["show", "bind", "value", "flag"]);
+const BINDINGS = new Set(["show", "bind", "value", "flag", "title", "derive"]);
 const READ_ONLY = new Set(["state", "frame"]);
 const HEADER = new Set([".", ",", ":", "<", ">", "(", ")", "->", "[", "]"]);
 const KEYWORDS = new Set(["if", "else", "for", "while", "loop", "match", "let", "return", "break", "continue", "fn", "try", "catch", "provide", "assert", "fail", "in", "is", "defer"]);
@@ -236,17 +236,20 @@ export function lint(text, known = signatures([{ text }])) {
    *  call ends. */
   function call(i, to, cx, kindOf) {
     let n = 0, last = i - 1;
+    const after = i < to && isP(k[i], "(") ? close.get(i) + 1 : i;
+    const trails = after < to && isP(k[after], "{") && k[after].line === k[after - 1]?.end && closure(after) >= 0;
     if (i < to && isP(k[i], "(")) {
-      for (const [a, b] of split(k, close, i + 1, close.get(i))) {
-        if (closure(a) >= 0 && close.get(a) === b - 1) argument(a, cx, kindOf(n, names(a + 1, closure(a))));
+      const parts = split(k, close, i + 1, close.get(i));
+      for (const [a, b] of parts) {
+        if (closure(a) >= 0 && close.get(a) === b - 1) argument(a, cx, kindOf(n, names(a + 1, closure(a)), !trails && n === parts.length - 1));
         else walk(a, b, cx);
         n++;
       }
       last = close.get(i);
       i = last + 1;
     }
-    if (i < to && isP(k[i], "{") && k[i].line === k[last]?.end && closure(i) >= 0) {
-      argument(i, cx, kindOf(n, names(i + 1, closure(i))));
+    if (trails) {
+      argument(i, cx, kindOf(n, names(i + 1, closure(i)), true));
       last = close.get(i);
     }
     return last;
@@ -321,8 +324,9 @@ export function lint(text, known = signatures([{ text }])) {
           if (READ_ONLY.has(method)) { i += 2; continue; }
           viewCall(i, cx, `${x.v}.${method}`);
           const inner = cx.why ? { ...cx, why: null, frame: {} } : cx;
-          i = call(i + 3, to, inner, (n) =>
-            BINDINGS.has(method) || method === "on" || method.startsWith("on_") || (n === 0 && (method === "when" || method === "each")) ? "binding" : "view");
+          // Every call that takes more than one closure takes the view's body last.
+          i = call(i + 3, to, inner, (_, given, final) =>
+            BINDINGS.has(method) || method === "on" || method.startsWith("on_") || !final ? "binding" : "view");
           continue;
         }
         if (isP(k[i + 1], "(") || (i + 1 < to && isP(k[i + 1], "{") && closure(i + 1) >= 0)) {

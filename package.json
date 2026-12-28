@@ -1,6 +1,6 @@
 {
   "name": "platelix",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "A web UI framework for Blood, built on signals",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
@@ -20,6 +20,7 @@
     "pkg/platelix",
     "!pkg/platelix/*_tests.blood",
     "examples/todo/exports.blood",
+    "docs/PLATELIX.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"
   ],

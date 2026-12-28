@@ -71,14 +71,71 @@ async function sources(dir, list = [], top = true) {
   return list;
 }
 
-/** Type errors and shape errors, as text; empty when the project is sound. */
-export async function check(root) {
+/**
+ * Everything wrong with the project, as `{ code, file, line, message, fix }`. The codes are
+ * Blood's own (such as `type_mismatch`), and `platelix_shape` for a view that can change its shape.
+ */
+export async function findings(root) {
   const files = await Promise.all((await sources(root)).map(async (path) => ({ path, text: await readFile(path, "utf8") })));
   const known = signatures(files);
-  const shape = files.flatMap(({ path, text }) => lint(text, known).map((f) =>
-    `${relative(root, path)}:${f.line}: ${f.message}\n  If the condition can never change while the page is open, put // platelix: fixed on the line above.`));
+  const shape = files.flatMap(({ path, text }) => lint(text, known).map((f) => {
+    const cut = f.message.indexOf("shape can change. ") + 17;
+    return { code: "platelix_shape", file: relative(root, path), line: f.line, message: f.message.slice(0, cut),
+      fix: `${f.message.slice(cut).trim()} If the condition can never change while the page is open, put // platelix: fixed on the line above.` };
+  }));
   const types = await blood(["check", "--all-errors"], root);
-  return [types.ok ? "" : types.out || "blood check failed.", ...shape].filter(Boolean).join("\n\n");
+  return [...(types.ok ? [] : parse(types.out)), ...shape];
+}
+
+/** Blood's report, one finding for each error. What cannot be read is passed on whole. */
+function parse(text) {
+  const found = [];
+  for (const block of text.split(/^(?=\[\w+\] (?:rejected|unsupported) )/m)) {
+    const m = /^\[\w+\] (?:rejected|unsupported) ([\w ]+): ([^]*?)(?: \([^()]*\))? at ([^\s:]+):(\d+):\d+/.exec(block);
+    if (!m) continue;
+    const hint = /^\s+hint: (.*)$/m.exec(block)?.[1];
+    const [, code, , file, line] = m;
+    const source = new RegExp(`^\\s*${line} \\| (.*)$`, "m").exec(block)?.[1]?.trim();
+    // For an unknown call Blood may give the bare name, so say whose it is.
+    const whose = /^\w+$/.test(m[2]) && new RegExp(`\\b(\\w+)\\.${m[2]}\\b`).exec(source ?? "")?.[1];
+    const message = whose ? `there is no \`${whose}.${m[2]}\`, or not with these arguments` : m[2];
+    found.push({ code: code.replaceAll(" ", "_"), file, line: Number(line), message, ...(source ? { source } : {}), fix: advice(code, message, source ?? "") ?? hint ?? "" });
+  }
+  // One unreadable file makes every name in it unknown elsewhere.
+  if (found.some((f) => f.code === "syntax_error")) return found.filter((f) => f.code !== "unbound_name");
+  return found.length ? found : [{ code: "blood", file: "", line: 0, message: text || "blood check failed.", fix: "" }];
+}
+
+/** What to do about errors that Platelix apps meet often, where Blood's own hint is about something else. */
+function advice(code, message, source) {
+  if (code === "closure" && /captures nothing/.test(message)) return "The closure gives away something it captured. Pass a clone: cx.set(mut s.x, value.clone()).";
+  if ((code === "live_view" || code === "call_aliases") && /\bmut r\b/.test(source)) return "r is used twice in one call. Put the inner read in a let first: let id = r.get(s.id), then f(mut r, id).";
+  if (code === "call_aliases" || code === "live_view") return "The same thing is changed and read in one call. Put the read in a let on the line before.";
+  if (code === "dot_call" && /on `platelix\.Reader`|`r\.\w+`/.test(message)) return "Bindings only read. Change signals in a handler, in init or in v.derive, which have cx.";
+  if (code === "dot_call" && /on `platelix\.Cx`|`cx\.\w+`/.test(message)) return "In a handler, read a signal with cx.peek(s.x) and change it with cx.set(mut s.x, value). PLATELIX.md lists what cx can do.";
+  if (code === "dot_call" && /on `platelix\.View<|`v\.\w+`/.test(message)) return "PLATELIX.md lists the elements and calls. For another element use v.el(\"tag\") { v => ... }.";
+}
+
+export function print(found) {
+  return found.map((f) => `${f.file ? `${f.file}:${f.line}: ` : ""}${f.code}: ${f.message}${f.source ? `\n    ${f.source}` : ""}${f.fix ? `\n  fix: ${f.fix}` : ""}`).join("\n\n") + `\n\n${found.length} ${found.length === 1 ? "error" : "errors"}`;
+}
+
+/** The findings as text; empty when the project is sound. */
+export async function check(root) {
+  const found = await findings(root);
+  return found.length ? print(found) : "";
+}
+
+/** Run the project's tests, or those whose name contains `only`. */
+export async function test(root, only) {
+  const wrong = await check(root);
+  if (wrong) return { ok: false, out: wrong };
+  const files = (await sources(root)).filter((f) => f.endsWith("_tests.blood")).map((f) => relative(root, f));
+  if (!files.length) return { ok: false, out: "There are no tests. Put them in a file such as app/NAME_tests.blood; PLATELIX.md shows how." };
+  const r = await blood(["test", ...files, ...(only ? ["-k", only] : [])], root);
+  // Blood's own frame around a failure says nothing about the app.
+  const out = r.out.split("\n").filter((l) => !/^query-v2 test scope|^\s+rerun: |^backtrace:|^\s+#\d+ /.test(l)).join("\n").replace(/blood failure: assert failed in platelix:platelix\.Page\.fail \([^)]*\)\n/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  return { ok: r.ok, out };
 }
 
 /** Compile to `out`. Only after [[check]]: the compiler turns refused code into a crash at run time. */
@@ -137,12 +194,15 @@ export async function create(name, parent = process.cwd()) {
     "workspace.blood": `Workspace {\n    members: ["app", "vendor/platelix"]\n}\n`,
     "app/package.blood": PACKAGE(name),
     [`app/${name}.blood`]: APP(name),
+    [`app/${name}_tests.blood`]: TEST(name),
     "app/exports.blood": exports.replace(/^namespace todo$/m, `namespace ${name}`),
     "public/index.html": PAGE(name),
     "public/start.js": START,
     "public/style.css": STYLE,
     ".gitignore": "dist/\n.platelix/\n",
     "README.md": README(name),
+    "AGENTS.md": AGENTS(name),
+    "PLATELIX.md": await readFile(join(home, "docs", "PLATELIX.md"), "utf8"),
   };
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
@@ -219,12 +279,35 @@ main { max-width: 32rem; margin: 12vh auto; padding: 0 1.25rem; }
 button { font: inherit; padding: .6rem 1rem; }
 `;
 
+const TEST = (name) => `namespace ${name}
+
+test "the button counts" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Clicked 0 times")
+    p.expect("Clicked 1 times")
+}
+`;
+
 const README = (name) => `# ${name}
 
+A web app in Blood with Platelix.
+
 - \`platelix dev\` runs the app and reloads it when you save.
-- \`platelix check\` finds type errors and view calls that break the fixed-shape rule.
+- \`platelix check\` finds type errors and view calls that can change the view's shape.
+- \`platelix test\` runs the tests in \`app/${name}_tests.blood\`, without a browser.
 - \`platelix build\` writes \`dist/\`, ready for any web server. If the app has pages, have the server answer unknown paths with \`index.html\`.
 - Have the server send this header too: \`Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'\`.
 
-The app is \`app/${name}.blood\`. Files in \`public/\` are served as they are.
+The app is \`app/${name}.blood\`. **\`PLATELIX.md\` has everything about the framework**: the rules, complete apps to copy from, and every function. Files in \`public/\` are served as they are.
+`;
+
+const AGENTS = (name) => `# For coding agents
+
+1. Read \`PLATELIX.md\` before writing code. It is complete, so there is no need to read \`vendor/\`.
+2. Write the app in \`app/${name}.blood\`. Leave \`app/exports.blood\` and \`vendor/\` alone.
+3. Write a test in \`app/${name}_tests.blood\` for each thing the app must do, using the names a person sees.
+4. Run \`platelix check\`, then \`platelix test\`. Each error has a line that says how to fix it. \`platelix check --json\` gives the same as JSON.
+5. Finish with \`platelix build\`.
+
+A person will review this. Keep the view in small functions named after what they show, and the tests in the words of the request.
 `;

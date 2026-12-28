@@ -1,0 +1,111 @@
+namespace cookbook.notes
+
+const NOTES: str = "/api/notes"
+
+@derive(Eq, std.Json)
+pub struct Note {
+    pub id: u64
+    pub text: str
+}
+
+@derive(std.Json)
+struct NewNote { text: str }
+
+pub struct State {
+    pub at: platelix.Route
+    pub notes: platelix.Cache<Vec<Note>>
+    pub text: platelix.Field
+    pub form: platelix.Form
+}
+
+/// The address is not known yet: `on_route` runs with it straight after the first page.
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { at: cx.route("/"), notes: cx.cache("notes"), text: cx.field(""), form: cx.form() }
+}
+
+fn saved(mut s: State, mut cx: platelix.Cx) {
+    if cx.ok() && (try std.json.decode<Note>(cx.input())) is .Ok(note) {
+        cx.finish(mut s.form, "")
+        cx.reset(mut s.text, "")
+        // Put it in the list that is already here; cx.refresh(mut s.notes, NOTES) would ask again.
+        cx.edit_data(mut s.notes, NOTES) { all => all.push(note.clone()) }
+        cx.go("/note/${note.id}")
+        return
+    }
+    cx.finish(mut s.form, "Could not save. Try again.")
+}
+
+fn text_of(s: State, mut r: platelix.Reader, id: str) -> str {
+    r.data(s.notes, NOTES, "") { all =>
+        let out = ""
+        for n in all { if "${n.id}" == id { out = n.text.clone() } }
+        out
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        // Handlers that must always be there go on an element that always is.
+        v.on_route { s, cx => cx.arrive(mut s.at) }
+        v.on_data("notes") { s, cx => cx.received(mut s.notes) { move text => (try std.json.decode<Vec<Note>>(text)).ok() } }
+        v.on_reply("save") { s, cx => saved(mut s, mut cx) }
+        v.derive { s, _, cx => cx.want(mut s.notes, NOTES) }
+        v.derive { s, r, cx => cx.check(mut s.text, if r.text(s.text).trim().is_empty() { "Write something." } else { "" }) }
+
+        v.page({ s, r => r.at(s.at, "/") }) { v => list(mut v) }
+        v.page({ s, r => r.at(s.at, "/note/:id") }) { v =>
+            v.h1 { v =>
+                v.show { s, r =>
+                    // Not inside the next call: `r` cannot be read and passed on at once.
+                    let id = r.param(s.at, "/note/:id", "id")
+                    text_of(s, mut r, id)
+                }
+            }
+            v.link("/") { v => v.text("All notes") }
+        }
+        v.page({ s, r => r.at(s.at, "/new") }) { v => new_note(mut v) }
+        v.when({ s, r => r.lost(s.at, ["/", "/note/:id", "/new"]) }) { v => v.h1 { v => v.text("No such page") } }
+    }
+}
+
+fn list(mut v: platelix.View<State>) {
+    v.h1 { v => v.text("Notes") }
+    v.link("/new") { v => v.text("New note") }
+    v.when({ s, r => r.waiting(s.notes, NOTES) }) { v => v.p { v => v.text("Loading") } }
+    v.when({ s, r => r.failed(s.notes, NOTES) }) { v =>
+        v.p { v => v.text("Could not load the notes.") }
+        v.button { v =>
+            v.on_click { s, cx => cx.refresh(mut s.notes, NOTES) }
+            v.text("Try again")
+        }
+    }
+    v.ul { v =>
+        v.each({ s, r => r.data(s.notes, NOTES, [], { all => [n.id for n in all] }) }) { v, id =>
+            v.li { v => v.link("/note/$id") { v => v.show { s, r => text_of(s, mut r, "$id") } } }
+        }
+    }
+}
+
+fn new_note(mut v: platelix.View<State>) {
+    v.h1 { v => v.text("New note") }
+    v.form { v =>
+        v.attr("novalidate", "")
+        v.on_submit { s, cx =>
+            if !cx.passes(mut s.text) {
+                cx.focus_error()
+                return
+            }
+            let body = std.json.encode(NewNote { text: cx.text(s.text) })
+            cx.submit(mut s.form, "save", NOTES, body)
+        }
+        v.text_area("Note", { s, r => r.field(s.text) }, { s, cx => cx.enter(mut s.text) }) { _ => {} }
+        v.button { v =>
+            v.flag("disabled") { s, r => r.busy(s.form) }
+            v.text("Save")
+        }
+        v.p { v =>
+            v.attr("role", "alert")
+            v.show { s, r => r.problem(s.form) }
+        }
+    }
+}

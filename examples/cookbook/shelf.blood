@@ -1,0 +1,134 @@
+namespace cookbook.shelf
+
+/// An item of a list. What can change is a signal of its own, so changing it touches one row.
+pub struct Book {
+    pub title: str
+    pub pages: u64
+    pub read: platelix.Signal<bool>
+}
+
+pub struct State {
+    // Items by id, and their order in a signal: the page follows the order.
+    pub books: Map<u64, Book>
+    pub order: platelix.Signal<Vec<u64>>
+    pub next: u64
+    pub title: platelix.Field
+    pub pages: platelix.Field
+    pub show: platelix.Signal<str>
+    // Which book the dialog asks about, or none.
+    pub asking: platelix.Choice
+    pub total: platelix.Signal<u64>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State {
+        books: Map.new(), order: cx.signal([]), next: 1,
+        title: cx.field(""), pages: cx.field(""),
+        show: cx.signal("All"), asking: cx.choice(), total: cx.signal(0),
+    }
+}
+
+fn add(mut s: State, mut cx: platelix.Cx) {
+    // Check every field before deciding, so that every error shows.
+    let title_ok = cx.passes(mut s.title)
+    let pages_ok = cx.passes(mut s.pages)
+    if !title_ok || !pages_ok {
+        cx.focus_error()
+        return
+    }
+    let id = s.next
+    s.next += 1
+    let pages = std.num.parse_u64(cx.text(s.pages)) ?? 0
+    s.books.insert(id, Book { title: cx.text(s.title).trim(), pages: pages, read: cx.signal(false) })
+    cx.update(mut s.order) { ids => ids.push(id) }
+    cx.reset(mut s.title, "")
+    cx.reset(mut s.pages, "")
+    cx.focus_field(s.title)
+}
+
+fn remove(mut s: State, mut cx: platelix.Cx) {
+    let id = cx.chosen(s.asking)
+    cx.choose(mut s.asking, 0)
+    // The item and its id go in the same handler.
+    let _ = s.books.remove(id)
+    cx.update(mut s.order) { ids =>
+        let kept = ids.filter { x => x != id }
+        ids = move kept
+    }
+}
+
+fn toggle(mut s: State, mut cx: platelix.Cx, id: u64) {
+    let at = s.books.index_of_opt(id) ?? 0
+    s.books.with_value_mut(at) { b => cx.update(mut b.read) { x => x = !x } }
+}
+
+/// The ids to show, for `each` and for the total alike.
+fn shown(s: State, mut r: platelix.Reader) -> Vec<u64> {
+    let show = r.get(s.show)
+    r.get(s.order).filter { id =>
+        let read = is_read(s, mut r, id)
+        show == "All" || (show == "Read") == read
+    }
+}
+
+fn is_read(s: State, mut r: platelix.Reader, id: u64) -> bool {
+    match s.books.get_view(id) { .Some(b) => r.get(b.read), .None => false }
+}
+
+/// A row can be asked for its text while it is being removed, so a missing item is "".
+fn title_of(s: State, id: u64) -> str {
+    match s.books.get_view(id) { .Some(b) => b.title.clone(), .None => "" }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.derive { s, r, cx => cx.check(mut s.title, if r.text(s.title).trim().is_empty() { "Enter a title." } else { "" }) }
+        v.derive { s, r, cx => cx.check(mut s.pages, if (std.num.parse_u64(r.text(s.pages)) ?? 0) == 0 { "Enter a number of pages." } else { "" }) }
+        v.derive { s, r, cx =>
+            let sum: u64 = 0
+            for id in shown(s, mut r) { if s.books.get_view(id) is .Some(b) { sum += b.pages } }
+            cx.set(mut s.total, sum)
+        }
+        v.h1 { v => v.text("Shelf") }
+        v.form { v =>
+            // Without novalidate the browser stops the form itself, with its own messages.
+            v.attr("novalidate", "")
+            v.on_submit { s, cx => add(mut s, mut cx) }
+            v.field("Title", { s, r => r.field(s.title) }, { s, cx => cx.enter(mut s.title) }) { _ => {} }
+            v.field("Pages", { s, r => r.field(s.pages) }, { s, cx => cx.enter(mut s.pages) }) { v => v.attr("inputmode", "numeric") }
+            v.button { v => v.text("Add") }
+        }
+        v.select_field("Show", ["All", "Read", "Unread"], { s, r => r.get(s.show) }) { s, cx => cx.set(mut s.show, cx.input()) }
+        v.ul { v =>
+            v.each({ s, r => shown(s, mut r) }) { v, id =>
+                v.li { v =>
+                    v.label { v =>
+                        v.input { v =>
+                            v.attr("type", "checkbox")
+                            v.flag("checked") { s, r => is_read(s, mut r, id) }
+                            v.on_change { s, cx => toggle(mut s, mut cx, id) }
+                        }
+                        v.show { s, _ => title_of(s, id) }
+                    }
+                    v.button { v =>
+                        v.on_click { s, cx => cx.choose(mut s.asking, id) }
+                        v.text("Remove")
+                    }
+                }
+            }
+        }
+        v.p { v => v.show { s, r => "${r.get(s.total)} pages" } }
+        v.dialog("Remove this book?", { s, r => r.choice(s.asking) != 0 }) { v =>
+            v.on_dismiss { s, cx => cx.choose(mut s.asking, 0) }
+            v.p { v => v.show { s, r => title_of(s, r.choice(s.asking)) } }
+            v.button { v =>
+                v.on_click { s, cx => cx.choose(mut s.asking, 0) }
+                v.text("Keep it")
+            }
+            v.button { v =>
+                v.on_click { s, cx => remove(mut s, mut cx) }
+                v.text("Remove it")
+            }
+        }
+    }
+}

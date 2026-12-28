@@ -24,6 +24,7 @@ pub struct Reader {
     priv deps: Vec<u64>
 }
 
+/// Read a signal and follow it.
 pub fn Reader.get<T: std.Clone>(mut r: Reader, s: Signal<T>) -> T {
     r.track(s.id.to_u64())
     s.value.clone()
@@ -82,6 +83,7 @@ pub fn Cx.new() -> Cx {
     Cx { next: 0, dirty: Map.new(), input: "", query: "", status: 0, leaving: false, commands: [] }
 }
 
+/// Make a signal, in `init` or when an item is added.
 pub fn Cx.signal<T>(mut cx: Cx, move value: T) -> Signal<T> {
     let id = cx.next
     cx.next += 1
@@ -95,6 +97,7 @@ pub fn Cx.choice(mut cx: Cx) -> Choice {
     Choice { id: id, key: 0 }
 }
 
+/// Choose `key`, or 0 for none.
 pub fn Cx.choose(mut cx: Cx, mut c: Choice, key: u64) {
     if c.key == key { return }
     cx.dirty.insert(c.id.to_u64(), 0)
@@ -106,7 +109,7 @@ pub fn Cx.choose(mut cx: Cx, mut c: Choice, key: u64) {
 /// The chosen key, inside a handler.
 pub fn Cx.chosen(_cx: Cx, c: Choice) -> u64 { c.key }
 
-/// Read inside a handler, without subscribing to anything.
+/// Read a signal inside a handler.
 pub fn Cx.peek<T: std.Clone>(cx: Cx, s: Signal<T>) -> T {
     s.value.clone()
 }
@@ -170,6 +173,7 @@ pub struct Parts<T> {
     priv all: Map<u32, T>
 }
 
+/// For `init`.
 pub fn Parts.new<T>() -> Parts<T> { Parts<T> { all: Map.new() } }
 
 /// Give `part` its starting state.

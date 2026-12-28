@@ -150,6 +150,7 @@ pub fn Page.visit<S: std.Storable>(mut p: Page<S>, address: str) needs { std.tes
     p.settle()
 }
 
+/// Press the browser's Back button.
 pub fn Page.back<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
     if p.step == 0 {
         p.fail("There is no earlier page to go back to.")
@@ -160,6 +161,7 @@ pub fn Page.back<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
     p.settle()
 }
 
+/// Press the browser's Forward button.
 pub fn Page.forward<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
     if p.step + 1 >= p.steps.len() {
         p.fail("There is no later page to go forward to.")
@@ -281,6 +283,7 @@ pub fn Page.focused<S: std.Storable>(p: Page<S>) -> str {
 /// The path and query in the address bar.
 pub fn Page.address<S: std.Storable>(p: Page<S>) -> str { p.steps[p.step].clone() }
 
+/// The title in the browser's tab.
 pub fn Page.title<S: std.Storable>(p: Page<S>) -> str { p.title.clone() }
 
 /// What was announced with [[Cx.say]], oldest first.

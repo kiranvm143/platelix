@@ -1,0 +1,54 @@
+namespace cookbook.poll
+
+/// State that belongs to one copy of a component.
+pub struct Card {
+    pub answer: platelix.Signal<str>
+    pub sent: platelix.Signal<bool>
+}
+
+pub struct State {
+    pub cards: platelix.Parts<Card>
+    pub votes: platelix.Signal<u64>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { cards: platelix.Parts.new(), votes: cx.signal(0) }
+}
+
+/// A component is a function. Give it what differs between its copies.
+fn card(mut v: platelix.View<State>, question: str, answers: Vec<str>) {
+    v.component({ s, cx, me => s.cards.open(me, Card { answer: cx.signal(""), sent: cx.signal(false) }) }) { v, me =>
+        v.section { v =>
+            v.h2 { v => v.text(question) }
+            v.radio_field("Your answer", answers, { s, r => r.get(s.cards.at(me).answer) }, { s, r => r.get(s.cards.at(me).sent) }) { s, cx =>
+                let picked = cx.input()
+                // A closure cannot give away what it captured, so it gives a clone.
+                s.cards.edit(me) { c => cx.set(mut c.answer, picked.clone()) }
+            }
+            // `when` for what is there only sometimes; an `if` belongs inside a closure.
+            v.when({ s, r => !r.get(s.cards.at(me).sent) }) { v =>
+                v.button { v =>
+                    v.flag("disabled") { s, r => r.get(s.cards.at(me).answer).is_empty() }
+                    v.on_click { s, cx =>
+                        s.cards.edit(me) { c => cx.set(mut c.sent, true) }
+                        cx.update(mut s.votes) { n => n += 1 }
+                        cx.say("Vote counted")
+                    }
+                    v.text("Vote")
+                }
+            }
+            v.when({ s, r => r.get(s.cards.at(me).sent) }) { v =>
+                v.p { v => v.show { s, r => "You said ${r.get(s.cards.at(me).answer)}" } }
+            }
+        }
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.h1 { v => v.text("Poll") }
+        card(mut v, "Tea or coffee?", ["Tea", "Coffee"])
+        card(mut v, "Early or late?", ["Early", "Late"])
+        v.p { v => v.show { s, r => "Votes: ${r.get(s.votes)}" } }
+    }
+}

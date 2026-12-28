@@ -18,12 +18,15 @@ pub struct FieldView {
     pub error: str
 }
 
+/// A field that starts with this text.
 pub fn Cx.field(mut cx: Cx, start: str) -> Field {
     Field { text: cx.signal(start.clone()), error: cx.signal(""), fault: cx.signal(""), shown: cx.signal(false) }
 }
 
+/// The text, in a binding or a `derive`.
 pub fn Reader.text(mut r: Reader, f: Field) -> str { r.get(f.text) }
 
+/// What `v.field` needs to know.
 pub fn Reader.field(mut r: Reader, f: Field) -> FieldView {
     let fault = r.get(f.fault)
     let error = if fault.len() > 0 { move fault } else if r.get(f.shown) { r.get(f.error) } else { "" }
@@ -138,7 +141,7 @@ fn View.labelled<S>(
 
 /// A drop-down with its label. `options` are the values, which are also what is shown.
 ///
-/// `v.select_field("Category", ["Food", "Travel"], { s, r => r.get(s.category) }) { s, cx => cx.set(mut s.category, cx.input()) }`
+/// `v.select_field("Sort by", ["Name", "Date"], { s, r => r.get(s.sort) }) { s, cx => cx.set(mut s.sort, cx.input()) }`
 pub fn View.select_field<S>(
     mut v: View<S>, label: str, options: Vec<str>,
     read: (S, mut Reader) -> str, pick: (mut S, mut Cx) -> (),
@@ -198,10 +201,13 @@ pub struct Form {
     priv error: Signal<str>
 }
 
+/// A form that has not been sent.
 pub fn Cx.form(mut cx: Cx) -> Form { Form { busy: cx.signal(false), error: cx.signal("") } }
 
+/// Is it on its way? For `disabled` on the button.
 pub fn Reader.busy(mut r: Reader, f: Form) -> bool { r.get(f.busy) }
 
+/// What went wrong with the form as a whole, or "".
 pub fn Reader.problem(mut r: Reader, f: Form) -> str { r.get(f.error) }
 
 /// Send the form, unless it is already on its way, so a double click cannot send it twice.

@@ -1,0 +1,30 @@
+namespace cookbook.shelf
+
+test "books are added, totalled, filtered and removed" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Add")
+    p.expect("Enter a title.")
+    assert p.focused() == "Title"
+
+    p.fill("Title", "Emma")
+    p.fill("Pages", "400")
+    p.press("Add")
+    p.fill("Title", "Ulysses")
+    p.fill("Pages", "700")
+    p.key("Enter")
+    assert p.items() == ["Emma Remove", "Ulysses Remove"]
+    p.expect("1100 pages")
+
+    p.press("Emma")
+    p.choose("Show", "Unread")
+    assert p.items() == ["Ulysses Remove"]
+    p.expect("700 pages")
+
+    p.choose("Show", "All")
+    p.press_in("Emma", "Remove")
+    p.key("Escape")
+    p.expect("Emma")
+    p.press_in("Emma", "Remove")
+    p.press("Remove it")
+    p.expect_gone("Emma")
+}

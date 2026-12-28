@@ -54,3 +54,57 @@ test "the outline says what a person would find" {
     p.press("S")
     assert p.outline() == "address /a%20b\ndiv\n  button \"Go\"\nfieldset\n  legend\n    \"Size\"\n  radio \"S\" (ticked)\n  radio \"M\"\ndiv\n  combobox \"Kind\" = \"Food\"\ndiv\n  textbox \"Note\" = \"\"\nbutton \"Write\"\n"
 }
+
+struct Odds { at: Route, key: Signal<str>, note: Signal<str>, list: Cache<u64> }
+
+fn odds(mut cx: Cx) -> Odds { Odds { at: cx.route("/"), key: cx.signal(cx.input()), note: cx.signal(""), list: cx.cache("list") } }
+
+fn odds_page(mut v: View<Odds>) {
+    v.main { v =>
+        v.on_route { s, cx =>
+            cx.set(mut s.note, "opening ${cx.opening_query("q")}")
+            cx.arrive(mut s.at)
+        }
+        v.on_reply("save") { s, cx => cx.set(mut s.note, "${cx.status()} at ${cx.path(s.at)}") }
+        v.on_data("list") { s, cx => cx.received(mut s.list) { move t => .Some(t.len()) } }
+        v.derive { s, _, cx => cx.want(mut s.list, "/n") }
+        v.input { v =>
+            v.attr("id", "word")
+            v.attr("aria-label", "Word")
+            v.on_keydown { s, cx => cx.set(mut s.key, cx.input()) }
+        }
+        v.button { v =>
+            v.on_click { s, cx =>
+                cx.request("save", "PUT", "/x", "{}")
+                cx.focus("word")
+            }
+            v.text("Save")
+        }
+        v.button { v =>
+            v.on_click { _, cx => cx.stop("save") }
+            v.text("Stop")
+        }
+        v.p { v => v.show { s, r => "${r.get(s.key)}, ${r.get(s.note)}, ${if r.asking(s.list, "/n") { "asking" } else { "here" }}" } }
+    }
+}
+
+test "the rest of what a page can do" {
+    let p = Page.open_with(odds, "start", odds_page, "/a?q=1")
+    p.expect("start, opening 1, asking")
+    p.answer("/n", 200, "abc")
+    p.expect("here")
+    p.press("Save")
+    assert p.focused() == "Word"
+    p.key("ArrowDown")
+    p.expect("ArrowDown")
+    assert p.waiting()[0].method == "PUT"
+    p.press("Stop")
+    assert p.waiting().is_empty()
+    p.press("Save")
+    p.answer("/x", 0, "")
+    p.expect("0 at /a")
+    p.visit("/b")
+    p.back()
+    p.forward()
+    assert p.address() == "/b"
+}

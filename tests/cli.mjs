@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import http from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { lint, signatures } from "../cli/lint.mjs";
@@ -18,6 +18,7 @@ const good = {
   "match in a binding, reusing the view's name": `v.show { s, _ => match s.x { .Some(v) => v.clone(), .None => "" } }`,
   "when and each": `v.when({ s, r => r.get(s.on) }) { v => v.p { v => v.text("x") } }\nv.each({ s, r => if r.get(s.on) { [1] } else { [] } }) { w, id => w.li { w => w.text("$id") } }`,
   "handlers": `v.button { v => v.on_click { s, cx => for i in 0..3 { cx.push(i) } } }`,
+  "a derived value and a field": `v.derive { s, r, cx => for id in s.ids { s.items.push(id) } }\nv.field("A", { s, r => if x { s.a.clone() } else { "" } }, { s, cx => if x { s.a.clear() } }) { _ => {} }\nv.page({ s, r => if x { s.a.path() } else { .None } }) { v => v.text("x") }`,
   "comments and strings": `// if x { v.p { v => } }\nv.text("if x { v.p() } \${if a { "}" } else { "{" }}")\nv.text(r#"for "x" { v.p"#)\nlet c: u8 = '{'\nv.text("end")`,
   "a condition that only makes a value": `let label = if x { "a" } else { "b" }\nfor i in 0..3 { log(i) }\nv.text(label)`,
   "the escape": `// platelix: fixed\nif debug {\n    v.p { v => v.text("x") }\n}\nif debug { v.text("x") } // platelix: fixed`,
@@ -28,6 +29,7 @@ const good = {
 const bad = {
   "if": [`if x {\n    v.p { v => v.text("x") }\n}`, [5]],
   "else and else if": [`if x { log(1) } else if y {\n    v.text("x")\n} else {\n    v.text("y")\n}`, [5, 7]],
+  "in the last closure of a field": [`v.field("A", { s, r => "" }, { s, cx => {} }) { v =>\n    if x { v.text("x") }\n}`, [5]],
   "for": [`v.ul { v =>\n    for i in xs {\n        v.li { v => v.text("x") }\n    }\n}`, [6]],
   "while": [`while x {\n    v.text("x")\n}`, [5]],
   "match": [`match x {\n    .A => v.text("a"),\n    .B => { v.text("b") }\n}`, [5]],
@@ -118,7 +120,7 @@ try {
   const wrong = first.replace("    v.main {", '    let on = true\n    if on { v.p { v => v.text("x") } }\n    v.main {');
   writeFileSync(app, wrong);
   await alert.getByText("is inside an if").waitFor();
-  assert.match(await alert.textContent(), /app[/\\]hello\.blood:13: v\.p is inside an if/);
+  assert.match(await alert.textContent(), /app[/\\]hello\.blood:13: platelix_shape: v\.p is inside an if/);
   assert.match(run(root, "check").out, /hello\.blood:13/);
   assert.match(run(root, "build").out, /hello\.blood:13/);
   assert.equal(existsSync(join(root, "dist")), false);
@@ -130,6 +132,43 @@ try {
   await until("the new style", () => button.evaluate((b) => getComputedStyle(b).color === "rgb(1, 2, 3)").catch(() => false));
   assert.deepEqual(errors, []);
   server.kill();
+
+  // --- errors an agent can act on ---
+  const source = join(root, "app", `${basename(root)}.blood`), sound = readFileSync(source, "utf8");
+  const say = (bad) => {
+    writeFileSync(source, bad);
+    const r = JSON.parse(run(root, "check", "--json").out);
+    assert.equal(r.ok, false);
+    for (const f of r.findings) assert(f.code && f.file && f.line && f.message, JSON.stringify(f));
+    return r.findings;
+  };
+  const inView = (line) => sound.replace(/(        v\.button \{)/, `        ${line}\n$1`);
+  for (const [line, code, fix] of [
+    [`v.p { v => v.show { s, r => r.set(mut s.count, 1) } }`, "dot_call", /Bindings only read/],
+    [`v.p { v => v.on_click { s, cx => cx.get(s.count) } }`, "dot_call", /cx\.peek/],
+    [`v.paragraph { v => v.text("x") }`, "dot_call", /v\.el/],
+    [`if true { v.p { v => v.text("x") } }`, "platelix_shape", /v\.when/],
+  ]) {
+    const found = say(inView(line)).find((f) => f.code === code);
+    assert(found, `${line} gave no ${code}`);
+    assert.match(found.fix, fix);
+    assert.equal(found.file, relative(root, source));
+  }
+  assert.deepEqual(say(sound + "\npub fn broken( {\n").map((f) => f.code), ["syntax_error"]);
+  writeFileSync(source, sound);
+  assert.equal(run(root, "check", "--json").out.replace(/\s/g, ""), `{"ok":true,"findings":[]}`);
+
+  // --- tests, without a browser ---
+  const spec = source.replace(".blood", "_tests.blood");
+  const label = /"(Clicked|Tapped) /.exec(sound)[1];
+  writeFileSync(spec, readFileSync(spec, "utf8").replaceAll("Clicked", label));
+  assert(run(root, "test").ok);
+  writeFileSync(spec, readFileSync(spec, "utf8").replace("Clicked 0", "Pressed 0").replace(`${label} 0`, "Pressed 0"));
+  const lost = run(root, "test");
+  assert.equal(lost.ok, false);
+  assert.match(lost.out, /There is no button, link, checkbox or radio button called "Pressed 0 times"/);
+  assert.match(lost.out, /The page:/);
+  assert.doesNotMatch(lost.out, /backtrace|rerun/);
 
   // --- build ---
   rmSync(join(root, "public", "leak.txt"));

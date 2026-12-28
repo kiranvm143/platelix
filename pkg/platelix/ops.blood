@@ -6,7 +6,7 @@ namespace platelix
 /// nodes that something will touch again get an id (`REF`), and ids are reused after `FREE`.
 /// Numbers are little-endian u32, strings are a length then UTF-8. A `name` is a number from an
 /// earlier `NAME`, or 0 followed by a string, so repeated tags and attributes are sent once.
-pub struct Ops {
+struct Ops {
     priv bytes: std.bytes.Bytes
     /// Few enough that looking through them is quicker, and much smaller, than a map.
     priv names: Vec<str>
@@ -48,24 +48,24 @@ const OP_MODAL: u8 = 31     // id                open this <dialog> over the pag
 const NAME_MAX_LEN: u64 = 32
 const NAME_MAX_COUNT: u64 = 64
 
-pub fn Ops.new() -> Ops { Ops { bytes: std.bytes.Bytes.new(), names: [] } }
+fn Ops.new() -> Ops { Ops { bytes: std.bytes.Bytes.new(), names: [] } }
 
-pub fn Ops.op(mut o: Ops, op: u8) { o.bytes.push_byte(op) }
+fn Ops.op(mut o: Ops, op: u8) { o.bytes.push_byte(op) }
 
-pub fn Ops.num(mut o: Ops, n: u32) { o.bytes.push_u32_le(n) }
+fn Ops.num(mut o: Ops, n: u32) { o.bytes.push_u32_le(n) }
 
-pub fn Ops.id(mut o: Ops, op: u8, id: u32) {
+fn Ops.id(mut o: Ops, op: u8, id: u32) {
     o.bytes.push_byte(op)
     o.bytes.push_u32_le(id)
 }
 
-pub fn Ops.str(mut o: Ops, s: str) {
+fn Ops.str(mut o: Ops, s: str) {
     o.bytes.push_u32_le(s.len().to_u32())
     o.bytes.push_str(s)
 }
 
 /// The number for `s`, announcing it first if it is new. Call before starting the op that uses it.
-pub fn Ops.name(mut o: Ops, s: str) -> u32 {
+fn Ops.name(mut o: Ops, s: str) -> u32 {
     if s.len() > NAME_MAX_LEN { return 0 }
     for i in 0..o.names.len() { if o.names[i] == s { return (i + 1).to_u32() } }
     if o.names.len() >= NAME_MAX_COUNT { return 0 }
@@ -77,7 +77,7 @@ pub fn Ops.name(mut o: Ops, s: str) -> u32 {
 }
 
 /// Finish what [[Ops.name]] began.
-pub fn Ops.named(mut o: Ops, n: u32, s: str) {
+fn Ops.named(mut o: Ops, n: u32, s: str) {
     o.num(n)
     if n == 0 { o.str(s) }
 }
