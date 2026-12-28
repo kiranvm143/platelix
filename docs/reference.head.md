@@ -77,6 +77,7 @@ v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toa
 cx.toast(mut s.toasts, "Saved")                                                              // in any handler
 ```
 
+- **Motion.** `v.animate()` on the outermost element of a row or a `when` fades it in and out. `v.animate_moves()` on the parent of an `each` slides its rows. Dialogs and toasts do this already. Tests take a part that is leaving as gone.
 - **Long lists.** With more than a few hundred rows, let only the visible ones exist. Rows may differ in height:
 
 ```blood

@@ -16,6 +16,8 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const audit = async (what) => {
+    // Halfway through a fade, text is pale. Judge what is there when it has ended.
+    await page.evaluate(() => Promise.allSettled(document.getAnimations({ subtree: true }).map((a) => a.finished)));
     await page.evaluate(axe);
     const found = await page.evaluate(async () => (await axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] })).violations
       .map((v) => `${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.html.slice(0, 160)).join("\n    ")}`));
@@ -85,6 +87,9 @@ try {
   await page.getByRole("link", { name: "Table" }).click();
   await page.getByRole("cell", { name: "No. 1", exact: true }).waitFor();
   await audit("long table");
+
+  await open("motion");
+  await audit("motion");
 
   // A new page is read from its heading; the first page leaves the cursor alone.
   await open("pages");

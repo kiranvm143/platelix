@@ -1,5 +1,21 @@
 # Release notes
 
+## 0.10.0
+
+Motion, nearly all of it in CSS.
+
+- **`v.animate`** fades an element in when it is added, and out before it is removed. While it leaves, nobody can press it, reach it by keyboard or have it read out, and tests take it as gone.
+- **`v.animate_moves`** slides rows to their new places when a list changes order, gains a row or loses one.
+- **Pages cross-fade** with `mount(root, wasm, { fadePages: true })`.
+- **Dialogs, menus and toasts** have motion with `kit.css`. A closed dialog gives the page back at once and fades for the eye only.
+- Nothing moves for people who have asked their system for less motion, and no inline styles are needed, so a strict content policy still works.
+
+The browser half grew by another 0.5 KB, to 6.4 KB, and the benchmark app is now 37.7 KB. Making it smaller is the theme of 0.16.
+
+Tested in Chromium only. Browsers without the newer CSS add and remove parts at once.
+
+In an existing project, copy `kit.css` again.
+
 ## 0.9.0
 
 Long lists. Only the rows near the visible part exist, so 100,000 rows open and scroll like fifty.
@@ -9,7 +25,7 @@ Long lists. Only the rows near the visible part exist, so 100,000 rows open and 
 - **The cursor stays.** A field that scrolls out of sight keeps the cursor and what is typed.
 - `cx.go_to_row` brings a row into view, `v.scroll_area` is a part of the page that scrolls by itself, and `p.scroll` scrolls in tests.
 
-Measured in headless Chromium at 120 and 400 pixels a frame, with rows of five different heights: no gaps in 1,200 frames. With the processor slowed six times, at most 2 frames in 200 were late. That is scripted scrolling on a desktop engine. We have not tried real phones, Safari or Firefox.
+Measured in headless Chromium at 120 and 400 pixels a frame, with rows of five different heights: no gaps, and with the processor slowed four times at most 1 frame in 200 was late, over eight runs. Slowed six times there were still no gaps, but up to 18 frames in 200 were late. (These notes first said 2, from a single run.) That is scripted scrolling on a desktop engine. We have not tried real phones, Safari or Firefox.
 
 The browser's own Find and printing see only the rows that exist. The [guide](docs/guide.md#long-lists) lists the limits.
 

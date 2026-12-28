@@ -62,6 +62,19 @@
 .toast button { padding: .35rem .75rem; background: none; color: inherit; border: 1px solid currentColor; border-radius: var(--kit-radius); font: inherit; cursor: pointer; }
 .toast .close { border-color: transparent; }
 
+/* Motion: `v.animate` fades an element in and out, and `v.animate_moves` slides a list's rows.
+   Write other rules for `[data-leave]` and `[data-leaving]` to have it look different. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-leave] { transition: opacity .18s ease-out, translate .18s ease-out, overlay .18s allow-discrete, display .18s allow-discrete; }
+  [data-leaving] { opacity: 0; translate: 0 -.4rem; }
+  @starting-style { [data-leave] { opacity: 0; translate: 0 .4rem; } }
+  .dialog::backdrop { transition: opacity .18s; }
+  .dialog[data-leaving]::backdrop { opacity: 0; }
+  @starting-style { .dialog::backdrop { opacity: 0; } }
+  .menu [role=menu], .combobox [role=listbox] { transition: opacity .1s ease-out; }
+  @starting-style { .menu [role=menu], .combobox [role=listbox] { opacity: 0; } }
+}
+
 /* The room that a long list keeps for the rows that are not there. Do not remove these four. */
 [data-space] { position: relative; }
 [data-space]::before { content: ""; display: block; height: var(--before, 0); }

@@ -1,0 +1,10 @@
+/// Parts that fade, rows that slide and pages that cross-fade.
+Package {
+    name: "motion"
+    src: "."
+    entry: "motion.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

@@ -85,6 +85,10 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Text that never changes.
 - `v.attr(name: str, value: str)`  
   An attribute that never changes. Belongs inside an element's body, before its children.
+- `v.animate()`  
+  Fade this element in when it is added, and out before it is removed. Put it on the outermost element of a row, a `when` or a page. `kit.css` says how it looks. While it leaves, it is out of reach of the pointer, the keyboard and screen readers, and tests take it as gone.
+- `v.animate_moves()`  
+  Slide the children of this element to their new places when their order changes, or when one is added or removed. For lists of up to a few hundred rows, as it measures every one.
 - `v.show(read: (S, mut Reader) -> str)`  
   Text that follows signals: `v.show { s, r => "${r.get(s.count)}" }`.
 - `v.bind(name: str, read: (S, mut Reader) -> str)`  

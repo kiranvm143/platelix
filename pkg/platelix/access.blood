@@ -13,6 +13,8 @@ pub fn View.dialog<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool,
         v.el("dialog") { v =>
             let name = if v.mode is .Build { "dialog-${v.named_element()}" } else { "" }
             v.modal()
+            v.attr("class", "dialog")
+            v.animate()
             v.attr("aria-labelledby", name)
             let outer = v.open_el("h2")
             v.attr("id", name)

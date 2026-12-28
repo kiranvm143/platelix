@@ -335,6 +335,35 @@ What it cannot do: the browser's own Find and printing see only the rows that ex
 
 `examples/log` has 100,000 rows of differing height, in a list and in a table.
 
+## Motion
+
+```blood
+v.ul { v =>
+    v.animate_moves()                 // rows slide to their new places
+    v.each({ s, r => r.get(s.order) }) { v, id =>
+        v.li { v =>
+            v.animate()               // fades in when added, and out before it is removed
+            ...
+        }
+    }
+}
+```
+
+Put `v.animate` on the outermost element of a row or a `when`. Its state is gone at once; only a picture of it stays until the animation ends, out of reach of the pointer, the keyboard and screen readers. Dialogs and toasts have both already.
+
+`kit.css` sets how it looks. For something else, write rules for `[data-leave]`, `[data-leaving]` and `@starting-style`:
+
+```css
+.card[data-leave] { transition: scale .2s; }
+.card[data-leaving] { scale: .9; }
+```
+
+Without a transition in CSS a part leaves at once. To cross-fade between pages, pass `{ fadePages: true }` as the third argument of `mount` in `start.js`; browsers without view transitions switch at once.
+
+Nothing moves for people who have asked their system for less motion. `v.animate_moves` measures every row on each change, so keep it to a few hundred rows, and do not use it on a long list. In a browser test, an element with `data-leaving` is on its way out.
+
+`examples/motion` uses all of this.
+
 ## Accessibility
 
 Some of it needs nothing from you:

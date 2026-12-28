@@ -21,9 +21,9 @@ const refused = (tag, k, value) =>
 /**
  * Load a Platelix app and mount it inside `root`. If `root` already holds the server's HTML for
  * the same data, that HTML is taken over as it stands. `data` is what `init` reads; by default it
- * comes from the page's data script.
+ * comes from the page's data script. `fadePages` cross-fades from one page of the app to the next.
  */
-export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "" } = {}) {
+export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "", fadePages = false } = {}) {
   const code = source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer();
   const { instance } = await WebAssembly.instantiate(code, {});
   const x = instance.exports;
@@ -62,7 +62,53 @@ export async function mount(root, source, { data = document.getElementById("plat
   if (!stopped) x.blood_free(start, given.length || 1);
   if (!handle) throw new Error("Platelix: the app failed to start");
 
+  // What has to look at the page both before and after a change: long lists, to hold the reading
+  // place, and lists whose rows slide.
   const lists = new Set();
+  function around(change) {
+    const holds = [...lists].map((hold) => hold());
+    change();
+    for (const back of holds) back?.();
+  }
+
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  function slide(list) {
+    const hold = () => {
+      if (!list.isConnected) { lists.delete(hold); return; }
+      if (still.matches) return;
+      const was = new Map([...list.children].map((n) => [n, n.getBoundingClientRect()]));
+      return () => {
+        for (const [n, from] of was) {
+          if (!n.isConnected) continue;
+          // One that is still on its way starts from where it is.
+          for (const a of n.getAnimations()) if (a.id === "platelix") a.cancel();
+          const to = n.getBoundingClientRect(), x = from.left - to.left, y = from.top - to.top;
+          if (x || y) n.animate([{ transform: `translate(${x}px, ${y}px)` }, {}], { duration: 200, easing: "ease-out", id: "platelix" });
+        }
+      };
+    };
+    lists.add(hold);
+  }
+
+  // Take an element out, after its animation if it asked for one. Until then it is a picture:
+  // nobody can press it, reach it or have it read out.
+  function remove(n) {
+    if (!n.$leaves || !n.isConnected) { n.remove(); return; }
+    // `inert` would do this too, but only at the next frame.
+    if (n.contains(document.activeElement)) document.activeElement.blur();
+    n.inert = true;
+    for (const x of [n, ...n.querySelectorAll("[id]")]) x.removeAttribute("id");
+    n.setAttribute("data-leaving", "");
+    if (n.open) n.close?.();
+    const ends = n.getAnimations().filter((a) => a.id !== "platelix").map((a) => a.finished);
+    if (!ends.length) n.remove(); else Promise.allSettled(ends).then(() => around(() => n.remove()));
+  }
+
+  // Another page, as a cross-fade if `mount` was asked for that.
+  function turn(change, path) {
+    if (!fadePages || still.matches || path === location.pathname || !document.startViewTransition) { change(); return; }
+    document.startViewTransition(change).ready.catch(() => {});
+  }
   function draw() {
     let n = x.platelix_frame(handle, out, cap) >>> 0;
     if (n > cap) {
@@ -72,9 +118,7 @@ export async function mount(root, source, { data = document.getElementById("plat
       n = x.platelix_frame(handle, out, cap) >>> 0;
     }
     if (!n) return;
-    const holds = [...lists].map((hold) => hold());
-    apply(new DataView(x.memory.buffer, out, n));
-    for (const back of holds) back?.();
+    around(() => apply(new DataView(x.memory.buffer, out, n)));
   }
 
   // Changing the page can itself fire events (removing a focused field blurs it), so
@@ -267,10 +311,10 @@ export async function mount(root, source, { data = document.getElementById("plat
     let to;
     try { to = new URL(address, location.href); } catch { console.warn("Platelix: not an address, so ignored"); return; }
     if (to.origin !== location.origin) { console.warn("Platelix: refused to leave the site from go()"); return; }
-    const focus = turned();
+    const focus = turned(), path = location.pathname;
     if (replace) {
       if (to.href !== location.href) history.replaceState({ platelix: step }, "", to);
-      queueMicrotask(() => { routed(); focus(); });
+      queueMicrotask(() => turn(() => { routed(); focus(); }, path));
       return;
     }
     keepPlace();
@@ -278,17 +322,15 @@ export async function mount(root, source, { data = document.getElementById("plat
       step = newStep();
       history.pushState({ platelix: step }, "", to);
     }
-    queueMicrotask(() => { routed(); aim(); focus(); });
+    queueMicrotask(() => turn(() => { routed(); aim(); focus(); }, path));
   }
   addEventListener("popstate", (e) => {
     if (!routes.size) return;
     keepPlace();
     step = e.state?.platelix ?? newStep();
     if (!e.state?.platelix) history.replaceState({ platelix: step }, "");
-    const focus = turned();
-    routed();
-    aim(places[step]);
-    focus();
+    const focus = turned(), place = places[step];
+    turn(() => { routed(); aim(place); focus(); }, lastPath);
   });
   root.addEventListener("click", (e) => {
     const a = e.target.closest?.("a[data-platelix-link]");
@@ -337,6 +379,8 @@ export async function mount(root, source, { data = document.getElementById("plat
       node.style.setProperty("--before", before + "px");
       node.style.setProperty("--after", after + "px");
     }
+    if (key === "data-leave") node.$leaves = true;
+    if (key === "data-slide") slide(node);
     if (key === "data-top") node.style.top = value + "px";
     if (key === "data-go" && value) queueMicrotask(() => node.querySelector(`:scope > [data-key="${value.split(" ")[0]}"]`)?.scrollIntoView({ block: "center" }));
     if (spot && node.getAttribute(key) === value) return;
@@ -531,7 +575,7 @@ export async function mount(root, source, { data = document.getElementById("plat
           }
           break;
         }
-        case 11: nodes[u32()].remove(); break;
+        case 11: remove(nodes[u32()]); break;
         case 12: { const id = u32(); if (nodes[id].$tagged) forget(id); nodes[id] = undefined; break; }
         case 13: { const n = nodes[u32()]; n.data = str(); break; }
         case 14: { const n = nodes[u32()], k = name(); setAttr(n, k, str()); break; }

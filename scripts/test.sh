@@ -13,6 +13,7 @@ node tests/pages.mjs
 node tests/ranking.mjs
 node tests/kit.mjs
 node tests/log.mjs
+node tests/motion.mjs
 node tests/files.mjs
 node tests/access.mjs
 node tests/server.mjs

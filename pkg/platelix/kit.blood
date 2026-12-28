@@ -524,6 +524,7 @@ pub fn View.toasts<S>(mut v: View<S>, read: (S, mut Reader) -> ToastsView, act: 
     v.attr("class", "toasts")
     v.attr("id", id)
     v.attr("aria-label", "Notifications")
+    v.animate_moves()
     v.attr("tabindex", "-1")
     v.on_part("click", PART_TOAST_PRESS, "", [], act)
     v.on_part("pointerenter", PART_TOAST_HOLD, "", [], act)
@@ -539,6 +540,7 @@ pub fn View.toasts<S>(mut v: View<S>, read: (S, mut Reader) -> ToastsView, act: 
 priv fn View.toast_row<S>(mut v: View<S>, id: u64, read: (S, mut Reader) -> ToastsView) {
     let up = v.open_el("div")
     v.attr("class", "toast")
+    v.animate()
     let in = v.open_el("p")
     v.show { s, r => toast_at(read(s, mut r), id).text }
     v.close_el(in)

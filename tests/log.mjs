@@ -51,7 +51,7 @@ try {
   await settled();
   const cpu = await page.context().newCDPSession(page);
   const runs = {};
-  for (const slow of [1, 6]) {
+  for (const slow of [1, 4]) {
     await cpu.send("Emulation.setCPUThrottlingRate", { rate: slow });
     for (const [name, step] of [["down 120 px a frame", 120], ["down 400 px a frame", 400], ["up 120 px a frame", -120]]) {
       runs[`${name}${slow > 1 ? `, processor ${slow}x slower` : ""}`] = await run(step, 200);

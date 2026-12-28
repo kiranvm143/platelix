@@ -1,0 +1,99 @@
+namespace motion
+
+pub struct State {
+    pub route: platelix.Route
+    pub songs: platelix.Signal<Vec<u64>>
+    pub next: platelix.Signal<u64>
+    pub open: platelix.Signal<bool>
+    pub asking: platelix.Signal<bool>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { route: cx.route("/"), songs: cx.signal([1u64, 2, 3, 4]), next: cx.signal(5), open: cx.signal(false), asking: cx.signal(false) }
+}
+
+fn name_of(id: u64) -> str {
+    let names: Vec<str> = ["Monsoon", "Night train", "Paper boats", "Low tide", "Marigold"]
+    if id <= names.len() { names[id - 1].clone() } else { "Song $id" }
+}
+
+fn raise(mut s: State, mut cx: platelix.Cx, id: u64) {
+    cx.update(mut s.songs) { all =>
+        for i in 1..all.len() { if all[i] == id { all.swap(i, i - 1); break } }
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx => cx.arrive(mut s.route) }
+        v.nav { v =>
+            v.link("/") { v => v.bind("aria-current") { s, r => r.current(s.route, "/") }; v.text("Queue") }
+            v.link("/about") { v => v.bind("aria-current") { s, r => r.current(s.route, "/about") }; v.text("About") }
+        }
+        v.page({ s, r => r.at(s.route, "/") }) { v =>
+            v.h1 { v => v.text("Queue") }
+            v.button { v =>
+                v.on_click { s, cx =>
+                    let id = cx.peek(s.next)
+                    cx.set(mut s.next, id + 1)
+                    cx.update(mut s.songs) { all =>
+                        all.reverse()
+                        all.push(id)
+                        all.reverse()
+                    }
+                }
+                v.text("Play next")
+            }
+            v.button { v => v.on_click { s, cx => cx.set(mut s.asking, true) }; v.text("Clear") }
+            v.button { v =>
+                v.bind("aria-expanded") { s, r => if r.get(s.open) { "true" } else { "false" } }
+                v.on_click { s, cx => cx.update(mut s.open) { o => o = !o } }
+                v.text("Help")
+            }
+            v.when({ s, r => r.get(s.open) }) { v =>
+                v.p { v =>
+                    v.animate()
+                    v.attr("id", "help")
+                    v.text("Raise a song to hear it sooner.")
+                }
+            }
+            v.ul { v =>
+                v.animate_moves()
+                v.each({ s, r => r.get(s.songs) }) { v, id =>
+                    v.li { v =>
+                        v.animate()
+                        v.text(name_of(id))
+                        v.button { v =>
+                            v.attr("aria-label", "Raise ${name_of(id)}")
+                            v.on_click { s, cx => raise(mut s, mut cx, id) }
+                            v.text("Raise")
+                        }
+                        v.button { v =>
+                            v.attr("aria-label", "Remove ${name_of(id)}")
+                            v.on_click { s, cx =>
+                                let rest = cx.peek(s.songs).filter { x => x != id }
+                                cx.set(mut s.songs, move rest)
+                            }
+                            v.text("Remove")
+                        }
+                    }
+                }
+            }
+        }
+        v.page({ s, r => r.at(s.route, "/about") }) { v =>
+            v.h1 { v => v.text("About") }
+            v.p { v => v.text("A queue of songs.") }
+        }
+        v.dialog("Clear the queue?", { s, r => r.get(s.asking) }) { v =>
+            v.on_dismiss { s, cx => cx.set(mut s.asking, false) }
+            v.button { v =>
+                v.on_click { s, cx =>
+                    cx.set(mut s.songs, [])
+                    cx.set(mut s.asking, false)
+                }
+                v.text("Yes, clear it")
+            }
+            v.button { v => v.on_click { s, cx => cx.set(mut s.asking, false) }; v.text("Keep it") }
+        }
+    }
+}

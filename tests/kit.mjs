@@ -120,10 +120,10 @@ try {
   assert.equal(await copied.isVisible(), true);
   // The oldest goes first, "Added Zoya", and the next two seconds later.
   await page.clock.runFor(1500);
-  assert.equal(await toast.getByText("Added Zoya").count(), 0);
+  await toast.getByText("Added Zoya").waitFor({ state: "detached" });
   assert.equal(await copied.isVisible(), true);
   await page.clock.runFor(2000);
-  assert.equal(await copied.count(), 0);
+  await copied.waitFor({ state: "detached" });
   if (process.env.SHOT) {
     await button("Remove Dev").click();
     await more.click();

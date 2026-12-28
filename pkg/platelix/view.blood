@@ -352,6 +352,15 @@ pub fn View.attr<S>(mut v: View<S>, name: str, value: str) {
     v.ops.named(x, value)
 }
 
+/// Fade this element in when it is added, and out before it is removed. Put it on the outermost
+/// element of a row, a `when` or a page. `kit.css` says how it looks. While it leaves, it is out of
+/// reach of the pointer, the keyboard and screen readers, and tests take it as gone.
+pub fn View.animate<S>(mut v: View<S>) { v.attr("data-leave", "") }
+
+/// Slide the children of this element to their new places when their order changes, or when one is
+/// added or removed. For lists of up to a few hundred rows, as it measures every one.
+pub fn View.animate_moves<S>(mut v: View<S>) { v.attr("data-slide", "") }
+
 /// Text that follows signals: `v.show { s, r => "${r.get(s.count)}" }`.
 pub fn View.show<S>(mut v: View<S>, read: (S, mut Reader) -> str) {
     let node = if v.mode is .Build { v.live_node() } else { 0 }

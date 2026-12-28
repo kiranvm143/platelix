@@ -1,0 +1,15 @@
+namespace motion
+
+test "a test does not wait for motion" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Remove Night train")
+    assert !p.sees("Night train") && p.items().len() == 3
+    p.press("Raise Low tide")
+    assert p.items()[1].starts_with("Low tide")
+    p.press("Help")
+    p.press("Help")
+    p.expect_gone("Raise a song")
+    p.press("Clear")
+    p.press("Yes, clear it")
+    assert p.items().is_empty()
+}
