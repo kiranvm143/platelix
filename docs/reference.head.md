@@ -92,6 +92,7 @@ cx.go_to_row(mut s.log, id)                                              // in a
 
   In a table, use `v.long_rows` in place of `v.tbody`. In a test, `p.scroll(5000)` scrolls down 5,000 pixels.
 - **In a test**, `p.press` works on menu items, suggestions and tabs, and `p.fill("City", "pu")` types in a combobox.
+- **On a server**, `platelix.render_page` gives the HTML and the addresses the app is waiting for. Send the page at once, then a `platelix.answer_script` for each. The app itself does not change.
 - **Whole-app parts** (`on_route`, `on_data`, `on_reply` and `derive`) go at the top of `v.main`, outside every page.
 
 ## Apps to copy from

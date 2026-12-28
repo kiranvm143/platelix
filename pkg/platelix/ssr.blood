@@ -12,12 +12,48 @@ pub fn render_html<S>(init: (mut Cx) -> S, view: (mut View<S>) -> ()) -> str {
 /// The same, with data for `init`. Put [[data_script]] of the same data in the page, and the
 /// browser takes this HTML over as it stands.
 pub fn render_with<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ()) -> str {
+    render_page(init, data, view).html
+}
+
+/// A page a server has rendered, and what it is still waiting for.
+pub struct ServerPage {
+    pub html: str
+    /// The addresses the app asks for with GET as it starts, each once. What needs them shows its
+    /// waiting state in `html`.
+    pub needs: Vec<str>
+}
+
+/// Like [[render_with]], for a server that sends slow answers later, down the same connection.
+/// Send the HTML, [[data_script]] and [[late_script]] at once, and then an [[answer_script]] for
+/// each address as it is ready, in any order.
+pub fn render_page<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ()) -> ServerPage {
     let v = View.with_data(init, data)
     v.mount(view)
     let dom = Dom.new()
     dom.apply(v.frame().view_of())
-    dom_html(dom)
+    let needs: Vec<str> = []
+    for a in dom.asks {
+        if a is .Fetch { method, url, .. } && method == "GET" && !needs.contains(url) { needs.push(url.clone()) }
+    }
+    ServerPage { html: dom_html(dom), needs: move needs }
 }
+
+/// Tells the browser which answers will follow, so that it waits for them and does not ask again.
+pub fn late_script(needs: Vec<str>) -> str {
+    let all = [std.json.encode(n) for n in needs]
+    "<script type=\"application/json\" id=\"platelix-late\">[${harmless(std.text.join(all, ","))}]</script>"
+}
+
+/// One late answer: what a GET of `url` would have said, whatever kind of text it is. Nothing in
+/// it can run.
+pub fn answer_script(url: str, status: u32, body: str) -> str {
+    let name = ""
+    ssr_escape(url, true, mut name)
+    "<script type=\"application/json\" data-answer=\"$name\">[$status,${harmless(std.json.encode(body))}]</script>"
+}
+
+/// JSON that cannot end the element it is in.
+priv fn harmless(json: str) -> str { json.replace("<", "\\u003c") }
 
 fn dom_html(dom: Dom) -> str {
     let out = ""
@@ -29,8 +65,7 @@ fn dom_html(dom: Dom) -> str {
 /// Carries JSON to the browser, where `mount` finds it and `init` reads it. JSON only: `<` is
 /// written as an escape, which JSON strings undo and other formats do not.
 pub fn data_script(json: str) -> str {
-    let safe = json.replace("<", "\\u003c")
-    "<script type=\"application/json\" id=\"platelix-data\">$safe</script>"
+    "<script type=\"application/json\" id=\"platelix-data\">${harmless(json)}</script>"
 }
 
 /// `chosen` is the value set on the enclosing `<select>` until an option matches it.

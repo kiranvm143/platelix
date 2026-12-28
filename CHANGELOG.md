@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.12.0
+
+Streaming: a server sends the page at once, and slow answers as they are ready.
+
+- **`render_page`** gives the HTML and the addresses the app is waiting for. `late_script` tells the browser which answers will follow, and `answer_script` carries one.
+- **Apps do not change.** Where an app would make a request, it takes the answer that is already on its way.
+- Works under a strict content policy, and markup in an answer stays text.
+
+Measured with two queries of 0.7 seconds, one after the other, on the same machine: the page was there after 41 to 82 ms and answered clicks after 45 to 98 ms, over 15 loads. Each answer showed within 21 ms of its arrival. A real network adds its own time.
+
+**Smaller:** `platelix build` now optimises the whole program at once. The benchmark app went from 37.7 to 36.3 KB, streaming included. We build Blood Web's side of the benchmark the same way, and it went from 60.7 to 60.0 KB.
+
 ## 0.11.0
 
 Styles that are checked. Nothing new runs in the browser.
@@ -22,7 +34,7 @@ Motion, nearly all of it in CSS.
 - **Dialogs, menus and toasts** have motion with `kit.css`. A closed dialog gives the page back at once and fades for the eye only.
 - Nothing moves for people who have asked their system for less motion, and no inline styles are needed, so a strict content policy still works.
 
-The browser half grew by another 0.5 KB, to 6.4 KB, and the benchmark app is now 37.7 KB. Making it smaller is the theme of 0.16.
+The browser half grew by another 0.5 KB, to 6.4 KB, and the benchmark app is now 37.7 KB. Making it smaller is on the roadmap.
 
 Tested in Chromium only. Browsers without the newer CSS add and remove parts at once.
 
@@ -65,7 +77,7 @@ Fixed:
 - Keys used while composing a letter, as with Hindi or Japanese keyboards, no longer reach `on_keydown`.
 - `platelix check` took an `if` in the last handler of `v.select_field` and `v.radio_field` for a shape mistake.
 
-Not yet tried with a real screen reader. The words "Notifications" and "Close" are in English until 0.15.
+Not yet tried with a real screen reader. The words "Notifications" and "Close" are in English until there is support for translation.
 
 ## 0.7.0
 

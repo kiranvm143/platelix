@@ -12,7 +12,7 @@ cp -r "$rival/pkg/web" "$work/snapshot/web"
 mkdir -p "$here/out"
 cd "$work"
 for app in platelix web; do
-  blood build ${app}_table.root -o "$here/out/$app.wasm" --emit cdylib --target wasm32-unknown-unknown --opt "${OPT:-z}"
+  blood build ${app}_table.root -o "$here/out/$app.wasm" --emit cdylib --target wasm32-unknown-unknown --opt "${OPT:-z}" --lto full
 done
 cd "$here"
 bun build ../js/platelix.js --minify --outfile out/platelix.js >/dev/null

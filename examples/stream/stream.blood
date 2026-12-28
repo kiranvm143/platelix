@@ -1,0 +1,47 @@
+namespace stream
+
+/// What the server knows at once, and sends with the page.
+@derive(std.Json)
+pub struct Start { pub shop: str }
+
+@derive(Eq, std.Json)
+pub struct Line { pub name: str, pub value: str }
+
+pub struct State {
+    pub shop: str
+    pub reports: platelix.Cache<Vec<Line>>
+    pub clicks: platelix.Signal<u64>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let shop = if (try std.json.decode<Start>(cx.input())) is .Ok(start) { start.shop.clone() } else { "Corner Shop" }
+    State { shop: move shop, reports: cx.cache("reports"), clicks: cx.signal(0) }
+}
+
+/// Nothing here knows whether an answer comes with the page or from a request of its own.
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_data("reports") { s, cx => cx.received(mut s.reports) { move text => (try std.json.decode<Vec<Line>>(text)).ok() } }
+        v.h1 { v => v.show { s, _ => s.shop.clone() } }
+        v.button { v =>
+            v.on_click { s, cx => cx.update(mut s.clicks) { n => n += 1 } }
+            v.show { s, r => "Pressed ${r.get(s.clicks)} times" }
+        }
+        report(mut v, "Sales", "/api/sales")
+        report(mut v, "Reviews", "/api/reviews")
+    }
+}
+
+fn report(mut v: platelix.View<State>, title: str, url: str) {
+    v.section { v =>
+        v.derive { s, r, cx => cx.want(mut s.reports, url) }
+        v.h2 { v => v.text(title) }
+        v.when({ s, r => r.waiting(s.reports, url) }) { v => v.p { v => v.text("Loading $title") } }
+        v.when({ s, r => r.failed(s.reports, url) }) { v => v.p { v => v.text("No $title today") } }
+        v.ul { v =>
+            v.each({ s, r => r.data(s.reports, url, [], { all => [i for i in 0..all.len()] }) }) { v, i =>
+                v.li { v => v.show { s, r => r.data(s.reports, url, "", { all => if i < all.len() { "${all[i].name}: ${all[i].value}" } else { "" } }) } }
+            }
+        }
+    }
+}

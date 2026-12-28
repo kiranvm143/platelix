@@ -3,11 +3,12 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p dist
-[ $# -gt 0 ] || set -- todo shop signup pages ranking kit log motion files stress hostile
+[ $# -gt 0 ] || set -- todo shop signup pages ranking kit log motion stream files stress hostile
 # `blood build` alone turns code that fails the check into a crash at run time.
 blood check
 case " $* " in *" shop "*) blood build shop_server.main -o dist/shop_server;; esac
+case " $* " in *" stream "*) blood build stream_server.main -o dist/stream_server;; esac
 case " $* " in *" hostile "*) blood build hostile_server.main -o dist/hostile_server;; esac
 for app in "$@"; do
-  blood build "$app.root" -o "dist/$app.wasm" --emit cdylib --target wasm32-unknown-unknown --opt z
+  blood build "$app.root" -o "dist/$app.wasm" --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
 done

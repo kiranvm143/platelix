@@ -35,7 +35,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => logs.push(m.text()));
   page.on("request", (r) => assert(!r.url().endsWith("products.json"), "the browser asked for data the page already had"));
-  const open = async (path) => { await page.goto(base + path); await page.waitForFunction("window.app"); };
+  const open = async (path) => { await page.goto(base + path); await page.waitForFunction("window.app?.tookOver !== undefined"); };
   const kept = () => page.evaluate(() => {
     const now = [...document.querySelectorAll("#app *")];
     return app.tookOver && now.length === before.length && now.every((n, i) => n === before[i]);
@@ -60,7 +60,7 @@ try {
   const search = page.getByLabel("Search products");
   await search.pressSequentially("steel");
   release();
-  await page.waitForFunction("window.app");
+  await page.waitForFunction("window.app?.tookOver !== undefined");
   assert.equal(await search.inputValue(), "steel");
   assert.deepEqual(await page.locator("li a").allTextContents(), ["Steel tumbler"]);
   assert(await search.evaluate((n) => n === document.activeElement));

@@ -3,6 +3,7 @@
 # Playwright and axe-core: npm install.
 set -eu
 cd "$(dirname "$0")/.."
+node --check --input-type=module < js/platelix.js
 blood test pkg/platelix/*_tests.blood examples/*/*_tests.blood
 node scripts/reference.mjs --check
 sh scripts/build.sh
@@ -17,6 +18,7 @@ node tests/motion.mjs
 node tests/files.mjs
 node tests/access.mjs
 node tests/server.mjs
+node tests/stream.mjs
 node tests/security.mjs
 node tests/cli.mjs
 for seed in 1 2 3; do SEED=$seed node tests/stress.mjs; done

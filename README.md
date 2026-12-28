@@ -66,7 +66,7 @@ Most Platelix apps will be written by agents and reviewed by people. So a new pr
 - [Motion](docs/guide.md#motion): parts fade out before they go, rows slide, pages cross-fade
 - [Styles](docs/guide.md#styles) in plain CSS beside the code, where a misspelt or unused class fails the build
 - SVG
-- Pages rendered on a server and taken over by the browser as they stand
+- Pages rendered on a server and taken over by the browser as they stand, with [slow answers following the page](docs/guide.md#slow-answers-later)
 - Components with their own state, and derived values
 - A dev server with live reload, and a build-time check for shape mistakes
 - [Tests without a browser](docs/guide.md#testing-without-a-browser) that press and read by the names a person sees
@@ -88,20 +88,20 @@ The view function must also keep a fixed shape. An app that breaks the rule stop
 
 | Script time, ms (lower is better) | Platelix | Blood Web |
 | --- | ---: | ---: |
-| Create 1,000 rows | 9.19 | 12 |
+| Create 1,000 rows | 12 | 13 |
 | Replace 1,000 rows | 15 | 15 |
-| Create 10,000 rows | 77 | 106 |
-| Change every 10th of 1,000 | 0.60 | 1.06 |
-| Change every 10th of 10,000 | 3.25 | 7.67 |
-| Swap two rows | 0.52 | 0.49 |
-| Select a row | 0.28 | 0.33 |
-| Remove a row | 0.38 | 0.41 |
-| Clear 1,000 rows | 5.21 | 5.33 |
-| **Download, gzip** | **37.7 KB** | **60.7 KB** |
+| Create 10,000 rows | 78 | 108 |
+| Change every 10th of 1,000 | 0.59 | 1.04 |
+| Change every 10th of 10,000 | 3.21 | 7.78 |
+| Swap two rows | 0.50 | 0.48 |
+| Select a row | 0.28 | 0.32 |
+| Remove a row | 0.39 | 0.39 |
+| Clear 1,000 rows | 4.95 | 5.28 |
+| **Download, gzip** | **36.3 KB** | **60.0 KB** |
 
-Replacing and swapping rows are ties. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 55 ms against 61 ms with layout.
+Replacing and swapping rows are ties. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 60 ms against 64 ms with layout.
 
-Both apps show the same table, are built with `--opt z`, and are checked to give the same rows before timing. Medians of 15 runs in headless Chromium 159 on a shared 2-core cloud machine, 28 December 2026. Times moved by a third or more between runs there, so rerun it on yours: `BLOOD_WEB=path/to/blood-web sh bench/run.sh`. We wrote both apps, and corrections to the Blood Web one are welcome.
+Both apps show the same table, are built with `--opt z --lto full`, and are checked to give the same rows before timing. Medians of 15 runs in headless Chromium 159 on a shared 2-core cloud machine, 28 December 2026. Times moved by a third or more between runs there, so rerun it on yours: `BLOOD_WEB=path/to/blood-web sh bench/run.sh`. We wrote both apps, and corrections to the Blood Web one are welcome.
 
 ## Platelix or Blood Web?
 
@@ -129,7 +129,7 @@ Choose Blood Web for sites that are mostly content. Platelix is for apps that li
 - [Security](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 
-The examples are [three small apps to copy from](examples/cookbook), [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [uploads and live updates](examples/files/files.blood), [the component kit](examples/kit/kit.blood), [a hundred thousand rows](examples/log/log.blood), [motion](examples/motion/motion.blood), [a table sorted from the address](examples/ranking/ranking.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
+The examples are [three small apps to copy from](examples/cookbook), [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [uploads and live updates](examples/files/files.blood), [the component kit](examples/kit/kit.blood), [a hundred thousand rows](examples/log/log.blood), [motion](examples/motion/motion.blood), [a table sorted from the address](examples/ranking/ranking.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood), and [a server that sends slow parts later](examples/stream_server/main.blood).
 
 ## Licence
 

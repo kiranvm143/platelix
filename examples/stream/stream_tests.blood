@@ -1,0 +1,19 @@
+namespace stream
+
+test "the server's page waits for two reports, and says which" {
+    let page = platelix.render_page(init, "{\"shop\":\"Tea & Co\"}", app)
+    assert page.html.contains("<h1>Tea &amp; Co</h1>")
+    assert page.html.contains("Loading Sales")
+    assert page.needs == ["/api/sales", "/api/reviews"]
+    assert platelix.late_script(["/a\"</script>"]) == "<script type=\"application/json\" id=\"platelix-late\">[\"/a\\\"\\u003c/script>\"]</script>"
+    assert platelix.answer_script("/a?b=\"c\"", 200, "</script>") == "<script type=\"application/json\" data-answer=\"/a?b=&quot;c&quot;\">[200,\"\\u003c/script>\"]</script>"
+}
+
+test "the app itself does not know the difference" {
+    let p = platelix.Page.open(init, app, "/")
+    p.answer("/api/reviews", 200, "[{\"name\":\"Asha\",\"value\":\"Good tea\"}]")
+    p.expect("Asha: Good tea")
+    p.expect("Loading Sales")
+    p.answer("/api/sales", 500, "")
+    p.expect("No Sales today")
+}

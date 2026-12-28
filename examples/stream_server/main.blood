@@ -1,0 +1,39 @@
+namespace stream_server
+
+/// `stream_server SHOP MILLISECONDS`, where each report takes that long. A web server would send
+/// each part on as it is written.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let pause = std.num.parse_i64(args[1]) ?? 0
+        let data = std.json.encode(stream.Start { shop: args[0].clone() })
+        let page = platelix.render_page(stream.init, data, stream.app)
+
+        // The script is `async`, so that it starts at once and not when the last report is in.
+        std.sys.Stdio.write_out("<!doctype html>
+<html lang=\"en\">
+<meta charset=\"utf-8\">
+<title>Dashboard</title>
+<div id=\"app\">${page.html}</div>
+${platelix.data_script(data)}
+${platelix.late_script(page.needs)}
+<script type=\"module\" async src=\"/start.js\"></script>
+")?
+        for url in page.needs {
+            std.sys.Clock.sleep(std.time.millis(pause))
+            let (status, body) = answer(url)
+            std.sys.Stdio.write_out("${platelix.answer_script(url, status, body)}\n")?
+        }
+        std.sys.Stdio.write_out("</html>\n")?
+    }
+}
+
+/// Stands in for slow queries. One name tries to break out of the page, and must not.
+fn answer(url: str) -> (u32, str) {
+    let lines: Vec<stream.Line> = match url {
+        "/api/sales" => [stream.Line { name: "Today", value: "₹12,400" }, stream.Line { name: "</script><script>window.hacked=1</script>", value: "<!--" }],
+        "/api/reviews" => [stream.Line { name: "Asha", value: "Good tea" }],
+        _ => return (404, ""),
+    }
+    (200, std.json.encode(lines))
+}

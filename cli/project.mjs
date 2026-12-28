@@ -143,11 +143,11 @@ export async function test(root, only) {
   return { ok: r.ok, out };
 }
 
-/** Compile to `out`. Only after [[check]]: the compiler turns refused code into a crash at run time. */
-export async function compile(root, entry, out) {
+/** Compile to `out`, and take longer over it to make it `small`. Only after [[check]]: the compiler turns refused code into a crash at run time. */
+export async function compile(root, entry, out, small = false) {
   await mkdir(dirname(out), { recursive: true });
   const part = `${out}.part`;
-  const r = await blood(["build", entry, "-o", part, "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z"], root);
+  const r = await blood(["build", entry, "-o", part, "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", ...(small ? ["--lto", "full"] : [])], root);
   if (!r.ok) { await rm(part, { force: true }); return r.out || "blood build failed."; }
   await rename(part, out);
   return "";
@@ -181,7 +181,7 @@ export async function build(root) {
   await cp(pub, next, { recursive: true, dereference: true });
   await cp(runtime(root), join(next, "platelix.js"));
   await writeFile(join(next, "app.css"), await sheet(root));
-  const failed = await compile(root, entry, join(next, "app.wasm"));
+  const failed = await compile(root, entry, join(next, "app.wasm"), true);
   if (failed) throw new Stop(failed);
   await rm(dist, { recursive: true, force: true });
   await rename(next, dist);

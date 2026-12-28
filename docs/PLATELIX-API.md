@@ -24,6 +24,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Choice`: Which one of many is selected, open or current. Keys are the `u64` keys of a list; 0 is none.
 - `Part`: 
 - `Parts`: State owned by the running copies of a component. Keep one in the app's state per component, and fill it from `View.component`. A closed part's state is dropped when its place is reused.
+- `ServerPage`: A page a server has rendered, and what it is still waiting for. Fields: `html: str`, `needs: Vec<str>`.
 
 ## `v`: building the page
 
@@ -321,6 +322,12 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The page as text: the first render of an app, for a server or a static build.  Runs `init` and `view` once and turns the frame the browser would have applied into HTML. Applies the same refusals as `js/platelix.js`. An element with an invalid name is left out, contents included. Event handlers leave no trace.
 - `render_with<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ()) -> str`  
   The same, with data for `init`. Put `data_script` of the same data in the page, and the browser takes this HTML over as it stands.
+- `render_page<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ()) -> ServerPage`  
+  Like `render_with`, for a server that sends slow answers later, down the same connection. Send the HTML, `data_script` and `late_script` at once, and then an `answer_script` for each address as it is ready, in any order.
+- `late_script(needs: Vec<str>) -> str`  
+  Tells the browser which answers will follow, so that it waits for them and does not ask again.
+- `answer_script(url: str, status: u32, body: str) -> str`  
+  One late answer: what a GET of `url` would have said, whatever kind of text it is. Nothing in it can run.
 - `data_script(json: str) -> str`  
   Carries JSON to the browser, where `mount` finds it and `init` reads it. JSON only: `<` is written as an escape, which JSON strings undo and other formats do not.
 

@@ -147,6 +147,18 @@ export async function mount(root, source, { data = document.getElementById("plat
   }
 
   const BUSY = new Set([429, 502, 503, 504]);
+  // Answers that the server sends down the page's own connection. Each is used once.
+  const promised = new Set(JSON.parse(document.getElementById("platelix-late")?.textContent ?? "[]"));
+  async function followed(url) {
+    for (let more = promised.delete(url); more;) {
+      // Once the page is complete there is no use in waiting any longer.
+      more = document.readyState === "loading";
+      const n = [...document.querySelectorAll("script[data-answer]")].find((s) => s.dataset.answer === url);
+      // What has only half arrived cannot be read yet.
+      try { if (n) return JSON.parse(n.textContent); } catch {}
+      if (more) await new Promise((ok) => setTimeout(ok, 20));
+    }
+  }
   async function request(tag, method, url, body) {
     stop(tag);
     const mine = new AbortController();
@@ -155,12 +167,18 @@ export async function mount(root, source, { data = document.getElementById("plat
     for (let tries = 0; ; tries++) {
       let wait = 0;
       try {
-        const init = { method, signal: mine.signal };
-        if (body) { init.body = body; init.headers = { "content-type": "application/json" }; }
-        const res = await fetch(url, init);
-        text = await res.text();
-        status = res.status;
-        if (BUSY.has(status)) wait = Number(res.headers.get("retry-after")) * 1000 || 1;
+        const sent = method === "GET" && await followed(url);
+        if (requests.get(tag) !== mine) return;
+        let res;
+        if (sent) [status, text] = sent;
+        else {
+          const init = { method, signal: mine.signal };
+          if (body) { init.body = body; init.headers = { "content-type": "application/json" }; }
+          res = await fetch(url, init);
+          text = await res.text();
+          status = res.status;
+        }
+        if (BUSY.has(status)) wait = Number(res?.headers.get("retry-after")) * 1000 || 1;
       } catch (e) { text = String(e?.message ?? e); status = 0; wait = 1; }
       // Only a GET is safe to repeat. A server that asks for a long wait gets no second try.
       if (requests.get(tag) !== mine) return;

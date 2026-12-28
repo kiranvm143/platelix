@@ -1,0 +1,9 @@
+/// Prints the dashboard: the page first, and each slow report when it is ready.
+Package {
+    name: "stream_server"
+    src: "."
+    entry: "stream_server.main"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "stream", caps: [], allow_ffi: true }]
+    caps: [.Stdio, .Env, .Clock]
+    test_caps: []
+}

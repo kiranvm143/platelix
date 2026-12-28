@@ -1,0 +1,10 @@
+/// A dashboard whose slow reports arrive after the page.
+Package {
+    name: "stream"
+    src: "."
+    entry: "stream.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

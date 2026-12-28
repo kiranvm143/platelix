@@ -423,6 +423,30 @@ std.sys.Stdio.write_out("<div id=\"app\">$html</div>${platelix.data_script(data)
 
 `data` is JSON that `init` reads with `cx.input()`. `data_script` puts the same JSON in the page, `mount` finds it, and both sides build the same thing. `examples/shop_server` is a complete one.
 
+### Slow answers later
+
+A page need not wait for its slowest query. `render_page` also says what the app asks for as it starts, and each answer can follow down the same connection:
+
+```blood
+let page = platelix.render_page(dash.init, data, dash.app)
+// Send this at once.
+send("<div id=\"app\">${page.html}</div>${platelix.data_script(data)}${platelix.late_script(page.needs)}<script type=\"module\" async src=\"/start.js\"></script>")
+// Then each of these as it is ready, in any order.
+for url in page.needs { send(platelix.answer_script(url, 200, query(url))) }
+```
+
+The app does not change: it uses `cx.want` or `cx.fetch` as ever, and shows its waiting state. When it would ask for an address that is on its way, it takes that answer instead of making a request. So the query starts when the page is asked for, and not once the app has loaded.
+
+- **`async` matters.** A plain module script waits for the end of the page, which is when the last answer is in.
+- Answers are inert text, so a strict content policy holds, and nothing in them can end the element they are in.
+- An answer that never comes is asked for in the usual way once the page is complete. Each is used once; `cx.refresh` asks again.
+- Without JavaScript a person sees the page with its waiting states. For what must be there without it, wait for the answer and pass it in `data`.
+- Something between the server and the browser may hold a page back until it is complete. Turn off buffering there for these pages.
+
+`examples/stream` and `examples/stream_server` are a complete pair.
+
+### Good to know
+
 - If the HTML does not match, Platelix builds the page again and says so in the console. `mount` answers `tookOver: false`.
 - What someone typed before the app was ready is kept, and its `on_input` or `on_change` runs.
 - Browsers add a `<tbody>` to tables that lack one, which does not match, so write it yourself.
