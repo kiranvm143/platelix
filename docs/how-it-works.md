@@ -26,7 +26,7 @@ Changes travel as one block of bytes, described in [`ops.blood`](../pkg/platelix
 
 - **Building uses a stack.** Opening an element pushes it, and closing it appends it to the one below. Only nodes that something will touch again get an id.
 - **Ids are reused.** When a row goes, its ids are freed for the next one.
-- **Repeated names are sent once.** Short tags, attribute names and fixed attribute values get a number the first time. The table stops at 512 names; after that, strings are sent whole.
+- **Repeated names are sent once.** Short tags, attribute names and fixed attribute values get a number the first time. The table stops at 64 names; after that, strings are sent whole.
 
 ## The browser side
 

@@ -59,8 +59,8 @@ pub struct View<S> {
     priv cx: Cx
     priv ops: Ops
     /// Signals changed in this round, and those changed since the last settling pass.
-    priv now: Set<u64>
-    priv fresh: Set<u64>
+    priv now: Map<u64, u64>
+    priv fresh: Map<u64, u64>
     priv round: u32
     priv derives: bool
     priv mode: Mode
@@ -88,7 +88,7 @@ pub fn View.with_data<S>(init: (mut Cx) -> S, data: str) -> View<S> {
     let state = init(mut cx)
     View<S> {
         state: move state, cx: move cx, ops: Ops.new(),
-        now: Set.new(), fresh: Set.new(), round: 0, derives: false, mode: .Build,
+        now: Map.new(), fresh: Map.new(), round: 0, derives: false, mode: .Build,
         scopes: [empty_scope(0)], free_scopes: [], path: [],
         next_node: ROOT + 1, free_nodes: [],
         scope: 0, cursor: 0, element: ROOT, depth: 0,
@@ -150,8 +150,8 @@ priv fn View.settle<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
             // A `derive` keeps changing something it reads, directly or through another.
             steps += 1
             assert steps < 100
-            v.fresh = std.mem.replace(mut v.cx.dirty, Set.new())
-            for d in v.fresh.items_view() { let _ = v.now.insert(d) }
+            v.fresh = std.mem.replace(mut v.cx.dirty, Map.new())
+            for d in v.fresh.keys_view() { v.now.insert(d, 0) }
             if v.derives { v.pass(.Settle, view) }
             if v.cx.dirty.len() == 0 { break }
         }
@@ -799,10 +799,12 @@ fn unique(move keys: Vec<u64>) -> Vec<u64> {
     let rising = true
     for i in 1..std.num.max(keys.len(), 1) { if keys[i] <= keys[i - 1] { rising = false } }
     if rising { return keys }
-    let seen: Set<u64> = Set.with_capacity(keys.len())
+    let seen: Map<u64, u64> = Map.new()
     let out: Vec<u64> = Vec.with_capacity(keys.len())
     for k in keys {
-        if seen.insert(k) { out.push(k) }
+        if seen.contains(k) { continue }
+        seen.insert(k, 0)
+        out.push(k)
     }
     out
 }

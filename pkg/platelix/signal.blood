@@ -55,7 +55,7 @@ fn Reader.track(mut r: Reader, id: u64) {
 /// Handed to `init` and to event handlers. The only way to create or change a signal.
 pub struct Cx {
     priv next: u32
-    priv dirty: Set<u64>
+    priv dirty: Map<u64, u64>
     priv input: str
     /// The query of the address being opened.
     priv query: str
@@ -78,7 +78,7 @@ enum Command {
 }
 
 pub fn Cx.new() -> Cx {
-    Cx { next: 0, dirty: Set.new(), input: "", query: "", status: 0, leaving: false, commands: [] }
+    Cx { next: 0, dirty: Map.new(), input: "", query: "", status: 0, leaving: false, commands: [] }
 }
 
 pub fn Cx.signal<T>(mut cx: Cx, move value: T) -> Signal<T> {
@@ -96,9 +96,9 @@ pub fn Cx.choice(mut cx: Cx) -> Choice {
 
 pub fn Cx.choose(mut cx: Cx, mut c: Choice, key: u64) {
     if c.key == key { return }
-    let _ = cx.dirty.insert(c.id.to_u64())
-    let _ = cx.dirty.insert(choice_dep(c.id, c.key))
-    let _ = cx.dirty.insert(choice_dep(c.id, key))
+    cx.dirty.insert(c.id.to_u64(), 0)
+    cx.dirty.insert(choice_dep(c.id, c.key), 0)
+    cx.dirty.insert(choice_dep(c.id, key), 0)
     c.key = key
 }
 
@@ -114,13 +114,13 @@ pub fn Cx.peek<T: std.Clone>(cx: Cx, s: Signal<T>) -> T {
 pub fn Cx.set<T: Eq>(mut cx: Cx, mut s: Signal<T>, move value: T) {
     if s.value == value { return }
     s.value = move value
-    let _ = cx.dirty.insert(s.id.to_u64())
+    cx.dirty.insert(s.id.to_u64(), 0)
 }
 
 /// Edit in place. Always counts as a change.
 pub fn Cx.update<T>(mut cx: Cx, mut s: Signal<T>, f: (mut T) -> ()) {
     f(mut s.value)
-    let _ = cx.dirty.insert(s.id.to_u64())
+    cx.dirty.insert(s.id.to_u64(), 0)
 }
 
 /// In `init`: the data the page was started with. In a handler: the field's value, the key's name,

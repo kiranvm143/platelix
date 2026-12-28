@@ -43,7 +43,7 @@ pub fn Cx.put<T>(mut cx: Cx, mut c: Cache<T>, url: str, move value: T) {
 
 fn Cx.fill<T>(mut cx: Cx, mut e: Entry<T>, move value: T) {
     e.value.value = .Some(move value)
-    let _ = cx.dirty.insert(e.value.id.to_u64())
+    cx.dirty.insert(e.value.id.to_u64(), 0)
     cx.set(mut e.failed, false)
     cx.set(mut e.busy, false)
 }

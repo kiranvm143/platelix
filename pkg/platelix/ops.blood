@@ -8,7 +8,8 @@ namespace platelix
 /// earlier `NAME`, or 0 followed by a string, so repeated tags and attributes are sent once.
 pub struct Ops {
     priv bytes: std.bytes.Bytes
-    priv names: Map<str, u32>
+    /// Few enough that looking through them is quicker, and much smaller, than a map.
+    priv names: Vec<str>
 }
 
 const OP_OPEN: u8 = 1       // name
@@ -43,9 +44,9 @@ const OP_UPLOAD: u8 = 29    // file number, tag, url, field
 
 /// Longer or later strings are sent whole, so generated values cannot grow the table forever.
 const NAME_MAX_LEN: u64 = 32
-const NAME_MAX_COUNT: u64 = 512
+const NAME_MAX_COUNT: u64 = 64
 
-pub fn Ops.new() -> Ops { Ops { bytes: std.bytes.Bytes.new(), names: Map.new() } }
+pub fn Ops.new() -> Ops { Ops { bytes: std.bytes.Bytes.new(), names: [] } }
 
 pub fn Ops.op(mut o: Ops, op: u8) { o.bytes.push_byte(op) }
 
@@ -64,10 +65,10 @@ pub fn Ops.str(mut o: Ops, s: str) {
 /// The number for `s`, announcing it first if it is new. Call before starting the op that uses it.
 pub fn Ops.name(mut o: Ops, s: str) -> u32 {
     if s.len() > NAME_MAX_LEN { return 0 }
-    if o.names.lookup(s) is .Some(n) { return n }
+    for i in 0..o.names.len() { if o.names[i] == s { return (i + 1).to_u32() } }
     if o.names.len() >= NAME_MAX_COUNT { return 0 }
-    let n = (o.names.len() + 1).to_u32()
-    o.names.insert(s.clone(), n)
+    o.names.push(s.clone())
+    let n = o.names.len().to_u32()
     o.op(OP_NAME)
     o.str(s)
     n

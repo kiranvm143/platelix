@@ -5,9 +5,15 @@
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
   "author": "Kiran Markad",
-  "engines": { "node": ">=22" },
-  "bin": { "platelix": "cli/platelix.mjs" },
-  "exports": { ".": "./js/platelix.js" },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "platelix": "cli/platelix.mjs"
+  },
+  "exports": {
+    ".": "./js/platelix.js"
+  },
   "files": [
     "cli",
     "js/platelix.js",
@@ -16,5 +22,8 @@
     "examples/todo/exports.blood",
     "LICENSE-MIT",
     "LICENSE-APACHE"
-  ]
+  ],
+  "devDependencies": {
+    "axe-core": "^4.14.1"
+  }
 }
