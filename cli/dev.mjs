@@ -1,0 +1,120 @@
+// The development server: build, serve, watch, reload.
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { existsSync, watch } from "node:fs";
+import { readFile, realpath, rm, stat } from "node:fs/promises";
+import { extname, join, resolve, sep } from "node:path";
+import { check, compile, findApp, runtime } from "./project.mjs";
+
+const TYPES = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml",
+  ".woff": "font/woff", ".woff2": "font/woff2", ".mp3": "audio/mpeg", ".mp4": "video/mp4", ".webm": "video/webm", ".pdf": "application/pdf", ".webmanifest": "application/manifest+json",
+};
+const LOCAL = new Set(["localhost", "127.0.0.1"]);
+
+// Runs in the page. The server's text is only ever set as text.
+function client(shown) {
+  const box = document.createElement("div");
+  const inside = box.attachShadow({ mode: "open" });
+  const pre = document.createElement("pre");
+  pre.setAttribute("role", "alert");
+  pre.style.cssText = "position:fixed;inset:auto 0 0 0;max-height:70vh;overflow:auto;margin:0;padding:20px;box-sizing:border-box;" +
+    "background:#1a1214;color:#fff4f0;border-top:4px solid #ff4d61;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;z-index:2147483647";
+  inside.append(pre);
+  new EventSource("/__platelix/events").onmessage = (e) => {
+    const { id, error } = JSON.parse(e.data);
+    if (id !== shown) { location.reload(); return; }
+    pre.textContent = error;
+    if (error) document.documentElement.append(box); else box.remove();
+  };
+}
+
+export async function dev(root, port, log = console.log) {
+  const entry = findApp(root), pub = await realpath(join(root, "public"));
+  const wasm = join(root, ".platelix", "app.wasm");
+  await rm(wasm, { force: true });
+  const boot = randomUUID(), open = new Set();
+  let version = 0, error = "", good = false;
+  const state = () => `data: ${JSON.stringify({ id: `${boot}-${version}`, error })}\n\n`;
+  const tell = () => { for (const res of open) res.write(state()); };
+
+  let running = null, again = null;
+  /** `code` is false when only files in public/ changed. */
+  function rebuild(code) {
+    if (running) { again = again || code; return running; }
+    return running = (async () => {
+      do {
+        code = again ?? code;
+        again = null;
+        if (code) {
+          const t = performance.now();
+          try { error = await check(root) || await compile(root, entry, wasm); } catch (e) { error = e.message; }
+          if (error) { log(`\n${error}\n\n${good ? "Still showing the last version that worked." : "Waiting for a fix."}`); tell(); continue; }
+          good = true;
+          log(`Built in ${((performance.now() - t) / 1000).toFixed(1)} s`);
+        }
+        version++;
+        tell();
+      } while (again !== null);
+      running = null;
+    })();
+  }
+
+  async function find(path) {
+    if (path === "/app.wasm") return wasm;
+    if (path === "/platelix.js") return runtime(root);
+    const file = resolve(pub, "." + path);
+    if (file !== pub && !file.startsWith(pub + sep)) return null;
+    // A link may not lead out of public/ either.
+    const real = await realpath(file).catch(() => null);
+    if (real && real.startsWith(pub + sep) && (await stat(real)).isFile()) return real;
+    return real === pub || !extname(path) ? join(pub, "index.html") : null;
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const send = (code, type, body) => res.writeHead(code, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" })
+      .end(req.method === "HEAD" ? undefined : body);
+    try {
+      // Another site can point its own name at this machine; only answer to the local ones.
+      if (!LOCAL.has((req.headers.host ?? "").replace(/:\d+$/, ""))) return send(403, "text/plain", "Open this server as localhost.");
+      if (req.method !== "GET" && req.method !== "HEAD") return send(405, "text/plain", "Only GET works here.");
+      const path = decodeURIComponent(req.url.split(/[?#]/)[0]);
+      if (path === "/__platelix/events") {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" }).write(state());
+        open.add(res);
+        res.on("close", () => open.delete(res));
+        return;
+      }
+      if (!path.startsWith("/") || path.includes("\0") || path.includes("\\") || path.split("/").includes("..")) return send(400, "text/plain", "Bad path.");
+      const file = await find(path);
+      if (!file) return send(404, "text/plain", "Not found");
+      const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+      if (extname(file) !== ".html") return send(200, type, await readFile(file));
+      const shown = `${boot}-${version}`;
+      const script = `<script>(${client})(${JSON.stringify(shown)})</script>`;
+      const page = await readFile(file, "utf8"), at = page.search(/<\/body>/i);
+      send(200, type, at < 0 ? page + script : page.slice(0, at) + script + page.slice(at));
+    } catch (e) {
+      if (e instanceof URIError) return send(400, "text/plain", "Bad path.");
+      if (!res.headersSent) send(e.code === "ENOENT" ? 404 : 500, "text/plain", e.code === "ENOENT" ? "Not found" : "Could not read that file.");
+    }
+  });
+  await new Promise((ok, fail) => server.once("error", fail).listen(port, "127.0.0.1", ok));
+  log(`http://localhost:${server.address().port}/`);
+
+  let timer, code = false;
+  const watchers = [["app", true], ["vendor", true], ["public", false]].filter(([d]) => existsSync(join(root, d))).map(([dir, isCode]) =>
+    watch(join(root, dir), { recursive: true }, (_, name) => {
+      if (isCode && name && !/\.(blood|js)$/.test(name)) return;
+      code ||= isCode;
+      clearTimeout(timer);
+      timer = setTimeout(() => { const c = code; code = false; rebuild(c); }, 80);
+    }));
+  await rebuild(true);
+  return {
+    port: server.address().port,
+    close() { clearTimeout(timer); for (const w of watchers) w.close(); for (const res of open) res.end(); server.close(); server.closeAllConnections(); },
+  };
+}

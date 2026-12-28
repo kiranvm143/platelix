@@ -6,4 +6,6 @@ blood test pkg/platelix/*_tests.blood
 sh scripts/build.sh
 node tests/todo.mjs
 node tests/shop.mjs
+node tests/server.mjs
+node tests/cli.mjs
 for seed in 1 2 3; do SEED=$seed node tests/stress.mjs; done

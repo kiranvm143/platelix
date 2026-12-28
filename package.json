@@ -1,0 +1,20 @@
+{
+  "name": "platelix",
+  "version": "0.2.0",
+  "description": "A web UI framework for Blood, built on signals",
+  "type": "module",
+  "license": "(MIT OR Apache-2.0)",
+  "author": "Kiran Markad",
+  "engines": { "node": ">=22" },
+  "bin": { "platelix": "cli/platelix.mjs" },
+  "exports": { ".": "./js/platelix.js" },
+  "files": [
+    "cli",
+    "js/platelix.js",
+    "pkg/platelix",
+    "!pkg/platelix/*_tests.blood",
+    "examples/todo/exports.blood",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ]
+}

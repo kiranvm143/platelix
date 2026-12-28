@@ -1,0 +1,226 @@
+// What a project is, and the steps that `check`, `build` and `dev` share.
+import { spawn } from "node:child_process";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { lint, signatures } from "./lint.mjs";
+
+export const home = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const SKIP = new Set(["node_modules", "dist", "target", "vendor"]);
+
+/** An error to show as it is, without a stack. */
+export class Stop extends Error {}
+
+/** The nearest folder up from `from` that holds a workspace, or a lone package. */
+export function findRoot(from = process.cwd()) {
+  let lone = null;
+  for (let dir = resolve(from); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, "workspace.blood"))) return dir;
+    if (!lone && existsSync(join(dir, "package.blood"))) lone = dir;
+    if (dirname(dir) === dir) break;
+  }
+  if (lone) return lone;
+  throw new Stop("No Platelix project here. Start one with: platelix new NAME");
+}
+
+/** The app in a project made by `platelix new`. */
+export function findApp(root) {
+  let text = "";
+  try { text = readFileSync(join(root, "app", "package.blood"), "utf8"); } catch {}
+  const entry = /\bentry:\s*"([A-Za-z_][\w.]*)"/.exec(text)?.[1];
+  if (!entry || !existsSync(join(root, "public", "index.html"))) {
+    throw new Stop("This command needs a project with app/package.blood, naming an entry, and public/index.html. Start one with: platelix new NAME");
+  }
+  return entry;
+}
+
+function bloodPath() {
+  if (process.env.BLOOD) return process.env.BLOOD;
+  const exe = process.platform === "win32" ? "blood.exe" : "blood";
+  for (const dir of [...(process.env.PATH ?? "").split(delimiter).filter(Boolean), join(homedir(), ".blood", "bin")]) {
+    const file = join(dir, exe);
+    try { accessSync(file, constants.X_OK); return file; } catch {}
+  }
+  throw new Stop("Blood is not installed, or not on your PATH. See https://github.com/anomalyco/blood");
+}
+
+/** Run Blood in `cwd`. Arguments go straight to it, never through a shell. */
+export function blood(args, cwd) {
+  const file = bloodPath();
+  return new Promise((done, fail) => {
+    const child = spawn(file, ["--no-color", ...args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (s) => { out += s; });
+    child.stderr.setEncoding("utf8").on("data", (s) => { out += s; });
+    child.on("error", (e) => fail(new Stop(`Could not run ${file}: ${e.message}`)));
+    child.on("close", (code) => done({ ok: code === 0, out: out.trim() }));
+  });
+}
+
+/** Blood files of this workspace, not of another one nested in it. */
+async function sources(dir, list = [], top = true) {
+  if (!top && existsSync(join(dir, "workspace.blood"))) return list;
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    if (e.name.startsWith(".") || SKIP.has(e.name)) continue;
+    const path = join(dir, e.name);
+    if (e.isDirectory()) await sources(path, list, false);
+    else if (e.isFile() && e.name.endsWith(".blood")) list.push(path);
+  }
+  return list;
+}
+
+/** Type errors and shape errors, as text; empty when the project is sound. */
+export async function check(root) {
+  const files = await Promise.all((await sources(root)).map(async (path) => ({ path, text: await readFile(path, "utf8") })));
+  const known = signatures(files);
+  const shape = files.flatMap(({ path, text }) => lint(text, known).map((f) =>
+    `${relative(root, path)}:${f.line}: ${f.message}\n  If the condition can never change while the page is open, put // platelix: fixed on the line above.`));
+  const types = await blood(["check", "--all-errors"], root);
+  return [types.ok ? "" : types.out || "blood check failed.", ...shape].filter(Boolean).join("\n\n");
+}
+
+/** Compile to `out`. Only after [[check]]: the compiler turns refused code into a crash at run time. */
+export async function compile(root, entry, out) {
+  await mkdir(dirname(out), { recursive: true });
+  const part = `${out}.part`;
+  const r = await blood(["build", entry, "-o", part, "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z"], root);
+  if (!r.ok) { await rm(part, { force: true }); return r.out || "blood build failed."; }
+  await rename(part, out);
+  return "";
+}
+
+/** The browser half must match the framework source, so the project's own copy comes first. */
+export function runtime(root) {
+  const own = join(root, "vendor", "platelix", "platelix.js");
+  return existsSync(own) ? own : join(home, "js", "platelix.js");
+}
+
+const MADE = ["app.wasm", "platelix.js"];
+
+/** Write a folder any web server can host. */
+export async function build(root) {
+  const entry = findApp(root), pub = join(root, "public"), dist = join(root, "dist"), next = join(root, ".platelix", "dist");
+  for (const name of MADE) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
+  if (existsSync(dist)) {
+    const inside = await readdir(dist);
+    if (inside.length && !MADE.every((n) => inside.includes(n))) throw new Stop("dist/ holds files this command did not put there. Move them away first.");
+  }
+  const wrong = await check(root);
+  if (wrong) throw new Stop(wrong);
+  await rm(next, { recursive: true, force: true });
+  await cp(pub, next, { recursive: true, dereference: true });
+  await cp(runtime(root), join(next, "platelix.js"));
+  const failed = await compile(root, entry, join(next, "app.wasm"));
+  if (failed) throw new Stop(failed);
+  await rm(dist, { recursive: true, force: true });
+  await rename(next, dist);
+  return dist;
+}
+
+const RESERVED = new Set(["platelix", "std", "blood", "compiler", "core", "app", "pub", "priv", "fn", "let", "mut", "move", "view", "if", "else", "for", "in", "is",
+  "while", "loop", "match", "return", "break", "continue", "struct", "enum", "type", "trait", "impl", "test", "const", "namespace", "needs", "fails", "fail",
+  "try", "catch", "provide", "service", "layer", "bundle", "defer", "errdefer", "assert", "linear", "extern", "where", "true", "false", "from", "dyn", "fork"]);
+
+/** Make a project folder called `name` in `parent`. */
+export async function create(name, parent = process.cwd()) {
+  if (!/^[a-z][a-z0-9_]{0,63}$/.test(name ?? "")) throw new Stop("Use a name of lowercase letters, digits and _, starting with a letter.");
+  if (RESERVED.has(name)) throw new Stop(`"${name}" already means something in Blood or Platelix. Pick another name.`);
+  const root = join(parent, name);
+  if (existsSync(root)) throw new Stop(`${name} already exists here.`);
+
+  const from = join(home, "pkg", "platelix");
+  const framework = (await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood"));
+  const exports = await readFile(join(home, "examples", "todo", "exports.blood"), "utf8");
+  const files = {
+    "workspace.blood": `Workspace {\n    members: ["app", "vendor/platelix"]\n}\n`,
+    "app/package.blood": PACKAGE(name),
+    [`app/${name}.blood`]: APP(name),
+    "app/exports.blood": exports.replace(/^namespace todo$/m, `namespace ${name}`),
+    "public/index.html": PAGE(name),
+    "public/style.css": STYLE,
+    ".gitignore": "dist/\n.platelix/\n",
+    "README.md": README(name),
+  };
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), text);
+  }
+  const vendor = join(root, "vendor", "platelix");
+  await mkdir(vendor, { recursive: true });
+  for (const f of framework) await cp(join(from, f), join(vendor, f));
+  await cp(join(home, "js", "platelix.js"), join(vendor, "platelix.js"));
+  for (const f of ["LICENSE-MIT", "LICENSE-APACHE"]) await cp(join(home, f), join(vendor, f));
+  return root;
+}
+
+const PACKAGE = (name) => `Package {
+    name: "${name}"
+    src: "."
+    entry: "${name}.root"
+    // Platelix is the copy in vendor/platelix. To follow a Git release instead, delete the
+    // package.blood in that folder and its line in workspace.blood, and give this dependency:
+    //   source: .Git { url: "...", tag: "...", path: "pkg/platelix" }
+    // Take platelix.js from the same release: the two must match.
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}
+`;
+
+const APP = (name) => `namespace ${name}
+
+pub struct State {
+    pub count: platelix.Signal<u64>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { count: cx.signal(0) }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.h1 { v => v.text("${name}") }
+        v.button { v =>
+            v.attr("type", "button")
+            v.on_click { s, cx => cx.update(mut s.count) { n => n += 1 } }
+            v.show { s, r => "Clicked \${r.get(s.count)} times" }
+        }
+    }
+}
+`;
+
+const PAGE = (name) => `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${name}</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="app"></div>
+  <script type="module">
+    import { mount } from "/platelix.js";
+    await mount(document.getElementById("app"), "/app.wasm");
+  </script>
+</body>
+</html>
+`;
+
+const STYLE = `:root { color-scheme: light dark; }
+body { font: 18px/1.5 system-ui, sans-serif; margin: 0; }
+main { max-width: 32rem; margin: 12vh auto; padding: 0 1.25rem; }
+button { font: inherit; padding: .6rem 1rem; }
+`;
+
+const README = (name) => `# ${name}
+
+- \`platelix dev\` runs the app and reloads it when you save.
+- \`platelix check\` finds type errors and view calls that break the fixed-shape rule.
+- \`platelix build\` writes \`dist/\`, ready for any web server. If the app has pages, have the server answer unknown paths with \`index.html\`.
+
+The app is \`app/${name}.blood\`. Files in \`public/\` are served as they are.
+`;
