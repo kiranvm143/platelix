@@ -3,11 +3,11 @@ namespace homepage
 const REPO: str = "https://github.com/kiranvm143/platelix"
 
 /// Nothing changes on this page but the to-do list, which is an app of its own.
-pub struct State { figures: Vec<Figure>, sample: str, check: str }
+pub struct State { figures: Vec<Figure>, sample: str, check: str, start: str }
 
 struct Figure { name: str, ours: f64, theirs: f64, unit: str }
 
-/// The input has three parts, with a line of "---" between: the figures, one on a line, and two pieces of code.
+/// The input has four parts, with a line of "---" between: the figures, one on a line, and three pieces of code.
 pub fn init(mut cx: platelix.Cx) -> State {
     let parts = cx.input().split("\n---\n")
     let figures: Vec<Figure> = []
@@ -15,7 +15,7 @@ pub fn init(mut cx: platelix.Cx) -> State {
         let all = line.split("|")
         figures.push(Figure { name: all[0].clone(), ours: std.num.parse_f64(all[1]) ?? 0.0, theirs: std.num.parse_f64(all[2]) ?? 0.0, unit: all[3].clone() })
     }
-    State { figures: move figures, sample: parts[1].clone(), check: parts[2].clone() }
+    State { figures: move figures, sample: parts[1].clone(), check: parts[2].clone(), start: parts[3].clone() }
 }
 
 fn figure(s: State, name: str) -> Figure {
@@ -24,9 +24,8 @@ fn figure(s: State, name: str) -> Figure {
 }
 
 fn words(x: f64, unit: str) -> str {
-    let hundredths = (x * 100.0 + 0.5).to_i64()
-    let rest = hundredths % 100
-    if x < 10.0 { "${hundredths / 100}.${if rest < 10 { "0" } else { "" }}$rest $unit" } else { "${(hundredths + 5) / 100}.${(hundredths + 5) / 10 % 10} $unit" }
+    let tenths = (x * 10.0 + 0.5).to_i64()
+    if x < 10.0 { "${tenths / 10}.${tenths % 10} $unit" } else { "${(x + 0.5).to_i64()} $unit" }
 }
 
 pub fn app(mut v: platelix.View<State>) {
@@ -34,22 +33,30 @@ pub fn app(mut v: platelix.View<State>) {
         v.attr("class", "band hero")
         v.div { v =>
             v.attr("class", "in")
-            v.img { v =>
-                v.attr("class", "logo")
-                v.attr("src", "logo.svg")
-                v.attr("alt", "Platelix")
+            v.nav { v =>
+                v.img { v =>
+                    v.attr("class", "logo")
+                    v.attr("src", "logo.svg")
+                    v.attr("alt", "Platelix")
+                }
+                v.span { v =>
+                    to(mut v, "$REPO/blob/main/docs/guide.md", "Docs")
+                    to(mut v, "$REPO/tree/main/examples", "Examples")
+                    to(mut v, REPO, "GitHub")
+                }
             }
             two(mut v) { v =>
                 v.div { v =>
                     v.h1 { v => v.text("The Blood UI framework agents get right the first time") }
                     v.p { v =>
-                        v.strong { v => v.text("Made for the developers who review their work.") }
-                        v.text(" In ")
-                        to(mut v, "$REPO/blob/main/docs/agents.md", "our small test")
-                        v.text(", a small AI model built five of five apps with all 85 requirements met, and nobody corrected its work.")
+                        v.attr("class", "lead")
+                        v.text("Platelix is a free toolkit for building web apps in Blood, a new programming language. Your AI agent writes the app. You read the code and stay in charge.")
                     }
-                    v.p { v => v.text("Change a value, and only the parts of the page that read it are updated.") }
-                    v.p { v => v.text("This list is a Platelix app running in your browser. Tick something and watch what flashes.") }
+                    v.p { v =>
+                        v.attr("class", "go")
+                        to(mut v, "#start", "Get started")
+                        to(mut v, REPO, "View on GitHub")
+                    }
                 }
                 v.div { v =>
                     v.div { v =>
@@ -58,9 +65,7 @@ pub fn app(mut v: platelix.View<State>) {
                     }
                     v.p { v =>
                         v.attr("class", "count")
-                        v.attr("id", "count")
-                        v.attr("aria-live", "polite")
-                        v.text("Waiting for your first change.")
+                        v.text("This list is a real app made with Platelix. Try it: add something, or tick it off.")
                     }
                 }
             }
@@ -69,84 +74,99 @@ pub fn app(mut v: platelix.View<State>) {
     v.main { v =>
         band(mut v, false) { v =>
             v.div { v =>
-                v.h2 { v => v.text("A whole app fits on a card") }
-                v.p { v => v.text("State is a struct, the page is a function, and handlers are the only place state can change. The compiler refuses a view that tries to.") }
-                v.p { v => v.text("There is no JavaScript to write and no template language to learn. This page is made with Platelix too.") }
+                v.h2 { v => v.text("Simple to write, easy to read") }
+                v.p { v => v.text("Here is a button that counts its clicks. You say what the page shows, and Platelix keeps it up to date.") }
+                v.p { v => v.text("Everything is in one language, so there is no JavaScript to write.") }
             }
             v.pre { v => v.code { v => v.show { s, r => s.sample.clone() } } }
         }
         band(mut v, true) { v =>
             v.div { v =>
-                v.h2 { v => v.show { s, r =>
-                    let f = figure(s, "Download, gzipped")
-                    "${((1.0 - f.ours / f.theirs) * 100.0 + 0.5).to_i64()}% smaller than Blood Web, and quicker with big lists"
-                } }
-                v.p { v => v.text("The same table app in both, checked to show the same rows before timing.") }
+                v.h2 { v => v.text("Small and fast") }
+                v.p { v => v.text("Pages open quickly because there is less to download, and they stay quick when there is a lot on them. Here is the same app made with Platelix and with Blood Web, the official framework. Shorter is better.") }
+                v.p { v => to(mut v, "$REPO/blob/main/docs/benchmark.md", "See the full benchmark") }
                 v.p { v =>
                     v.attr("class", "note")
-                    v.text("Script time only, median of 15 runs in headless Chromium on a shared cloud machine, 28 December 2026. Browser layout takes longer than either framework on big lists. We wrote both apps. Blood Web is a little ahead when 1,000 rows are replaced or cleared: ")
-                    to(mut v, "$REPO#benchmark", "all nine measurements, and how to repeat them")
-                    v.text(".")
+                    v.text("Times are for the framework's own work, without the browser's drawing.")
                 }
             }
             v.div { v =>
                 v.attr("class", "bars")
                 // platelix: fixed
-                for name in ["Download, gzipped", "Create 10,000 rows", "Change every 10th of 10,000 rows", "Create 1,000 rows"] { bar(mut v, name) }
+                for name in ["Download size", "Create 10,000 rows", "Update 1,000 of 10,000 rows"] { bar(mut v, name) }
             }
         }
         band(mut v, false) { v =>
             v.div { v =>
-                v.h2 { v => v.text("Agents write it, you review it") }
-                v.p { v => v.text("Every new project explains itself in one file, tests run without a browser, and an error says how to fix it.") }
-                v.p { v => v.text("We gave five plain requests to a small, cheap AI model and checked its apps in a real browser. With version 0.6 it met 79 of 85 requirements. With 0.7 it met all 85.") }
-                v.p { v =>
-                    v.attr("class", "note")
-                    v.text("One run of each task, 28 December 2026. We wrote the tasks and the checks, and three of the tasks shaped the examples in 0.7. Both are in the repository, with what this does not show.")
-                }
+                v.h2 { v => v.text("Made for AI agents") }
+                v.p { v => v.text("Tell your agent what you want. Every project comes with a short guide that teaches it Platelix, and it can test its own work. If it makes a mistake, the message says how to fix it.") }
+                v.p { v => v.text("The tests read like instructions, so you can check them too: press this, expect that.") }
+                v.p { v => to(mut v, "$REPO/blob/main/docs/agents.md", "See how agents did in our test") }
             }
             v.pre { v => v.code { v => v.show { s, r => s.check.clone() } } }
         }
-        band(mut v, true) { v =>
+        v.section { v =>
+            v.attr("class", "band soft")
             v.div { v =>
-                v.h2 { v => v.text("What you get") }
-                list(mut v, [
-                    "Values that update the page by themselves", "Menus, dialogs, tabs, search boxes, toasts, dates, trees and grids that work by keyboard",
-                    "Lists of 100,000 rows that scroll smoothly", "Nested pages, shared requests, file uploads and live updates",
-                    "Apps that work offline and can be installed", "Static sites, with pages that send no code at all",
-                    "Small apps on a plain page, each started when it is wanted", "Whole apps that run on your server", "Pages that call code on your server, with types checked on both sides",
-                    "2D drawing, WebGL and sound, from Blood", "Several languages, where a missing text fails the build",
-                    "Plain CSS where a misspelt class fails the build", "Charts, maps and other JavaScript libraries",
-                    "A dev server with an inspector, and edits that keep your place",
-                ])
-            }
-            v.div { v =>
-                v.h2 { v => v.text("Good to know") }
-                list(mut v, ["Blood itself is pre-alpha, so use this to experiment and not in production", "Tests run in Chromium. Phones, Safari and Firefox have not been tried yet"])
+                v.attr("class", "in")
+                v.h2 { v => v.text("Everything an app needs") }
+                v.div { v =>
+                    v.attr("class", "cards")
+                    // platelix: fixed
+                    for (name, text) in [
+                        ("Components", "Ready-made menus, dialogs, tabs, search boxes, date pickers and more."),
+                        ("Pages", "As many pages as you like, each with its own address. The Back button just works."),
+                        ("Forms", "Check what people type, show clear errors, and take file uploads."),
+                        ("Data", "Load it, save it, and show live updates. Lost connections are tried again."),
+                        ("Server functions", "Call your server as if it were part of the page. Mismatches are caught before you publish."),
+                        ("Quick first view", "Visitors see the page straight away, while the rest is still loading."),
+                        ("Websites too", "Make plain pages for a blog or docs, and add small apps where you want them."),
+                        ("Offline", "People can install your app and use it without internet."),
+                        ("Long lists", "Show 100,000 rows, and scrolling stays smooth."),
+                        ("Animation", "Things fade, slide and move into place."),
+                        ("Graphics and sound", "Make charts, games and 3D scenes, with sound."),
+                        ("Languages", "Offer your app in several languages, and hear about a missing translation before your users do."),
+                        ("Styles", "Use the CSS you know. Misspelt class names are caught for you."),
+                        ("Your favourite libraries", "Add maps, charts and other JavaScript libraries."),
+                        ("See changes as you save", "The app updates in your browser and stays where you left it."),
+                    ] {
+                        v.div { v =>
+                            v.h3 { v => v.text(name) }
+                            v.p { v => v.text(text) }
+                        }
+                    }
+                }
             }
         }
         band(mut v, false) { v =>
             v.div { v =>
-                v.h2 { v => v.text("Start here") }
+                v.attr("id", "start")
+                v.h2 { v => v.text("Start building") }
                 v.p { v =>
-                    v.text("The ")
-                    to(mut v, "$REPO#readme", "README")
-                    v.text(" gets you from nothing to a running app. Then there are ")
-                    to(mut v, "$REPO/blob/main/docs/guide.md", "the guide")
-                    v.text(", ")
-                    to(mut v, "$REPO/blob/main/docs/PLATELIX.md", "one page for coding agents")
-                    v.text(" and ")
-                    to(mut v, "$REPO/issues", "a place to report what breaks")
+                    v.text("Install ")
+                    to(mut v, "https://github.com/anomalyco/blood", "Blood")
+                    v.text(" and Node, then make your first app. ")
+                    to(mut v, "$REPO#quick-start", "The quick start")
+                    v.text(" has every step.")
+                }
+                v.p { v =>
+                    v.text("Working with an agent? Give it ")
+                    to(mut v, "$REPO/blob/main/docs/PLATELIX.md", "this page")
                     v.text(".")
                 }
+                v.p { v =>
+                    v.attr("class", "note")
+                    v.text("Platelix is young, and so is Blood. It is great for side projects and experiments, and not ready for production yet.")
+                }
             }
+            v.pre { v => v.code { v => v.show { s, r => s.start.clone() } } }
         }
     }
     v.footer { v =>
         v.attr("class", "band hero")
         v.div { v =>
             v.attr("class", "in")
-            v.text("Platelix is open source under MIT or Apache-2.0, at your option.")
+            v.text("Free and open source, under MIT or Apache-2.0. This page is made with Platelix.")
         }
     }
 }
@@ -175,14 +195,6 @@ fn to(mut v: platelix.View<State>, address: str, text: str) {
     }
 }
 
-fn list(mut v: platelix.View<State>, all: Vec<str>) {
-    v.ul { v =>
-        v.attr("class", "plain")
-        // platelix: fixed
-        for text in all { v.li { v => v.text(text) } }
-    }
-}
-
 fn bar(mut v: platelix.View<State>, name: str) {
     v.div { v =>
         v.strong { v => v.text(name) }
@@ -196,7 +208,7 @@ fn bar(mut v: platelix.View<State>, name: str) {
         } }
         v.small { v => v.show { s, r =>
             let f = figure(s, name)
-            "Platelix ${words(f.ours, f.unit)}, Blood Web ${words(f.theirs, f.unit)}"
+            "Platelix ${words(f.ours, f.unit)} · Blood Web ${words(f.theirs, f.unit)}"
         } }
     }
 }
