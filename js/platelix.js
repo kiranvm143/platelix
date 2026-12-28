@@ -23,6 +23,30 @@ const refused = (tag, k, value) =>
   (k === "http-equiv" && /refresh/i.test(value)) ||
   (k === "attributename" && /href/i.test(value));
 
+// Compiled while it arrives, if the server says what it is.
+async function download(url) {
+  const res = await fetch(url);
+  return /^application\/wasm/.test(res.headers.get("content-type")) ? WebAssembly.instantiateStreaming(res, {}) : WebAssembly.instantiate(await res.arrayBuffer(), {});
+}
+
+// Presses on the server's HTML while `load` runs. Links, fields and forms with an address of their
+// own work without the app, so they are left alone; the rest is done once the app has started.
+let pressed = [];
+async function early(root, load) {
+  const keep = (e) => {
+    const n = e.target.closest("a[href],input,select,textarea,label,summary,button");
+    if (e.button || (n && (n.localName !== "button" || n.form?.hasAttribute("action")))) return;
+    e.preventDefault();
+    pressed.push(e.target);
+  };
+  root.addEventListener("click", keep);
+  try { return await load(); } finally { root.removeEventListener("click", keep); }
+}
+
+// Why it failed, by Blood's number for it.
+const WHY = [, "integer overflow", "division by zero", , "index out of bounds", , , "out of memory", , "failed assert"];
+const whyOf = (x) => { try { const n = new DataView(x.memory.buffer).getUint32(x.__blood_last_trap_ptr() >>> 0, true); return n && (WHY[n] ?? `failure ${n}`); } catch {} };
+
 /**
  * Load a Platelix app and mount it inside `root`. If `root` already holds the server's HTML for
  * the same data, that HTML is taken over as it stands. `data` is what `init` reads; by default it
@@ -41,7 +65,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     try { around(() => apply(new DataView(frame.buffer, frame.byteOffset, frame.length))); } finally { busy = false; }
     drain();
   });
-  const { instance, module } = far || await WebAssembly.instantiate(source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer(), {});
+  const { instance, module } = far || await (source instanceof Uint8Array ? WebAssembly.instantiate(source, {}) : early(root, () => download(source)));
 
   let nodes = [undefined, root];
   const shared = new Set();   // event types listened for on the root
@@ -84,15 +108,16 @@ export async function mount(root, source, { data = document.getElementById("plat
     } else if (!(handle = give(data, x.platelix_open))) throw 0;
     since.forEach(tell);
   }
-  const broken = (what, cause) => new Error(`Platelix: the app ${what}. If a view call sits inside an if or a for, use v.when or v.each; ` +
-    "if a binding sits directly in a when or a row, put it inside an element.", { cause });
+  const broken = (what, cause, why = whyOf(x)) => new Error(`Platelix: the app ${what}.${why ? ` Why: ${why}.` : ""}` + (why && why !== WHY[9] ? "" :
+    " If a view call sits inside an if or a for, use v.when or v.each; if a binding sits directly in a when or a row, put it inside an element."), { cause });
   function recover(cause) {
+    const why = whyOf(x);
     failures++;
     try { start(new WebAssembly.Instance(module, {})); } catch { over = true; }
     // Copy the memory before the next event: failures come in rows, and this keeps each one cheap.
     weight = Infinity;
     // Seen in the console and by whatever collects errors, while the page goes on.
-    reportError(broken(over ? "stopped" : "failed, and the last event was undone", cause));
+    reportError(broken(over ? "stopped" : "failed, and the last event was undone", cause, why));
     if (over) setTimeout(() => confirm(stopped) && location.reload());
   }
 
@@ -283,7 +308,7 @@ export async function mount(root, source, { data = document.getElementById("plat
 
   // Storage and the clipboard may be missing, full or not allowed.
   function storage(run) {
-    try { return run(localStorage); } catch (e) { console.warn(e); }
+    try { return run(localStorage); } catch (e) { console.warn(`Platelix: ${e}`); }
   }
   // `tag` is "saved " and the key.
   function read(tag) {
@@ -891,5 +916,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   const tookOver = first();
   busy = false;
   for (const [n, type] of edited) n.dispatchEvent(new Event(type, { bubbles: true }));
+  // After the app has heard which page it is on.
+  soon(() => { for (const n of pressed.splice(0)) if (root.contains(n)) n.click(); });
   return { tookOver, liveNodes: () => nodes.filter(Boolean).length - 1 };
 }

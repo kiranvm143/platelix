@@ -1,5 +1,44 @@
 # Release notes
 
+## 0.19.0
+
+A bug becomes a test, a change fits on one page, and Platelix works in more browsers.
+
+**When your app fails, Platelix writes the test for it.** Use the app while `platelix dev` runs. If something you do makes it fail, the page tells you what went wrong and in which line, and hands you a test that does the same again. It fails until the bug is fixed, and passes from then on.
+
+- **Copy as a test** on the page, or `platelix bug --save` in a terminal.
+- The test uses the names you see on the page, and has only the steps that are needed.
+- Nothing leaves your computer, and a password is never written down.
+
+**Also new**
+
+- **Links to pages that are not there are found before you publish.** `platelix check` names the line and suggests the right address.
+- **Failures say why** in the browser console, such as "division by zero", also in a built app.
+- **Pages start sooner**: the app is made ready while it is still downloading, if the server sends it as `application/wasm`.
+- **Early presses are kept.** On a page from a server, a button that is pressed while the app is still downloading does its work once the app is there.
+- For tests: `p.fill_in("Tea", "Amount", "3")` for one of several fields with the same label, and `p.focus("Email")`.
+
+**When you upgrade**: `platelix check` may now stop at a link that it did not look at before. If the address is right, put `// platelix: link` on the line above.
+
+Apps are the same size as before; `platelix.js` is 0.4 KB larger with gzip. A press before `platelix.js` itself has arrived is still lost. A bug in a small app on a plain page is not written as a test yet. 
+
+### Looking at a change, and at what happened
+
+Tools for the person who looks over what an agent has made.
+
+- **`platelix review`** says what a change adds that you should look at, on one short page, with the most important things first: server functions that anyone can call, other sites, HTML that is not cleaned, new JavaScript and packages, tests that were removed or check less, what is kept in the browser, pages, images and fields without a name, and the size before and after. Each has its file and line. `--html` makes a page to open, `--json` is for tools. It also says what it did not look at, and never says that a change is safe.
+- **Go back in time.** In the inspector of `platelix dev`, move a slider through everything that happened and see the page as it was. **Go on from here** continues from an earlier step, without asking a server anything again.
+- **From the page to the code.** Pick an element on the page and see the file and line it comes from. **Copy for my agent** copies the place, the code and what you want changed.
+
+Nothing of this is in what `platelix build` writes: a built app is the same to the byte with and without it.
+
+Tested in Chromium. `platelix review` needs Git. It reads the code and does not run it, so it can miss things and can be wrong.
+
+### More browsers
+
+- The browser tests now also run in Firefox and in WebKit, the engine of Safari, and every example is tried on a small phone's screen.
+- Found that way: buttons that were hard to read in the dark, and a file field that was wider than a phone, both in the examples.
+
 ## 0.18.0
 
 Builds that are ready for any web host, and a first lesson.

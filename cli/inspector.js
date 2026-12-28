@@ -3,9 +3,15 @@
 // Whatever comes from the app is only ever set as text.
 (() => {
   const { key } = document.currentScript.dataset;
+  const MARK = "data-platelix-line", began = location.href;
   const KEEP = "platelix-kept", SHORTCUT = "Alt+Shift+P";
   const encoder = new TextEncoder(), decoder = new TextDecoder();
   const apps = [];
+
+  // This page may be a picture of an earlier point, in a frame of the real one: see `rewind`.
+  let picture = null;
+  try { if (frameElement?.hasAttribute("data-platelix-picture")) picture = parent.__platelix.picture; } catch {}
+  if (picture) freeze();
 
   // Only a reload that we started leaves something here, and it is used once.
   let kept = null;
@@ -13,7 +19,27 @@
     kept = JSON.parse(sessionStorage.getItem(KEEP));
     sessionStorage.removeItem(KEEP);
   } catch {}
-  if (kept?.url !== location.href) kept = null;
+  if (kept?.url !== location.href || picture) kept = null;
+
+  /** Nothing in a picture may reach a server or lead anywhere. It loads its own files, and no more. */
+  function freeze() {
+    const file = /\.(?:m?js|css|wasm|json|svg|png|jpe?g|gif|webp|avif|ico|woff2?|webmanifest)$/i, get = window.fetch;
+    window.fetch = (what, init) => {
+      const url = new URL(what?.url ?? what, location.href), method = init?.method ?? what?.method ?? "GET";
+      return method === "GET" && url.origin === location.origin && file.test(url.pathname) && !url.pathname.startsWith("/__platelix/") ? get(what, init) : new Promise(() => {});
+    };
+    class Quiet extends EventTarget { readyState = 0; bufferedAmount = 0; close() {} send() {} }
+    window.EventSource = window.WebSocket = Quiet;
+    XMLHttpRequest.prototype.send = () => {};
+    navigator.sendBeacon = () => true;
+    window.open = () => null;
+    const hold = (e) => {
+      e.stopImmediatePropagation();
+      // Scrolling is all that is left to do here.
+      if (e.type !== "keydown" || ["Enter", " "].includes(e.key)) e.preventDefault();
+    };
+    for (const t of ["click", "auxclick", "dblclick", "contextmenu", "submit", "input", "change", "keydown", "beforeinput", "dragstart", "pointerdown", "mousedown"]) addEventListener(t, hold, true);
+  }
 
   // --- between the runtime and the app ---
 
@@ -21,7 +47,7 @@
   WebAssembly.instantiate = async function (code, imports) {
     const got = await instantiate.call(WebAssembly, code, imports);
     if (!got.instance?.exports.platelix_watch_open) return got;
-    const past = kept?.pasts[apps.length] ?? "";
+    const past = (picture ? picture.pasts[apps.length] : kept?.pasts[apps.length]) ?? "";
     // If the past cannot be done again, the app starts afresh in an instance that knows nothing of it.
     const spare = past ? (await instantiate.call(WebAssembly, got.module, imports)).exports : null;
     const app = watched(got.instance.exports, spare, past);
@@ -29,6 +55,9 @@
     apps.push(app);
     return { module: got.module, instance: { exports: app.exports } };
   };
+
+  // The same by way of the other door: what is above needs the whole file.
+  WebAssembly.instantiateStreaming = async (res, imports) => WebAssembly.instantiate(await (await res).arrayBuffer(), imports);
 
   // After a failure the runtime makes the app a new instance, fills its memory and does the last
   // events again. The inspector's own state is in that memory too, so it goes along.
@@ -42,7 +71,7 @@
   WebAssembly.Instance.prototype = Instance.prototype;
 
   function watched(x, spare, past) {
-    let handle = 0, moved = null, running = null, again = false;
+    let handle = 0, moved = null, running = null, again = false, failed = null;
     const put = (bytes) => {
       const p = x.blood_alloc(bytes.length || 1, 16) >>> 0;
       if (!p) throw new Error("Platelix: out of memory");
@@ -63,21 +92,23 @@
       return text;
     }
     function open(p, n) {
-      const data = read(p, n);
+      let data = read(p, n);
       // An island: the inspector is for an app that runs as a whole.
       if (data[0] === 1) {
         Object.assign(doors, { platelix_open: null, platelix_event: null, platelix_frame: null, blood_free: null });
         apps.splice(apps.indexOf(app), 1);
         return x.platelix_open(p, n);
       }
-      const start = (from, was) => {
+      const start = (from, was, size = n) => {
         const bytes = encoder.encode(was), at = put(bytes);
-        handle = x.platelix_watch_open(from, n, at, bytes.length);
+        handle = x.platelix_watch_open(from, size, at, bytes.length);
         free(at, bytes);
       };
       if (!past) { start(p, ""); return handle; }
       try {
-        start(p, past);
+        // A picture starts with what the page started with then, whatever the server says now.
+        if (picture) { const own = encoder.encode(JSON.parse(past).data), at = put(own); start(at, past, own.length); free(at, own); app.deaf = true; }
+        else start(p, past);
         app.again = JSON.parse(ask("again"));
       } catch (e) {
         if (!(e instanceof WebAssembly.RuntimeError)) throw e;
@@ -113,22 +144,36 @@
       // Done before, and told before. The memory may be from before the last note was taken.
       if (again) {
         ask("note");
+        if (failed) failed.past = null;
         x.platelix_watch_begin(h, scope, slot);
+        // The app hears of its failure before we do, and may change the page then.
+        if (failed && ask("event") === 'the answer "!"') { hold(); x.platelix_watch_begin(h, scope, slot); }
         const size = x.platelix_watch_event(h, scope, slot, status, p, n);
         ask("note");
         return size;
       }
       x.platelix_watch_begin(h, scope, slot);
-      const what = ask("event"), from = performance.now();
+      let what = ask("event");
+      if (what === "opening an address") what = `opening ${decoder.decode(read(p, n)).replace("\n", "?").replace(/\?$/, "")}`;
+      const from = performance.now();
       let size;
       try { size = x.platelix_watch_event(h, scope, slot, status, p, n); } catch (e) {
         noted(app, { event: "stopped", on: `in ${what}`, node: 0, input: "", changed: [], ran: [], rest: 0, stopped: true, text: `The app failed in this event, which was undone: ${what}. The browser's console says where.\n` });
         app.stopped = true;
+        failed = { scope, slot, status, input: decoder.decode(read(p, n)), what, why: trapOf(x, e), past: null };
         throw e;
       }
       running = { took: performance.now() - from, drawn: 0 };
       queueMicrotask(finish);
       return size;
+    }
+    /** What was done until the event that failed, and that one. The app is where it was before it. */
+    function hold() {
+      try {
+        ask("note");
+        x.platelix_watch_begin(handle, failed.scope, failed.slot);
+        failed.past = ask(`failing ${failed.status} ${failed.input}`);
+      } catch { failed.past = ""; }
     }
     function frame(h, to, room) {
       const n = x.platelix_watch_frame(h, to, room);
@@ -149,18 +194,134 @@
         running = moved = null;
         again = true;
         // The events are done again at once, before anything else can run.
-        queueMicrotask(() => { again = false; app.stopped = false; });
+        queueMicrotask(() => {
+          again = false;
+          app.stopped = false;
+          if (!failed) return;
+          if (failed.past === null) hold();
+          const it = failed;
+          failed = null;
+          bug(app, it);
+        });
       },
       ask, again: null, deaf: false, stopped: false, root: null, nodes: () => [],
     };
     return app;
   }
+  // --- a test from a failure ---
+
+  // By the number that Blood gives each kind of failure.
+  const WHY = {
+    1: "a number became too big, or went below zero", 2: "a number was divided by zero", 3: "a number was shifted too far", 4: "it looked for an item that is not in the list",
+    5: "a rule that the code sets for itself was broken", 6: "a rule that the code sets for itself was broken", 7: "it ran out of memory", 8: "it took too long", 9: "an assert was not true",
+    10: "it cut a text in the middle of a letter", 11: "it ran out of memory", 17: "it took a value where there is none", 255: "an error was not handled",
+  };
+  /** What stopped the app: its kind, and the place in the code as numbers. */
+  function trapOf(x, e) {
+    try {
+      const at = x.__blood_last_trap_ptr() >>> 0, v = new DataView(x.memory.buffer, at, 12), kind = v.getUint32(0, true);
+      if (kind) return { kind, at: `${v.getInt32(4, true)} ${v.getUint32(8, true)}`, words: WHY[kind] ?? `failure ${kind}` };
+    } catch {}
+    return { kind: 0, at: "", words: e instanceof RangeError ? "it called itself without end" : String(e?.message ?? e) };
+  }
+
+  /** The same app in a memory of its own, which does `steps` and is then thrown away. */
+  function rerun(app, past, steps) {
+    const x = new Instance(app.module, {}).exports;
+    x.__wasm_call_ctors?.();
+    const put = (text) => {
+      const bytes = encoder.encode(text), p = x.blood_alloc(bytes.length || 1, 16) >>> 0;
+      new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
+      return [p, bytes.length];
+    };
+    let handle = 0, stopped = null;
+    try { handle = x.platelix_watch_open(...put(past.data), ...put(JSON.stringify({ ...past, steps }))); } catch (e) { stopped = trapOf(x, e); }
+    const ask = (what) => {
+      const n = x.platelix_watch_ask(handle, ...put(what)) >>> 0, to = x.blood_alloc(n || 1, 16) >>> 0;
+      x.platelix_watch_answer(handle, to, n);
+      return decoder.decode(new Uint8Array(x.memory.buffer, to, n));
+    };
+    return { stopped, ask };
+  }
+
+  /** Steps that stay or go together: going to an address, and the app hearing of it. */
+  function units(steps) {
+    const all = [];
+    for (const s of steps) {
+      const was = all.at(-1)?.at(-1);
+      if (s.event === "address" && was && (was.went.length || (was.event === "address" && was.input === s.input))) all.at(-1).push(s); else all.push([s]);
+    }
+    return all;
+  }
+
+  /** Leave out what is not needed for the same failure, within a second and a half. */
+  async function shorten(app, past, why) {
+    const last = past.steps.at(-1), until = performance.now() + 1500;
+    const same = ({ stopped }) => stopped && stopped.kind === why.kind && stopped.at === why.at;
+    let kept = units(past.steps.slice(0, -1)), rest = performance.now();
+    // Where the page was opened belongs to every test.
+    const first = kept[0]?.[0].event === "address" ? kept.shift() : [];
+    const fails = (some) => same(rerun(app, past, [...first, ...some.flat(), last]));
+    if (!fails(kept)) return { steps: past.steps };
+    for (let size = kept.length; size >= 1; size = Math.floor(size / 2)) {
+      // From the end, as later steps often need earlier ones.
+      for (let at = kept.length - size; at > -size; at -= size) {
+        if (performance.now() > until) return { steps: [...first, ...kept.flat(), last] };
+        if (performance.now() - rest > 40) { await new Promise((ok) => setTimeout(ok)); rest = performance.now(); }
+        const without = [...kept.slice(0, Math.max(0, at)), ...kept.slice(at + size)];
+        if (without.length < kept.length && fails(without)) kept = without;
+      }
+    }
+    return { steps: [...first, ...kept.flat(), last] };
+  }
+
+  const quoted = (text) => JSON.stringify(text).replaceAll("$", "$$$$");
+  /** A name for the test, from "click on <button> "Add"". */
+  function titleOf(what) {
+    const [, event, name] = /^(\S+) on <[^>]*>(?: "([^]*)")?$/.exec(what) ?? [];
+    if (event === "click") return name ? `pressing "${name}" works` : "a press works";
+    if (event === "submit") return "sending the form works";
+    if (event) return name ? `using "${name}" works` : `${event} works`;
+    return `${what} works`;
+  }
+  function written(app, past, steps, { title, why, notes }) {
+    const { stopped, ask } = rerun(app, past, steps.slice(0, -1));
+    if (stopped || JSON.parse(ask("again")).state !== "kept") return "";
+    const { ok, open, lines, unsaid } = JSON.parse(ask(`bug ${JSON.stringify(steps.at(-1))}`));
+    if (!ok) return "";
+    const more = unsaid.length ? [`Not written down, as there is no line for it: ${unsaid.join("; ")}.`] : [];
+    return [`test ${quoted(title)} {`, `    // The app failed here: ${why.words}.`, ...[...notes, ...more].map((n) => `    // ${n.replace(/\s+/g, " ")}`), `    let ${lines.length ? "p" : "_"} = ${open}`, ...lines.map((l) => `    ${l}`), "}"].join("\n");
+  }
+
+  async function bug(app, { what, why, past: text }) {
+    const title = titleOf(what), box = bugBox(what, why.words);
+    let past;
+    try { past = JSON.parse(text); } catch { return box.none("What led to it could not be read."); }
+    if (past.broken) return box.none(`${past.broken[0].toUpperCase()}${past.broken.slice(1)}, so this cannot be written as a test.`);
+    try {
+      const { steps } = await shorten(app, past, why);
+      // What was typed in a password field is never written down, nor where the app was told of it elsewhere.
+      const secret = new Set(past.steps.filter((s) => s.tag.startsWith("input:password") && s.input).map((s) => s.input)), notes = [];
+      const hide = (all) => all.map((s) => (s.event !== "answer" && secret.has(s.input) ? { ...s, input: s.event.startsWith("key") ? "x" : "secret" } : s));
+      if (hide(steps).some((s, i) => s !== steps[i])) {
+        const { stopped } = rerun(app, past, hide(steps));
+        notes.push(`A password is never written down, so "secret" stands for it.${stopped?.at === why.at ? "" : " With that the app does not fail: put in one that shows the bug."}`);
+      }
+      const short = written(app, past, hide(steps), { title, why, notes }), whole = steps.length < past.steps.length ? written(app, past, hide(past.steps), { title, why, notes }) : "";
+      if (!short) return box.none("What led to it could not be done again, so there is no test.");
+      box.test(short);
+      const res = await fetch("/__platelix/bug", { method: "POST", headers: { "x-platelix-key": key }, body: JSON.stringify({ title, what, why: why.words, kind: why.kind, tests: [short, whole].filter(Boolean) }) });
+      if (res.ok) box.tried(await res.json());
+    } catch (e) { box.none(`No test could be made: ${e?.message ?? e}`); }
+  }
+
   const round = (ms) => Math.round(ms * 100) / 100;
 
   // --- telling the server, for agents ---
 
   let outbox = [], sending = false;
   async function report(what) {
+    if (picture) return;
     outbox.push(what);
     if (sending) return;
     sending = true;
@@ -196,10 +357,20 @@
     return all.length === of ? all[nth] : undefined;
   }
 
-  function reload() {
+  /** Load the page again and go on where it was, or, with `from`, at an earlier point: `{ past, at, of, url }`. */
+  function reload(from) {
+    if (from) {
+      try {
+        const pasts = apps.map((a, i) => (i ? a.ask("past") : from.past));
+        if (from.url) history.replaceState(null, "", from.url);
+        sessionStorage.setItem(KEEP, JSON.stringify({ url: location.href, pasts, panel: !!panel, scroll: [0, 0], areas: [], fields: [], cursor: null, from: { at: from.at, of: from.of } }));
+      } catch { return false; }
+      location.reload();
+      return true;
+    }
     const place = { url: location.href, pasts: [], panel: !!panel, scroll: [scrollX, scrollY], areas: [], fields: [], cursor: null };
     try {
-      for (const app of apps) place.pasts.push(app.stopped ? JSON.stringify({ data: "", steps: [], broken: "the app had stopped" }) : app.ask("past"));
+      for (const app of apps) place.pasts.push(app.stopped ? JSON.stringify({ data: "", steps: [], broken: "the app had stopped", loose: false, mode: "", later: [] }) : app.ask("past"));
     } catch { Object.assign(place, { pasts: [], lost: "the app had stopped" }); }
     for (const { root } of apps) {
       if (!root) continue;
@@ -270,6 +441,7 @@
     const app = apps.find((a) => !a.root);
     if (!app) return;
     Object.assign(app, { root, nodes });
+    if (picture) { picture.ready(app.again, window); return; }
     if (!kept) return;
     if (kept.panel && !panel) openPanel(false);
     if (kept.lost) app.again = { state: "lost", steps: 0, why: kept.lost, renamed: [] };
@@ -278,9 +450,48 @@
     // After the first `on_route`, which is already in the queue.
     setTimeout(() => {
       restore(app);
+      if (kept.from) { tellPerson(wentOn(kept.from, again)); return; }
       if (again?.state === "lost") tellPerson(`Started afresh after the edit: ${again.why}. What was typed was typed again.`);
       else if (again?.steps) tellPerson(`State kept: the ${again.steps === 1 ? "one event" : `${again.steps} events`} since the start ran again on the new code.${again.renamed.length ? ` Taken for the same: ${again.renamed.join("; ")}.` : ""}`, true);
     });
+  }
+
+  // --- what happened, in plain words ---
+
+  const some = (all) => (all.length > 3 ? `${all.slice(0, 3).join(", ")} and ${all.length - 3} more` : all.join(", "));
+  function wentOn({ at, of }, again) {
+    if (again?.state !== "kept") return `Could not go on from step ${at}: ${again?.why || "the app had stopped"}. The app started afresh.`;
+    return `You are now at step ${at} of ${of}. No server was asked anything, so what was sent before is still there.` +
+      (again.failed.length ? ` These had no answer yet, and count as failed: ${some(again.failed)}.` : "") +
+      (again.closed.length ? ` Live updates from ${some(again.closed)} are off until you load the page again.` : "");
+  }
+  const cut = (s, n = 40) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  /** A kept event, as a person would tell it. */
+  function told({ event, tag, name, input, asked }) {
+    const what = tag.split(/[ :]/)[0], on = name ? `"${cut(name)}"` : `<${what}>`, where = asked.split("\n")[0];
+    if (event === "address") return `Opened ${input.replace("\n", "?").replace(/\?$/, "") || "the page"}`;
+    if (event === "answer") return asked === "TIMER" ? "A timer ran out" : /^(LISTEN|SOCKET) /.test(where) ? `News came from ${where.slice(7).trim()}` : where ? `The answer to ${where} came` : `"${cut(tag)}" was heard`;
+    if (event === "click") return `Pressed ${on}`;
+    if (event === "submit") return name ? `Sent the form ${on}` : "Sent the form";
+    if (event === "input" || event === "change") {
+      if (/^input:(checkbox|radio)/.test(tag)) return `${input === "false" ? "Cleared" : "Ticked"} ${on}`;
+      return `${what === "select" ? "Chose" : "Typed"} ${tag.startsWith("input:password") ? "something" : `"${cut(input, 30)}"`} in ${on}`;
+    }
+    if (event === "keydown") return `Pressed the key ${input} in ${on}`;
+    return `${event} on ${on}`;
+  }
+  /** Where one can stop: `{ steps, text }`, the first being the start. Going where a handler led, and each letter of a word, are not stops of their own. */
+  function stops(steps) {
+    const out = [], same = (a, b) => a?.event === "input" && b?.event === "input" && a.tag === b.tag && a.name === b.name && a.keys === b.keys;
+    // The browser's first word on where it is, a second handler for the same address, and where a handler went.
+    const goes = (i) => steps[i]?.event === "address" && (steps.slice(0, i).every((s) => s.event === "address") || steps[i - 1].went.length || (steps[i - 1].event === "address" && steps[i - 1].input === steps[i].input));
+    for (let i = 0; i <= steps.length; i++) {
+      if (goes(i) || same(steps[i - 1], steps[i])) continue;
+      let by = i - 1;
+      while (goes(by)) by--;
+      out.push({ steps: i, text: by < 0 ? "The start" : told(steps[by]) });
+    }
+    return out;
   }
 
   // --- what a person sees ---
@@ -315,7 +526,21 @@
     .why { color: #d9c9d3; }
     .status { margin: 0; padding: 4px 12px; border-top: 1px solid #40354a; min-height: 30px; }
     .notice { left: 12px; bottom: 12px; max-width: min(34rem, calc(100vw - 24px)); padding: 10px 14px; border-left: 4px solid #ff4d61; border-radius: 6px; overflow-wrap: anywhere; }
+    .bug { width: 34rem; max-height: calc(100vh - 24px); overflow: auto; }
+    .bug p { margin: 6px 0; }
+    .bug summary { cursor: pointer; margin-top: 6px; }
+    .bug textarea { width: 100%; margin-top: 6px; padding: 8px; background: #2c2430; color: inherit; border: 1px solid #8d7f93; border-radius: 6px; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre; }
+    [hidden] { display: none !important; }
     .notice button { margin: 8px 8px 0 0; }
+    label { display: block; }
+    input[type=range] { width: 100%; accent-color: #ff4d61; min-height: 26px; }
+    textarea { width: 100%; font: inherit; color: inherit; background: #2c2430; border: 1px solid #8d7f93; border-radius: 6px; padding: 6px 8px; margin: 2px 0 6px; }
+    pre { margin: 0 0 8px; padding: 8px; background: #2c2430; border-radius: 6px; overflow: auto; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+    .details li.step { border: 0; padding: 0 0 4px; }
+    .step button { width: 100%; text-align: left; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+    .picture { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 2147483640; background: Canvas; }
+    .picture.next { visibility: hidden; }
     .box { position: fixed; z-index: 2147483645; pointer-events: none; border: 2px solid #ff4d61; background: rgb(255 77 97 / .12); border-radius: 3px; }
     @media (max-width: 40rem) { .columns { grid-template-columns: 1fr; grid-template-rows: 1fr 2fr; } .events { border-right: 0; border-bottom: 1px solid #40354a; } }`;
   let host, shadow;
@@ -357,6 +582,36 @@
     wait();
   }
 
+  let lastBug;
+  /** Says what failed, and offers the test for it. */
+  function bugBox(what, why) {
+    lastBug?.remove();
+    const box = lastBug = make("section", { class: "notice bug", "aria-label": "The app failed" });
+    const where = make("p", {}), state = make("p", { role: "status" }, "Writing a test for it...");
+    const code = make("textarea", { readonly: "", rows: 8, "aria-label": "The test", spellcheck: "false" });
+    const copy = make("button", { type: "button", onclick: async () => {
+      try { await navigator.clipboard.writeText(code.value + "\n"); state.textContent = "Copied. Put it in a file that ends in _tests.blood, or give it to your agent."; } catch { more.open = true; code.select(); state.textContent = "The browser did not allow copying. The test is selected: copy it by hand."; }
+    } }, "Copy as a test");
+    const more = make("details", {}, make("summary", {}, "Show the test"), code);
+    const said = make("p", { class: "why" }, "It holds what was typed on this page, and stays on this computer.");
+    for (const n of [copy, more, said]) n.hidden = true;
+    const words = what.startsWith("the answer") ? [0, "got"] : /^(\S+) on <[^>]*>(?: "([^]*)")?$/.exec(what), did = words?.[1] === "click" ? (words[2] ? `You pressed "${words[2]}"` : "You pressed something") : words?.[1] === "submit" ? "You sent the form" : words?.[1] === "got" ? `The app got ${what}` : what.startsWith("opening") ? `You opened ${what.slice(8)}` : what[0].toUpperCase() + what.slice(1);
+    box.append(make("h2", {}, "The app failed"), make("p", {}, `${did}, and ${why}. That step was undone, so you can go on.`), where, copy,
+      make("button", { type: "button", onclick: () => box.remove() }, "Close"), state, more, said);
+    setTimeout(() => shell().append(box));
+    return {
+      none(text) { state.textContent = text; },
+      test(text) { code.value = text; for (const n of [copy, more, said]) n.hidden = false; state.textContent = "Trying the test, to see that it fails too..."; },
+      tried({ state: how, where: at, detail, test }) {
+        if (test) code.value = test;
+        if (at) where.textContent = `It happened in ${at}${detail ? `: ${detail}` : ""}.`;
+        state.textContent = how === "fails" ? "The test fails now, as it should. It passes once the bug is fixed. In a terminal: platelix bug --save"
+          : how === "passes" ? "The test does not fail by itself, so something is missing in it. It is still a start."
+          : "The test could not be run. It is still a start.";
+      },
+    };
+  }
+
   /** Where a node is on the screen; for a marker of a list, where its parent is. */
   function place(n) {
     if (!n?.isConnected) return null;
@@ -380,7 +635,8 @@
   // Room under the page, so that all of it can be scrolled clear of the panel.
   const room = new CSSStyleSheet();
   let edge = "bottom";
-  const leaveRoom = () => room.replaceSync(`html { padding-${edge}: min(44vh, 30rem) !important; scroll-padding-${edge}: min(44vh, 30rem) !important; }`);
+  const roomFor = (edge) => `html { padding-${edge}: min(44vh, 30rem) !important; scroll-padding-${edge}: min(44vh, 30rem) !important; }`;
+  const leaveRoom = () => room.replaceSync(roomFor(edge));
   let panel = null;
   function openPanel(enter = true) {
     let showing = true, picking = null, current = null;
@@ -394,7 +650,7 @@
     const settle = () => { box.classList.toggle("top", edge === "top"); moveButton.textContent = `Move to the ${other()}`; leaveRoom(); };
     const box = make("section", { class: "panel", "aria-labelledby": "title" },
       make("header", {}, make("h2", { id: "title" }, "Platelix inspector"), pickButton, showButton,
-        make("button", { type: "button", onclick: derived }, "Derived values"), moveButton,
+        make("button", { type: "button", onclick: rewind }, "Go back in time"), make("button", { type: "button", onclick: derived }, "Derived values"), moveButton,
         make("button", { type: "button", onclick: close }, "Close")),
       make("div", { class: "columns" }, make("nav", { class: "events", "aria-label": "Events, newest first" }, list), details), status);
     box.addEventListener("keydown", (e) => { if (e.key === "Escape" && !picking) { e.preventDefault(); close(); } });
@@ -409,6 +665,7 @@
       button?.setAttribute("aria-current", "true");
     }
     function explain(app, note, button) {
+      back2now?.();
       select(button);
       const rows = note.ran.map((r) => {
         const what = r.kind.startsWith("derived value") ? (r.set.length ? `it set ${r.set.join(", ")}` : "it set nothing new")
@@ -439,11 +696,85 @@
     }
     function derived() {
       const app = apps[0];
+      back2now?.();
       if (!app?.root) { say("No app has started on this page."); return; }
       parts(app, "Derived values", null);
       details.focus();
     }
     const say = (text) => { status.textContent = text; };
+
+    // --- going back ---
+    let back2now = null;
+    function rewind() {
+      back2now?.();
+      stopPicking();
+      select(null);
+      const app = apps[0], cannot = (why) => { details.replaceChildren(make("h3", {}, "Go back in time"), make("p", {}, why)); details.focus(); };
+      if (!app?.root) return cannot("No app has started on this page.");
+      const past = app.stopped ? { broken: "the app has stopped", mode: "" } : JSON.parse(app.ask("past"));
+      if (past.mode === undefined) return cannot("The copy of Platelix in vendor/ is too old for this.");
+      if (past.broken) return cannot(`This is not possible here: ${past.broken}.`);
+      const all = stops(past.steps), last = all.length - 1;
+      if (!last) return cannot("Nothing has happened yet. Use the app, then come back here.");
+      let at = last, shown = null, next = null, timer;
+      const cutAt = (i, mode) => JSON.stringify({ ...past, mode, steps: past.steps.slice(0, all[i].steps), later: mode === "on" ? past.steps.slice(all[i].steps) : [] });
+      const slider = make("input", { type: "range", min: 0, max: last, value: last, step: 1, "aria-label": "Step", oninput: () => go(Number(slider.value)) });
+      const now = make("p", {}), here = make("button", { type: "button", onclick: goOn }, "Go on from here");
+      const rows = all.map((s, i) => make("button", { type: "button", onclick: () => go(i) }, `${i}. ${s.text}`));
+      const drop = () => { clearTimeout(timer); next?.remove(); next = null; };
+      const leave = () => { drop(); shown?.remove(); shown = back2now = null; };
+      back2now = leave;
+      function describe(why = "") {
+        now.textContent = why || (at === last ? `This is now, after ${last} ${last === 1 ? "step" : "steps"}.` : `The page after step ${at} of ${last}. You are looking at a picture: the real page is as it was.`);
+        here.disabled = at === last || !!why;
+        slider.value = at;
+        slider.setAttribute("aria-valuetext", `${at}. ${all[at].text}`);
+        rows.forEach((b, i) => { if (i === at) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); });
+      }
+      function go(i) {
+        if (i === at) return;
+        at = i;
+        describe();
+        drop();
+        if (at === last) { shown?.remove(); shown = null; return; }
+        // The one before stays until this one is ready, so that nothing flickers.
+        const frame = make("iframe", { class: "picture next", title: `The page after step ${at}`, "data-platelix-picture": "" });
+        const lost = (why) => { if (next !== frame) return; drop(); shown?.remove(); shown = null; describe(`This step cannot be shown: ${why}.`); };
+        __platelix.picture = {
+          pasts: [cutAt(at, "still")],
+          ready(again, inside) {
+            if (next !== frame) return;
+            if (again?.state !== "kept") { lost(again?.why || "the app did not start"); return; }
+            const sheet = new inside.CSSStyleSheet();
+            sheet.replaceSync(roomFor(edge));
+            inside.document.adoptedStyleSheets = [...inside.document.adoptedStyleSheets, sheet];
+            clearTimeout(timer);
+            next = null;
+            frame.classList.remove("next");
+            shown?.remove();
+            shown = frame;
+            inside.scrollTo({ left: scrollX, top: scrollY, behavior: "instant" });
+          },
+        };
+        frame.src = began;
+        next = frame;
+        timer = setTimeout(() => lost("the page did not load in time, or does not allow itself to be shown in a frame"), 10000);
+        shadow.prepend(frame);
+      }
+      function goOn() {
+        const steps = past.steps.slice(0, all[at].steps), where = (list) => list.findLast((s) => s.event === "address")?.input.split("\n");
+        const then = where(steps), today = where(past.steps);
+        let url = "";
+        if (then && today && location.pathname.endsWith(today[0])) url = location.pathname.slice(0, location.pathname.length - today[0].length) + then[0] + (then[1] ? `?${then[1]}` : "");
+        if (!reload({ past: cutAt(at, "on"), at, of: last, url })) say("There is too much to keep, so this cannot go on from here.");
+      }
+      details.replaceChildren(make("h3", {}, "Go back in time"), slider, now,
+        make("div", { class: "actions" }, here, make("button", { type: "button", onclick: () => go(last) }, "Back to now")),
+        make("p", { class: "why" }, "Going on from here drops the later steps from this page. It sends nothing to a server, and takes nothing back there."),
+        make("ol", { "aria-label": "Steps, oldest first" }, ...rows.map((b) => make("li", { class: "step" }, b))));
+      describe();
+      slider.focus();
+    }
 
     // --- picking ---
     const inApp = (n) => apps.find((a) => a.root?.contains(n) && !host.contains(n));
@@ -459,7 +790,36 @@
       return [...all];
     }).filter((n) => n.getClientRects().length).sort((a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1));
     const label = (n) => `<${n.localName}>${called(n) ? ` ${called(n)}` : ""}`.slice(0, 80);
+    /** Where in the code it is, with room for what the person wants. */
+    async function place4agent(app, n) {
+      const box = n.closest(`[${MARK}]`), title = details.querySelector("h3");
+      if (!box || !app.root.contains(box)) return;
+      const top = box === n ? n : [...box.children].find((c) => c.contains(n)), clean = (s) => cut((s ?? "").trim().replace(/\s+/g, " "), 80);
+      const words = [...new Set([top, ...top.querySelectorAll("*")].slice(0, 60).flatMap((m) => [called(m), m.children.length ? "" : m.textContent].map(clean)))].filter(Boolean).slice(0, 40);
+      let found = null;
+      try {
+        const q = new URLSearchParams({ at: box.getAttribute(MARK), inside: box === n ? "0" : "1", words: JSON.stringify(words) });
+        found = await (await fetch(`/__platelix/place?${q}`, { headers: { "x-platelix-key": key } })).json();
+      } catch {}
+      // Something else may have been picked by now.
+      if (!found || !title.isConnected) return;
+      const line = `${found.file}, line ${found.line}`, way = [];
+      for (let m = n; m && m !== app.root; m = m.parentElement) way.unshift(m.localName);
+      const wish = make("textarea", { rows: 2, id: "wish" }), out = make("textarea", { rows: 6, readonly: "", "aria-label": "Text for your agent" });
+      const copy = make("button", { type: "button", async onclick() {
+        const text = `On the page ${location.pathname}${location.search} there is this element:\n\n    ${label(n)}\n    in ${way.join(" > ")}\n\nIt is made ${found.exact ? "at" : "somewhere inside"} ${line}:\n\n${found.source.split("\n").map((l) => `    ${l}`).join("\n")}\n\nWhat I want: ${wish.value.trim() || "(write it here)"}\n`;
+        try { await navigator.clipboard.writeText(text); say("Copied. Paste it to your agent."); } catch {
+          out.value = text;
+          copy.after(out);
+          out.select();
+          say("The browser did not let us copy. The text is selected: copy it with Ctrl+C or Cmd+C.");
+        }
+      } }, "Copy for my agent");
+      title.after(make("p", {}, found.exact ? "In your code: " : "Made somewhere inside ", make("strong", {}, line)), make("pre", { tabindex: "0", role: "region", "aria-label": "The code" }, found.source),
+        make("label", { for: "wish" }, "What should change?"), wish, make("div", { class: "actions" }, copy));
+    }
     function pick() {
+      back2now?.();
       let at = -1, over = null, outline = null;
       const all = bound();
       const look = (n) => {
@@ -473,6 +833,7 @@
         stopPicking();
         if (!app) return;
         parts(app, label(n), numbers(app, n));
+        place4agent(app, n);
         flash([n]);
         details.focus();
       };
@@ -518,11 +879,12 @@
       shell();
       const b = row(app, note);
       // Someone reading an older one, or a picked element, is not disturbed.
-      if (!details.contains(shadow.activeElement)) explain(app, note, b);
+      if (!back2now && !details.contains(shadow.activeElement)) explain(app, note, b);
       if (showing) flash(note.ran.filter((r) => r.changed && r.node).map((r) => app.nodes()[r.node]));
     }
     function close() {
       stopPicking();
+      back2now?.();
       box.remove();
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== room);
       panel = null;
@@ -538,13 +900,13 @@
     if (!apps.length) say("No app has started on this page, or the terminal says why it runs without the inspector.");
     if (enter) pickButton.focus({ preventScroll: true });
   }
-  addEventListener("keydown", (e) => {
+  if (!picture) addEventListener("keydown", (e) => {
     if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.code !== "KeyP") return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (panel) panel.close(); else openPanel();
   }, true);
-  console.info(`Platelix: ${SHORTCUT} opens the inspector.`);
+  if (!picture) console.info(`Platelix: ${SHORTCUT} opens the inspector.`);
 
   globalThis.__platelix = { mounted, reload };
 })();

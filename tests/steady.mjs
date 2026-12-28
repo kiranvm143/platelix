@@ -114,7 +114,8 @@ try {
   await type(20, 500, false);
   await type(500, 520, true);
   await page.getByText("Average: 519").waitFor();
-  assert.equal(errors.length, 40);
+  // WebKit tells of the same failure once.
+  assert.equal(errors.length, browser.browserType().name() === "webkit" ? 1 : 40);
 
   // --- changes that show at once ---
   await page.goto(base + "/");

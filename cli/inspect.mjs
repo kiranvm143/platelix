@@ -2,8 +2,9 @@
 // more exports, a name for each signal, and a store for what the page reports. None of it touches
 // the project's own files, and `platelix build` uses none of it.
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join, relative, sep } from "node:path";
+import { makers, marked } from "./places.mjs";
 import { compile, home, runtime } from "./project.mjs";
 
 const SKIP = new Set(["node_modules", "dist", "target", "public"]);
@@ -131,6 +132,12 @@ async function listed(dir, from = dir, out = new Map()) {
   return out;
 }
 
+/** Is this file the project's own code for the page? */
+const ownCode = (f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && !/^(vendor|server)[\\/]/.test(f) && /^[\w./\\ -]+$/.test(f);
+const framework = (root, name) => readFile(join(existsSync(join(root, "vendor", "platelix", name)) ? join(root, "vendor", "platelix") : join(home, "pkg", "platelix"), name), "utf8");
+/** By project: the files whose elements carry their line, in the app that runs now. */
+export const places = new Map();
+
 /** What was said about each project last, so as not to say it at every edit. */
 const told = new Map();
 const DOOR = "platelix_inspector.blood";
@@ -158,17 +165,27 @@ export async function inspected(root, entry, out, log) {
       if (want.has(join("app", DOOR))) throw new Error(`app/${DOOR} is the inspector's own name`);
       const have = existsSync(copy) ? await listed(copy) : new Map();
       for (const [f, path] of have) if (!want.has(f) && f !== join("app", DOOR)) await rm(path);
-      for (const [f, path] of want) {
-        const to = join(copy, f);
-        if (have.has(f) && (await readFile(path)).equals(await readFile(to))) continue;
-        await mkdir(dirname(to), { recursive: true });
-        await cp(path, to, { force: true });
-      }
+      /** The copy, with the line of each element in it or without. */
+      const copied = async (lines) => {
+        for (const [f, path] of want) {
+          const to = join(copy, f), was = await readFile(path), now = lines?.has(f) ? Buffer.from(lines.get(f)) : was;
+          if (have.has(f) && now.equals(await readFile(to))) continue;
+          await mkdir(dirname(to), { recursive: true });
+          await writeFile(to, now);
+          have.set(f, to);
+        }
+      };
+      const lines = new Map(), known = makers(await framework(root, "html.blood"));
+      for (const f of want.keys()) if (ownCode(f)) lines.set(f, marked(await readFile(want.get(f), "utf8"), f.split(sep).join("/"), known));
+      await copied(lines);
       const names = namer(await Promise.all(app.map((f) => readFile(join(root, f), "utf8"))), space);
-      for (const code of [names, "fn platelix_names(_s: State, mut _n: platelix.Names) {}\n"]) {
+      for (const [code, plainly] of [[names, false], [names, true], ["fn platelix_names(_s: State, mut _n: platelix.Names) {}\n", true]]) {
+        if (plainly) await copied(null);
         await writeFile(join(copy, "app", DOOR), DOORS(space, code));
         const wrong = await compile(copy, entry, out);
         if (!wrong) {
+          places.set(root, new Set(plainly ? [] : lines.keys()));
+          if (plainly) log("The inspector could not mark this app's elements, so it does not know their lines.");
           if (code !== names) log("The inspector could not name this app's signals, so it shows their numbers.");
           return "";
         }
@@ -197,35 +214,46 @@ export function watchable(html, key) {
   return html.slice(0, at) + script + html.slice(at);
 }
 
+/** Read what a page posts, if it is this server's own page: another site can send here, but knows no key. */
+function posted(req, res, port, key, most, then) {
+  const say = (code, text) => res.writeHead(code, { "content-type": "text/plain", "cache-control": "no-store" }).end(text);
+  const from = req.headers.origin;
+  if ((from !== `http://localhost:${port}` && from !== `http://127.0.0.1:${port}`) || req.headers["x-platelix-key"] !== key) return say(403, "Only the page itself can report.");
+  const parts = [];
+  let size = 0;
+  req.on("data", (d) => {
+    size += d.length;
+    if (size > most) { say(413, "Too long."); req.destroy(); } else parts.push(d);
+  }).on("end", () => {
+    if (size > most) return;
+    let said;
+    try { said = JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { return say(400, "Not JSON."); }
+    Promise.resolve().then(() => then(said, say)).catch(() => { if (!res.headersSent) say(400, "Not a report."); });
+  });
+}
+
 export const PAGE_SCRIPT = join(home, "cli", "inspector.js");
 
 /** The notes of the page that reported last, for `GET /__platelix/why`. */
 export function notebook(key) {
   let notes = [], state = null;
   return {
-    /** Takes a report from the page itself: another site can send here, but knows no key. */
-    take(req, res, port) {
-      const say = (code, text) => res.writeHead(code, { "content-type": "text/plain", "cache-control": "no-store" }).end(text);
-      const from = req.headers.origin;
-      if (from !== `http://localhost:${port}` && from !== `http://127.0.0.1:${port}`) return say(403, "Only the page itself can report.");
-      if (req.headers["x-platelix-key"] !== key) return say(403, "Only the page itself can report.");
-      const parts = [];
-      let size = 0;
-      req.on("data", (d) => {
-        size += d.length;
-        if (size > NOTE_BYTES) { say(413, "Too long."); req.destroy(); } else parts.push(d);
-      }).on("end", () => {
-        if (size > NOTE_BYTES) return;
-        try {
-          const said = JSON.parse(Buffer.concat(parts).toString("utf8"));
-          for (const { start, note } of said) {
-            if (start) { notes = []; state = start; }
-            if (note) notes = [...notes, note].slice(-NOTES);
-          }
-          say(204);
-        } catch { say(400, "Not JSON."); }
-      });
-    },
+    /** Takes a report from the page itself. */
+    take: (req, res, port) => posted(req, res, port, key, NOTE_BYTES, (said, say) => {
+      for (const { start, note } of said) {
+        if (start) { notes = []; state = start; }
+        if (note) notes = [...notes, note].slice(-NOTES);
+      }
+      say(204);
+    }),
     give: () => JSON.stringify({ page: state, events: notes }, null, 1),
   };
 }
+
+/** Takes a failure from the page, with `keep(report)` for the rest. Answers what that says, as JSON. */
+export const takeBug = (req, res, port, key, keep) => posted(req, res, port, key, NOTE_BYTES, async (said, say) => {
+  const { title, what, why, kind, tests } = said;
+  if (![title, what, why].every((t) => typeof t === "string") || !Number.isInteger(kind) || !Array.isArray(tests) || !tests.length || !tests.every((t) => typeof t === "string")) return say(400, "Not a report.");
+  const text = JSON.stringify(await keep({ title, what, why, kind, tests }));
+  res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(text);
+});

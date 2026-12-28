@@ -218,6 +218,8 @@ This decides what is shown, not what is allowed: anyone can read the app's code,
 | `r.current(s.at, pattern)` | For `aria-current` on a link |
 | `v.title { s, r => str }` | The browser tab's title |
 
+**A link that leads nowhere** is found by `platelix check`. If you write `v.link("/setings")` and the page is at `/settings`, it says so and suggests the right one. It looks at `v.link`, `cx.go` and `cx.redirect` when the address is written out in full. If an address is right all the same, put `// platelix: link` on the line above.
+
 A new page opens at the top or at its `#part`. Back, Forward and a reload return to where the person was, even when the page fills in late, unless they scroll first. `examples/pages` has all of this. To hold someone back from leaving unsaved work, see [Unsaved work](#unsaved-work).
 
 ## Loading data
@@ -602,6 +604,42 @@ v.on_crash { s, cx => cx.toast(mut s.toasts, "That did not work. Nothing has cha
 ```
 
 A page that fails while it opens leaves the person on the page before. [How it works](how-it-works.md#when-the-app-fails) says why this is safe and what it cannot do. In a test, `p.crash()` runs `on_crash`; a real failure ends a test, so try those in a browser.
+
+## When something breaks: a bug becomes a test
+
+Use your app while `platelix dev` runs. When something you do makes it fail, a box on the page tells you:
+
+- what you did, and what went wrong, such as "a number was divided by zero"
+- the file and line where it happened
+- a **test** that does the same thing again
+
+Press **Copy as a test**, or put it in the project from a terminal:
+
+```sh
+platelix bug          # show the last bug, and its test
+platelix bug --save   # add the test to app/bugs_tests.blood
+```
+
+A test looks like this:
+
+```blood
+test "pressing \"Share\" works" {
+    // The app failed here: a number was divided by zero.
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("Total", "120")
+    p.press("Share")
+}
+```
+
+It has only the steps that are needed, so what you did before and what had nothing to do with it is left out. The test fails now. Fix the bug, and it passes. From then on, `platelix test` tells you if the same bug ever comes back.
+
+Good to know:
+
+- **Your data stays with you.** The test holds what was typed on the page, and nothing leaves your computer. Look at it before you share it. A password is never written down: the word "secret" stands for it.
+- **Some things cannot be written down**, such as dragging, choosing a file, or pressing something that has no name. The test then says what is missing.
+- It works for apps that run as a whole page, not yet for small apps on a plain page.
+
+Once an app is built, nothing of this is in it. The browser console still says why it failed.
 
 ## Unsaved work
 
@@ -1295,6 +1333,28 @@ What an event changes is outlined on the page for a moment. **Pick an element** 
 
 Signals have numbers, not names. The names you see are the way to them from `State`, such as `books[2].read`, worked out from the types of the fields. A signal that cannot be reached that way shows as `signal 12 (no name)`. That happens inside generic types, and inside a signal that holds other signals. A derived value is called after what it has set. An `each` and a `when` work the same way inside, so the inspector says "each or when".
 
+### Going back in time
+
+**Go back in time** lists everything that has happened since the app started: what was pressed and typed, and the answers that came. Move the slider, or press a step, and the page looks as it did then. It is a picture. You can scroll it, but not use it, and the real page behind it stays as it was.
+
+**Go on from here** makes the picture the real page, and drops the later steps. No server is asked anything:
+
+- What was sent before is still on the server. Going back does not take it back.
+- If an answer was on its way at that moment, the app gets the one that came the first time. If none ever came, the request counts as failed.
+- Live updates stay off until you load the page again. The page says so.
+
+What you do from then on is real again, and is sent.
+
+This is not possible after a file was chosen, as a browser lets no page keep a file.
+
+### From the page to the code
+
+**Pick an element** also shows the file and line that the element comes from, and the code there. Write what you want under **What should change?** and press **Copy for my agent**. Paste that to your agent, and it knows which button you mean, where it is and what to do.
+
+If a ready-made part such as `v.menu` made the element, you get the line of that part. If it cannot tell which part it was, it says "made somewhere inside" and gives the line around it.
+
+To know this, `platelix dev` runs a copy of your app in which each element carries its line, as `data-platelix-line`. What `platelix build` writes has none of it.
+
 ### The same as text
 
 In a test, `p.watch` starts taking notes and `p.why()` explains the last step. Name the signals you want to read about:
@@ -1327,6 +1387,30 @@ It is all or nothing. The app starts afresh, and says why, if one of those event
 
 An element is found again by its kind, its name and the row it is in. If its name has changed, it is taken for the same one only when it is the only one of its kind there, and the message names both.
 
+## Looking over a change
+
+An agent has changed your app, and you want to know what to look at. Run this in the project:
+
+```sh
+platelix review
+```
+
+It compares the project with your last commit, and prints a short list with the most important things first. If you have committed everything, it looks at the last commit instead. `platelix review main` compares with another branch or commit.
+
+| It tells you about | For example |
+| --- | --- |
+| The server | A new function that anyone can call, or one that no longer looks at who is asking |
+| Other sites | An address that was not there before, or code from another site |
+| HTML and JavaScript | Text that goes on the page without being cleaned, and new JavaScript |
+| Code by others | New packages, more rights for one, and changes in `vendor/` |
+| Tests | New ones, removed ones, and those that check less than before |
+| What is kept | Cookies, and what is stored in the browser |
+| The rest | Pages that came or went, images and fields without a name, and the size before and after |
+
+Each comes with its file and line. `platelix review --html` makes a page that you can open or send to someone, and `--json` gives the same to a tool. It builds both versions to compare their size; `--no-size` leaves that out and is quicker.
+
+**It cannot tell you that a change is right.** It reads the code and looks for things that are easy to miss. It ends with what it did not look at, such as whether the app does what you asked for. So open the app and try it, too.
+
 ## Testing without a browser
 
 `platelix.Page` opens an app and uses it the way a person does, by the names they see. It runs natively, so a whole file of tests takes about a second.
@@ -1345,7 +1429,8 @@ test "a click counts" {
 | --- | --- |
 | `p.press("Save")`, `p.press_in("Tea", "Delete")` | A button, link, checkbox or radio button, or the one in the row that mentions Tea |
 | `p.fill("Email", "a@b.c")`, `p.choose("Size", "Large")` | A field, by its label |
-| `p.key("Escape")`, `p.leave()` | The keyboard, and leaving a field |
+| `p.fill_in("Tea", "Amount", "3")` | The field nearest to the text "Tea", when several have the same label |
+| `p.key("Escape")`, `p.focus("Email")`, `p.leave()` | The keyboard, and coming to or leaving a field |
 | `p.visit("/about")`, `p.back()`, `p.forward()` | Addresses |
 | `p.answer("/api/items", 200, json)` | Answer a request. `p.waiting()` lists the ones that are out. |
 | `p.wait(2000)` | Let time pass for `cx.after` |

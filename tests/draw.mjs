@@ -92,11 +92,13 @@ try {
   const open = async (path, options = {}) => {
     const page = await (await browser.newContext({ viewport: { width: 640, height: 900 }, deviceScaleFactor: 2, ...options })).newPage();
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => { if (/content security policy/i.test(m.text())) blocked.push(m.text()); else if (m.type() === "error" && !/favicon/.test(m.location().url)) errors.push(m.text()); });
+    page.on("console", (m) => { if (/content security policy/i.test(m.text())) blocked.push(m.text()); else if (m.type() === "error" && !/favicon/.test(m.location().url) && (browser.browserType().name() === "chromium" || !/^Failed to load resource/.test(m.text()))) errors.push(m.text()); });
     await page.addInitScript(EARS);
     await page.goto(base + path);
     return page;
   };
+  // Only Chromium writes a line of its own for a file that is not there.
+  const chromiumOnly = browser.browserType().name() === "chromium";
   const said = (what) => { const i = errors.findIndex((e) => what.test(e)); assert.ok(i >= 0, `${what} in ${JSON.stringify(errors)}`); errors.splice(i, 1); };
 
   // --- two dimensions, by pixel ---
@@ -150,7 +152,7 @@ try {
   assert.equal(asked.filter((p) => p === "/slow.png").length, 1);
   await show(["draw_image", "/none.png", 0, 0, 1, 1]);
   await until(() => page.evaluate(() => told.some(([t, v]) => t === "trouble" && v.includes("/none.png"))), "a missing image is told");
-  said(/404/); said(/the image \/none\.png did not load/);
+  if (chromiumOnly) said(/404/); said(/the image \/none\.png did not load/);
 
   // Its size follows the page, and the picture with it.
   await show(["fill_rect", 0, 0, 50, 50]);
@@ -177,6 +179,8 @@ try {
   console.log("ok: every drawing command by its pixels, images, sizes and the pointer");
 
   // --- the graphics processor ---
+  // A machine without one, such as those that test in Firefox, has done all it can.
+  if (!browser.browserType().name() === "chromium" && !await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"))) { console.log("left out: this browser has no WebGL 2 here"); process.exit(0); }
   await page.evaluate(() => { window.c = board("scene", 100, 100); });
   const scene = (parts, frame, ...spots) => page.evaluate(([p, f, spots]) => { if (p) c.parts.update(p); c.it.update(f); return spots.map(([x, y]) => pixel(c.el, x, y)); }, [parts, frame, spots]);
   const FLAT = "uniform vec4 color; out vec4 o; void main() { o = color; }";
@@ -282,7 +286,7 @@ try {
   assert.equal(asked.filter((p) => p.endsWith("bell.wav")).length, 1, "a file is loaded once");
   await hear("load", "/none.wav");
   await until(() => errors.length === 2, "a missing file is told");
-  said(/404/); said(/the sound \/none\.wav did not load: the server said 404/);
+  if (chromiumOnly) said(/404/); said(/the sound \/none\.wav did not load: the server said 404/);
   assert.equal(await page.evaluate(() => { s.destroy(); return new Promise((ok) => setTimeout(() => ok(audio.state), 50)); }), "closed");
   console.log("ok: tones, noise, files and made sounds at the loudspeaker, none before the first press");
 

@@ -83,6 +83,9 @@ Open the address it prints and edit the app. The page reloads when you save, and
 
 **Tools**
 - A dev server that keeps your place when you save, with [an inspector](docs/guide.md#seeing-why-something-ran)
+- **A bug becomes a test:** when your app fails, Platelix writes a test that does the same again
+- **Review on one page:** `platelix review` shows what a change really adds
+- **Go back in time**, and go from anything on the page to its line in the code
 - [Tests without a browser](docs/guide.md#testing-without-a-browser)
 - [Failures that stay small](docs/guide.md#when-things-go-wrong): one bad event is undone, and the app carries on
 

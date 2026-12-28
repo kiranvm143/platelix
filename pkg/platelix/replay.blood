@@ -26,12 +26,18 @@ struct Step {
     /// The text around it, and whether that told it from others of its name.
     near: str
     told: bool
+    /// Its place among those with the same event, tag and keys, and how many there were.
+    nth: u64
+    of: u64
     /// What was asked, for an answer.
     asked: str
     status: u32
     input: str
     /// Where the handler sent the browser.
     went: Vec<str>
+    /// The handler's own numbers, which are good for the code that this was done on and no other.
+    scope: u32
+    slot: u32
 }
 
 /// Everything since the app started. The page keeps it while it reloads.
@@ -41,6 +47,13 @@ struct Past {
     steps: Vec<Step>
     /// Why it cannot be done again, or "".
     broken: str
+    /// For `bug.blood`: some steps are left out, so what follows from a step may differ.
+    loose: bool
+    /// "" to do it again after an edit. On the same code: "still" to look at how the page was then,
+    /// "on" to go on from there. Neither asks a server anything.
+    mode: str
+    /// For "on": what came after. The answers in it are used for what was still on its way.
+    later: Vec<Step>
 }
 
 /// What happened to the state that was there before an edit.
@@ -53,6 +66,9 @@ struct Again {
     why: str
     /// Things that were used under another name than they have now.
     renamed: Vec<str>
+    /// After "on": what was asked and is now taken as failed, and live connections left closed.
+    failed: Vec<str>
+    closed: Vec<str>
 }
 
 /// A request, stream or timer that the app has not heard the end of.
@@ -77,6 +93,8 @@ pub struct Watched<S> {
     priv echo: Map<u32, str>
     priv again: Again
     priv answer: str
+    /// A test that is being written, while a loose past is done again.
+    priv bug: BugText
 }
 
 /// More than this is not done again: starting afresh is quicker.
@@ -89,8 +107,8 @@ pub fn Watched.open<S: std.Storable>(init: (mut Cx) -> S, app: fn(mut View<S>) -
     let v = View.with_data(init, data)
     v.mount { v => app(mut v) }
     let x = Watched<S> {
-        v: move v, dom: Dom.new(), w: Watch.new(), past: Past { data: data.clone(), steps: [], broken: "" },
-        pending: [], step: .None, heard: Map.new(), echo: Map.new(), again: Again { state: "", steps: 0, why: "", renamed: [] }, answer: "",
+        v: move v, dom: Dom.new(), w: Watch.new(), past: Past { data: data.clone(), steps: [], broken: "", loose: false, mode: "", later: [] },
+        pending: [], step: .None, heard: Map.new(), echo: Map.new(), again: Again { state: "", steps: 0, why: "", renamed: [], failed: [], closed: [] }, answer: "", bug: BugText.new(data),
     }
     x.dom.apply(x.v.frame().view_of())
     let _ = x.follow_up()
@@ -133,6 +151,9 @@ pub fn Watched.ask<S: std.Storable>(mut x: Watched<S>, what: str, app: fn(mut Vi
         "event" => match x.step { .Some(s) => step_text(s), .None => "" },
         "past" => std.json.encode(x.past),
         "again" => std.json.encode(x.again),
+        // For `bug.blood`: the past with the event that failed at its end, and a test of what was done again.
+        "failing" => x.with_failed((std.num.parse_u64(words[1]) ?? 0).to_u32(), what[std.num.min(words[0].len() + words[1].len() + 2, what.len())..]),
+        "bug" => x.bug_after(what[4..]),
         "about" => x.about([(std.num.parse_u64(n) ?? 0).to_u32() for n in words.slice(1, words.len())]),
         "derived" => x.about([0]),
         _ => "",
@@ -184,8 +205,8 @@ fn Watched.hears<S>(mut x: Watched<S>, scope: u32, slot: u32, status: u32, input
     x.step = .Some(move step)
 }
 
-/// What this is the answer to. It is no longer waited for, unless more can come.
-fn Watched.answered<S>(mut x: Watched<S>, name: str, status: u32, input: str) -> str {
+/// Which of those that wait this is the answer to.
+fn Watched.waits<S>(x: Watched<S>, name: str, status: u32, input: str) -> Option<u64> {
     // A cache hears about all its addresses in one place, and the address comes first.
     let tag = if name.ends_with(":*") { "${name[..name.len() - 1]}${input.split("\n")[0]}" } else { name.clone() }
     let found: Option<u64> = .None
@@ -195,7 +216,12 @@ fn Watched.answered<S>(mut x: Watched<S>, name: str, status: u32, input: str) ->
         if found.is_some() && timer != (status == 0 && input.is_empty()) { continue }
         found = .Some(i)
     }
-    let .Some(i) = found else { return "" }
+    found
+}
+
+/// What this is the answer to. It is no longer waited for, unless more can come.
+fn Watched.answered<S>(mut x: Watched<S>, name: str, status: u32, input: str) -> str {
+    let .Some(i) = x.waits(name, status, input) else { return "" }
     let asked = x.pending[i].asked.clone()
     // A WebSocket opens again by itself.
     let socket = x.pending[i].ask is .Browser { op, .. } && op == OP_SOCKET
@@ -312,7 +338,7 @@ fn event_of(dom: Dom, scope: u32, slot: u32) -> str {
 }
 
 fn describe<S>(v: View<S>, dom: Dom, scope: u32, slot: u32) -> Step {
-    let s = Step { event: event_of(dom, scope, slot), tag: "", name: "", keys: "", alone: false, only: false, near: "", told: false, asked: "", status: 0, input: "", went: [] }
+    let s = Step { event: event_of(dom, scope, slot), tag: "", name: "", keys: "", alone: false, only: false, near: "", told: false, nth: 0, of: 0, asked: "", status: 0, input: "", went: [], scope: scope, slot: slot }
     let all = targets(dom, s.event)
     let .Some(i) = all.find_index({ t => t.scope == scope && t.slot == slot }) else { return s }
     s.tag = all[i].tag.clone()
@@ -322,6 +348,8 @@ fn describe<S>(v: View<S>, dom: Dom, scope: u32, slot: u32) -> Step {
     let same_tag = all.filter { t => t.tag == s.tag && keys_of(v, t.scope) == s.keys }
     let same = same_tag.filter { t => t.name == s.name }
     s.only = same_tag.len() == 1
+    s.of = same_tag.len()
+    s.nth = same_tag.find_index({ t => t.scope == scope && t.slot == slot }) ?? 0
     s.alone = same.len() == 1
     s.told = same.filter({ t => near_text(dom, t.at) == s.near }).len() == 1
     s
@@ -337,11 +365,14 @@ fn step_text(s: Step) -> str {
 
 enum Match { Same { at: Target }, Renamed { at: Target }, Lost { why: str } }
 
-fn match_step<S>(v: View<S>, dom: Dom, s: Step) -> Match {
+/// `loose`: the code is the same and only some steps are left out, so its place will do.
+fn match_step<S>(v: View<S>, dom: Dom, s: Step, loose: bool) -> Match {
     let what = step_text(s)
     let same_tag = targets(dom, s.event).filter { t => t.tag == s.tag && keys_of(v, t.scope) == s.keys }
     let same = same_tag.filter { t => t.name == s.name }
     if same.len() == 1 && s.alone { return .Same { at: same[0].clone() } }
+    let there = loose && s.event != "answer" && same_tag.len() == s.of
+    if there && (same.is_empty() || same.len() > 1) { return .Renamed { at: same_tag[s.nth].clone() } }
     if same.is_empty() {
         if s.only && same_tag.len() == 1 && s.event != "answer" && s.event != "address" { return .Renamed { at: same_tag[0].clone() } }
         return .Lost { why: "$what has no place in the new page" }
@@ -357,36 +388,63 @@ fn match_step<S>(v: View<S>, dom: Dom, s: Step) -> Match {
 fn Watched.redo<S: std.Storable>(mut x: Watched<S>, text: str, app: fn(mut View<S>) -> ()) -> str {
     let .Some(past) = (try std.json.decode<Past>(text)).ok() else { return "what was done before the edit could not be read" }
     if past.broken.len() > 0 { return past.broken.clone() }
+    let same = past.mode.len() > 0
     // The browser says by itself where it is.
     let acts = past.steps.filter { s => s.event != "address" }
-    if acts.is_empty() { return "" }
+    if acts.is_empty() && !same && !past.loose { return "" }
     if past.data != x.past.data { return "the page now starts with other data" }
     let page = std.bytes.Bytes.new()
     if !page_part(x.v.ops.bytes.view_of(), mut page) { return "the frame holds something replay.blood does not know" }
     for i in 0..past.steps.len() {
         let s = past.steps[i]
         let what = "step ${i + 1} of ${past.steps.len()}, ${step_text(s)},"
-        let to = match match_step(x.v, x.dom, s) {
-            .Lost { why } => return "step ${i + 1} of ${past.steps.len()}, $why",
-            .Same { at } => at.clone(),
-            .Renamed { at } => {
-                let said = "\"${short(s.name, 40)}\" is now \"${short(at.name, 40)}\""
-                if !x.again.renamed.contains(said) { x.again.renamed.push(move said) }
-                at.clone()
-            }
+        let found: Option<Target> = .None
+        if same { found = x.same_place(s) }
+        let to = match found {
+            .Some(t) => t.clone(),
+            .None => match match_step(x.v, x.dom, s, past.loose) {
+                .Lost { why } => return "step ${i + 1} of ${past.steps.len()}, $why",
+                .Same { at } => at.clone(),
+                .Renamed { at } => {
+                    let said = "\"${short(s.name, 40)}\" is now \"${short(at.name, 40)}\""
+                    if !x.again.renamed.contains(said) { x.again.renamed.push(move said) }
+                    at.clone()
+                }
+            },
         }
         if to.event != "answer" && to.event != "address" && x.dom.has(to.at, "disabled") { return "$what is now disabled" }
         x.begin(to.scope, to.slot)
+        if past.loose { x.write(to.at, to.scope, to.slot, s.status, s.input) }
         x.hears(to.scope, to.slot, s.status, s.input)
         if x.step is .Some(now) && now.asked != s.asked { return "$what answers something the app no longer asks" }
-        x.v.event(to.scope, to.slot, s.status, s.input, { v => app(mut v) })
-        if !page_part(x.v.ops.bytes.view_of(), mut page) { return "the frame holds something replay.blood does not know" }
-        x.took()
-        if x.past.broken.len() > 0 { return x.past.broken.clone() }
+        let why = x.do_one(to.scope, to.slot, s.status, s.input, mut page, app)
+        if why.len() > 0 { return why }
         let n = x.past.steps.len() - 1
-        if x.past.steps[n].went != s.went { return "$what now leads to another address" }
+        if x.past.steps[n].went != s.went && !past.loose { return "$what now leads to another address" }
     }
     x.again.steps = acts.len()
+    if past.loose { return "" }
+    if past.mode == "still" {
+        x.v.ops.bytes = move page
+        x.open_dialogs()
+        return ""
+    }
+    if past.mode == "on" {
+        let went: Vec<str> = []
+        let why = x.settle(past.later, mut page, mut went, app)
+        if why.len() > 0 { return why }
+        x.echo = x.heard.clone()
+        x.v.ops.bytes = move page
+        x.open_dialogs()
+        x.ask_again(true)
+        if went.len() > 0 {
+            let to = went[went.len() - 1]
+            let cut = to.find(" ") ?? 0
+            x.v.ops.op(if to.starts_with("go ") { OP_GO } else { OP_REPLACE })
+            x.v.ops.str(to[cut + 1..].clone())
+        }
+        return ""
+    }
     for p in x.pending {
         let heard = x.dom.replies.any({ h => h.name == p.tag || (h.name.ends_with(":*") && p.tag.starts_with(h.name[..h.name.len() - 1].clone())) })
         // Asking twice for something is harmless. Sending something twice is not.
@@ -394,14 +452,96 @@ fn Watched.redo<S: std.Storable>(mut x: Watched<S>, text: str, app: fn(mut View<
     }
     x.echo = x.heard.clone()
     x.v.ops.bytes = move page
-    x.ask_again()
+    x.open_dialogs()
+    x.ask_again(false)
     ""
 }
 
-/// End the frame with what belongs after its page changes.
-fn Watched.ask_again<S>(mut x: Watched<S>) {
-    for id in x.dom.ids.keys_view() { if x.dom.nodes[dom_at(x.dom, id).to_u64()].modal { x.v.ops.id(OP_MODAL, id) } }
+/// One event, and what it does to the page. Answers why it cannot be done, or "".
+fn Watched.do_one<S: std.Storable>(mut x: Watched<S>, scope: u32, slot: u32, status: u32, input: str, mut page: std.bytes.Bytes, app: fn(mut View<S>) -> ()) -> str {
+    x.v.event(scope, slot, status, input, { v => app(mut v) })
+    if !page_part(x.v.ops.bytes.view_of(), mut page) { return "the frame holds something replay.blood does not know" }
+    x.took()
+    x.past.broken.clone()
+}
+
+/// The handler of this step, if the code is the one it was done on.
+fn Watched.same_place<S>(x: Watched<S>, s: Step) -> Option<Target> {
+    for t in targets(x.dom, s.event) { if t.scope == s.scope && t.slot == s.slot && t.tag == s.tag && t.name == s.name { return .Some(t.clone()) } }
+    .None
+}
+
+/// Give what is on its way the answer that it got the first time, or else have it fail. So an app
+/// that goes on from an earlier point does not wait for ever, and no server is asked again.
+fn Watched.settle<S: std.Storable>(mut x: Watched<S>, later: Vec<Step>, mut page: std.bytes.Bytes, mut went: Vec<str>, app: fn(mut View<S>) -> ()) -> str {
+    let used: Vec<bool> = [false for _ in later]
+    for _ in 0..100 {
+        let waits: Option<Pending> = .None
+        for p in x.pending { if waits.is_none() && is_question(p.ask) { waits = .Some(p.clone()) } }
+        let .Some(p) = waits else { break }
+        let status: u32 = 0
+        let input = ""
+        let known = false
+        for i in 0..later.len() {
+            if known || used[i] || later[i].event != "answer" || later[i].asked != p.asked { continue }
+            known = true
+            used[i] = true
+            status = later[i].status
+            input = later[i].input.clone()
+        }
+        if !known { x.again.failed.push(p.asked.split("\n")[0].clone()) }
+        let hears: Option<(u32, u32, bool)> = .None
+        for h in x.dom.replies {
+            if h.name == p.tag { hears = .Some((h.scope, h.slot, false)) }
+            else if hears.is_none() && h.name.ends_with(":*") && p.tag.starts_with(h.name[..h.name.len() - 1].clone()) { hears = .Some((h.scope, h.slot, true)) }
+        }
+        let .Some((scope, slot, shared)) = hears else {
+            x.no_longer(p.tag)
+            continue
+        }
+        // One listener for many addresses is told the address first.
+        if !known && shared { input = "${p.tag[(p.tag.find(":") ?? 0) + 1..]}\n" }
+        x.begin(scope, slot)
+        x.hears(scope, slot, status, input)
+        let why = x.do_one(scope, slot, status, input, mut page, app)
+        if why.len() > 0 { return why }
+        let n = x.past.steps.len() - 1
+        for w in x.past.steps[n].went { went.push(w.clone()) }
+    }
     for p in x.pending {
+        match p.ask {
+            .Listen { url, .. } => x.again.closed.push(url.clone()),
+            .Browser { op, all } => { if op == OP_SOCKET { x.again.closed.push(all[1].clone()) } }
+            _ => {}
+        }
+    }
+    let rest = x.pending.filter { p => p.ask is .Timer { .. } }
+    x.pending = move rest
+    ""
+}
+
+/// Something that has one answer, unlike a timer or a live connection.
+fn is_question(a: DomAsk) -> bool {
+    match a {
+        .Fetch { .. } => true,
+        .Browser { op, .. } => op == OP_KEPT,
+        _ => false,
+    }
+}
+
+fn Watched.no_longer<S>(mut x: Watched<S>, tag: str) {
+    let rest = x.pending.filter { p => p.tag != tag || p.ask is .Timer { .. } }
+    x.pending = move rest
+}
+
+fn Watched.open_dialogs<S>(mut x: Watched<S>) {
+    for id in x.dom.ids.keys_view() { if x.dom.nodes[dom_at(x.dom, id).to_u64()].modal { x.v.ops.id(OP_MODAL, id) } }
+}
+
+/// End the frame with what the app still waits for.
+fn Watched.ask_again<S>(mut x: Watched<S>, only_timers: bool) {
+    for p in x.pending {
+        if only_timers && !(p.ask is .Timer { .. }) { continue }
         match p.ask {
             .Fetch { tag, method, url, body } => {
                 if method != "GET" { continue }

@@ -8,6 +8,8 @@ struct Dom {
     ids: Map<u32, u32>
     names: Vec<str>
     open: Vec<u32>
+    /// The popovers that are open, as far as a [[Page]] knows.
+    popped: Vec<u32>
     routes: Vec<DomHook>
     replies: Vec<DomHook>
     asks: Vec<DomAsk>
@@ -107,7 +109,7 @@ fn dom_str(b: [u8], mut c: DomCursor) -> str {
 fn Dom.new() -> Dom {
     let ids: Map<u32, u32> = Map.new()
     ids.insert(ROOT, 0)
-    Dom { nodes: [dom_node(.Element, "")], ids: move ids, names: [""], open: [0], routes: [], replies: [], asks: [] }
+    Dom { nodes: [dom_node(.Element, "")], ids: move ids, names: [""], open: [0], popped: [], routes: [], replies: [], asks: [] }
 }
 
 fn Dom.name(d: Dom, b: [u8], mut c: DomCursor) -> str {

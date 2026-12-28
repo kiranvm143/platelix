@@ -33,7 +33,7 @@ try {
     await context.addCookies([{ name: "name", value: name, url: site }]);
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !/net::ERR|favicon|404|410/.test(m.text() + m.location().url)) errors.push(m.text()); });
+    page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !/net::ERR|^Failed to load resource|favicon|404|410/.test(m.text() + m.location().url)) errors.push(m.text()); });
     page.on("request", (r) => asked.push(new URL(r.url()).pathname));
     await page.goto(site);
     await page.waitForFunction("window.app?.tookOver !== undefined");

@@ -94,7 +94,7 @@ const matches = (word, name) => {
   return word.replaceAll("\0", "").length > 0 && name.startsWith(parts[0]) && name.endsWith(parts.at(-1)) && name.length >= parts[0].length + parts.at(-1).length;
 };
 
-function nearest(name, all) {
+export function nearest(name, all) {
   if (name.length < 3) return null;
   let best = null, least = Math.max(1, Math.floor(name.length / 3)) + 1;
   for (const other of all) {

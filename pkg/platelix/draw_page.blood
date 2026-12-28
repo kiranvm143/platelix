@@ -120,13 +120,13 @@ pub fn Page.point<S: std.Storable>(mut p: Page<S>, label: str, what: str, x: f64
 
 /// This person now asks for less motion, or no longer does.
 pub fn Page.prefer_still<S: std.Storable>(mut p: Page<S>, still: bool) needs { std.test.Asserts } {
-    for at in p.under(0) { if p.dom.nodes[at.to_u64()].widget.is_some() { p.fire(at, "still", if still { "true" } else { "false" }) } }
+    for at in p.dom.under(0) { if p.dom.nodes[at.to_u64()].widget.is_some() { p.fire(at, "still", if still { "true" } else { "false" }) } }
     p.settle()
 }
 
 fn Page.canvas_at<S: std.Storable>(p: Page<S>, label: str) -> Option<u32> needs { std.test.Asserts } {
     let names: Vec<str> = []
-    for at in p.under(0) {
+    for at in p.dom.under(0) {
         if p.dom.nodes[at.to_u64()].text != "canvas" { continue }
         let name = p.dom.get(at, "aria-label") ?? ""
         if name == label { return .Some(at) }

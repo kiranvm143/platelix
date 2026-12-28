@@ -148,7 +148,7 @@ try {
   // A library that throws is reported and stops nothing.
   await page.evaluate(() => { window.spoil = "spark2"; gates[2](); });
   await until(() => errors.length, "the error was not reported");
-  assert.deepEqual(errors.splice(0), ["spoiled update"]);
+  assert.deepEqual(errors.splice(0).map((e) => e.replace(/^Error: /, "")), ["spoiled update"]);
   await press(page, "Reverse");
   await press(page, "Remove shop 3");
   await until(async () => (await log("spark2")).at(-1)[0] === "destroy", "not taken down after an error");
@@ -271,12 +271,13 @@ try {
   await press(page, "Copy the day");
   await says(page, "Your browser did not allow that.");
   await closed.close();
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  const readable = browser.browserType().name() === "chromium";
+  if (readable) await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   page = await open("/");
   await page.getByRole("button", { name: "Monday: 3" }).click();
   await press(page, "Copy the day");
   await says(page, "Copied.");
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Best day: Monday");
+  if (readable) assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Best day: Monday");
   await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException("no", "NotAllowedError")); });
   await press(page, "Copy the day");
   await says(page, "Your browser did not allow that.");

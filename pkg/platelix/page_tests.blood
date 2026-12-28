@@ -173,3 +173,33 @@ test "an attribute that comes and goes, and two query fields at once" {
     p.back()
     assert p.address() == "/list?sort=id&dir=desc"
 }
+
+test "one field of several with a label, and the cursor without typing" {
+    let p = Page.open(r_init, twice_app, "/")
+    p.fill_in("Tea", "Amount", "3")
+    p.expect("Tea 3")
+    p.expect("Milk none")
+    p.focus("Other")
+    assert p.focused() == "Other"
+}
+
+fn twice_app(mut v: View<RState>) {
+    v.main { v =>
+        twice_row(mut v, "Milk")
+        twice_row(mut v, "Tea")
+        v.button { v => v.text("Other") }
+    }
+}
+
+fn twice_row(mut v: View<RState>, name: str) {
+    v.p { v =>
+        v.show { s, r => if r.get(s.news) == name { "$name ${r.get(s.draft)}" } else { "$name none" } }
+        v.input { v =>
+            v.attr("aria-label", "Amount")
+            v.on_input { s, cx =>
+                cx.set(mut s.news, name.clone())
+                cx.set(mut s.draft, cx.input())
+            }
+        }
+    }
+}

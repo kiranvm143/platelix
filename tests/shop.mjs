@@ -10,14 +10,14 @@ try {
   const page = await browser.newPage({ viewport: { width: 390, height: 700 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  let fail = true, loads = 0;
-  page.on("load", () => loads++);
+  let fail = true;
   await page.route("**/products.json", (r) => fail ? r.fulfill({ status: 500, body: "no" }) : r.continue());
   await page.goto(base + "/");
   await page.getByRole("alert").waitFor();
   fail = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await page.getByRole("link", { name: "Jaggery" }).waitFor();
+  await page.evaluate(() => { window.same = true; });
   assert.equal(await page.getByRole("alert").count(), 0);
   assert.equal(await page.locator("li").count(), 3);
 
@@ -36,7 +36,7 @@ try {
   await page.getByRole("link", { name: "Jaggery" }).waitFor();
   assert.deepEqual(await page.getByRole("heading").allTextContents(), ["Products"]);
   assert.equal(await page.getByRole("status").textContent(), "1 in cart");
-  assert.equal(loads, 1, "links must not reload the page");
+  assert.equal(await page.evaluate(() => window.same), true, "links must not reload the page");
 
   await page.goto(base + "/item/3");
   await page.getByRole("heading", { name: "Steel tumbler" }).waitFor();

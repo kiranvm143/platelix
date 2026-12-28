@@ -55,7 +55,7 @@ try {
   const open = async (options) => {
     const page = await (await browser.newContext(options)).newPage();
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => { if (m.type() !== "info" && !/40[34]|422|favicon/.test(m.text() + m.location().url)) logs.push(m.text()); });
+    page.on("console", (m) => { if (m.type() !== "info" && !/^\[JavaScript Warning/.test(m.text()) && !/40[34]|422|favicon/.test(m.text() + m.location().url)) logs.push(m.text()); });
     return page;
   };
   const off = await open({ javaScriptEnabled: false }), on = await open();
