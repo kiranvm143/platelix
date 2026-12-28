@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { dev } from "./dev.mjs";
 import { Stop, build, create, findRoot, findings, print, test, trusted } from "./project.mjs";
@@ -7,7 +8,8 @@ const HELP = `platelix new NAME       make a project in a new folder
 platelix dev [PORT]     run it, and reload when a file changes
 platelix check [--json] type errors, and view calls that can change the view's shape
 platelix test [NAME]    run the tests, without a browser
-platelix build          write dist/, ready for a web server`;
+platelix build          write dist/, ready for a web server
+platelix --version      say which version this is`;
 
 const [command, arg, ...rest] = process.argv.slice(2);
 try {
@@ -49,6 +51,7 @@ try {
       console.log(`Wrote ${relative(process.cwd(), dist) || "."}/`);
       break;
     }
+    case "--version": case "-v": console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version); break;
     case undefined: case "help": case "--help": case "-h": console.log(HELP); break;
     default: throw new Stop(`There is no "${command}" command.\n\n${HELP}`);
   }

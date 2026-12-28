@@ -27,10 +27,16 @@ const refused = (tag, k, value) =>
  * `(element, { send }) => ({ update(text), destroy() })`, or an async one. `update` gets the text at
  * the start and whenever it changes; `send(text)` runs the app's `on_widget`.
  * `offline` is what `offline.js` exports, for an app that works without a connection.
+ * For an app that runs on the server, `source` is `live()` from `platelix-live.js`.
  */
 export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "", fadePages = false, widgets = {}, offline, stopped = "This page has stopped working. Load it again?" } = {}) {
-  const code = source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer();
-  const { instance, module } = await WebAssembly.instantiate(code, {});
+  // An app elsewhere: `{ first, send(event, node), ahead(node) }`, which calls this for each later frame.
+  const far = typeof source !== "function" ? undefined : await source(root, (frame) => {
+    busy = true;
+    try { around(() => apply(new DataView(frame.buffer, frame.byteOffset, frame.length))); } finally { busy = false; }
+    drain();
+  });
+  const { instance, module } = far || await WebAssembly.instantiate(source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer(), {});
 
   let nodes = [undefined, root];
   const shared = new Set();   // event types listened for on the root
@@ -85,7 +91,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     if (over) setTimeout(() => confirm(stopped) && location.reload());
   }
 
-  try { start(instance); } catch (e) { throw broken("failed to start", e); }
+  try { far || start(instance); } catch (e) { throw broken("failed to start", e); }
 
   // What has to look at the page both before and after a change: long lists, to hold the reading
   // place, and lists whose rows slide.
@@ -150,12 +156,15 @@ export async function mount(root, source, { data = document.getElementById("plat
   // events wait their turn and are dropped if their element has gone by then.
   function send(id, scope, slot, text, status = 0) {
     queue.push([id, nodes[id], scope, slot, text, status]);
+    drain();
+  }
+  function drain() {
     if (busy || over) return;
     busy = true;
     try {
       while (queue.length) {
         const [i, node, ...rest] = queue.shift();
-        if (node && nodes[i] === node) deliver(...rest);
+        if (node && nodes[i] === node) far ? far.send(rest, node) : deliver(...rest);
       }
     } finally { busy = false; }
   }
@@ -680,11 +689,15 @@ export async function mount(root, source, { data = document.getElementById("plat
     return n;
   }
   function first() {
-    const n = x.platelix_frame(handle, out, cap) >>> 0;
-    cap = Math.max(n, 4096);
-    out = alloc(cap);
-    x.platelix_frame(handle, out, cap);
-    const frame = () => apply(new DataView(x.memory.buffer, out, n));
+    let built = far?.first;
+    if (!far) {
+      const n = x.platelix_frame(handle, out, cap) >>> 0;
+      cap = Math.max(n, 4096);
+      out = alloc(cap);
+      x.platelix_frame(handle, out, cap);
+      built = new Uint8Array(x.memory.buffer, out, n);
+    }
+    const frame = () => apply(new DataView(built.buffer, built.byteOffset, built.length));
     if (![...root.childNodes].some((c) => c.nodeType === 1 || (c.nodeType === 3 && c.data.trim()))) {
       root.replaceChildren();
       frame();
@@ -753,6 +766,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         case 32: { const n = nodes[u32()]; n.removeAttribute(name()); break; }
         case 15: {
           const n = nodes[u32()], s = str();
+          if (far?.ahead(n)) break;
           // Typed into before the app was ready: keep it, and tell the app afterwards.
           if (spot && "defaultValue" in n && n.value !== n.defaultValue) { edited.push([n, "input"]); break; }
           // A select has no options to choose from until its children are in.
@@ -761,6 +775,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         }
         case 16: {
           const n = nodes[u32()], k = name(), on = bytes[at++] === 1;
+          if (k === "checked" && far?.ahead(n)) break;
           if (spot && k === "checked" && n.checked !== n.defaultChecked) edited.push([n, "change"]); else n[k] = on;
           break;
         }

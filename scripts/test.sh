@@ -24,9 +24,12 @@ node tests/components.mjs
 node tests/browser.mjs
 node tests/static.mjs
 node tests/offline.mjs
+node tests/islands.mjs
 node tests/access.mjs
 node tests/server.mjs
 node tests/stream.mjs
+node tests/live.mjs
+node tests/worker.mjs
 node tests/security.mjs
 node tests/cli.mjs
 node tests/tools.mjs

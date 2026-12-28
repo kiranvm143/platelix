@@ -18,7 +18,7 @@ When a fix is out, we publish an advisory and thank you by name if you like. Ple
 - **`cx.go` stays on your site.** An address elsewhere is refused.
 - **It works under a strict content security policy**: `script-src 'self' 'wasm-unsafe-eval'`. It uses no `eval`.
 - **The framework package is given no access** to files, network, clock or environment (`caps: []`), and Blood checks that.
-- **No npm packages** are needed to run or build an app.
+- **No dependencies.** The `platelix` npm package brings no other package with it, and runs no script when it is installed.
 
 `tests/security.mjs` tries known injection text in every place an app can put text, built by the browser and printed by the server, with and without a policy.
 

@@ -2,6 +2,11 @@
 // to the next. It reads tokens, not types, so it knows a view by its declaration: a parameter
 // typed `platelix.View<...>`, or the parameter of a closure handed to a view.
 
+import { relative, sep } from "node:path";
+
+/** Where a file is, seen from `root`, written the same on every system. */
+export const shown = (root, path) => relative(root, path).split(sep).join("/");
+
 const OPEN = { "(": ")", "[": "]", "{": "}" };
 const LOOPS = new Set(["for", "while", "loop"]);
 // Closures given to these get state and a reader or a context, never a view.

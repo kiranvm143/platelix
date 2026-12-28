@@ -5,7 +5,7 @@ import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/pro
 import { homedir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { lint, signatures } from "./lint.mjs";
+import { lint, shown, signatures } from "./lint.mjs";
 import { installable, wanted as wantsOffline } from "./offline.mjs";
 import { hasSite, runSite, siteFiles } from "./site.mjs";
 import { beside, styles } from "./styles.mjs";
@@ -59,7 +59,7 @@ export function blood(args, cwd) {
     child.stdout.setEncoding("utf8").on("data", (s) => { out += s; });
     child.stderr.setEncoding("utf8").on("data", (s) => { out += s; });
     child.on("error", (e) => fail(new Stop(`Could not run ${file}: ${e.message}`)));
-    child.on("close", (code) => done({ ok: code === 0, out: out.trim() }));
+    child.on("close", (code) => done({ ok: code === 0, out: out.replaceAll("\r\n", "\n").trim() }));
   });
 }
 
@@ -86,21 +86,24 @@ export async function findings(root) {
   const known = signatures(files);
   const shape = files.flatMap(({ path, text }) => lint(text, known).map((f) => {
     const cut = f.message.indexOf("shape can change. ") + 17;
-    return { code: "platelix_shape", file: relative(root, path), line: f.line, message: f.message.slice(0, cut),
+    return { code: "platelix_shape", file: shown(root, path), line: f.line, message: f.message.slice(0, cut),
       fix: `${f.message.slice(cut).trim()} If the condition can never change while the page is open, put // platelix: fixed on the line above.` };
   }));
+  const isles = new Set(files.flatMap((f) => [...f.text.matchAll(/\w\.add\(\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1])));
+  const lost = files.filter((f) => !/^\s*namespace platelix\b/m.test(f.text) && !f.path.endsWith("_tests.blood")).flatMap(({ path, text }) => [...text.matchAll(/^(?!\s*\/\/).*\bv\.island\(\s*"((?:[^"\\]|\\.)*)"/gm)].filter((m) => !isles.has(m[1])).map((m) => (
+    { code: "platelix_island_unknown", file: shown(root, path), line: text.slice(0, m.index).split("\n").length, message: `no island is called "${m[1]}", so the browser could not start it.`, fix: `Add it to the app's islands function: all.add("${m[1]}", ITS_INIT, ITS_VIEW). exports.blood must hand that function to platelix.open_island.` })));
   const types = await blood(["check", "--all-errors"], root);
   const vendor = join(root, "vendor", "platelix"), from = existsSync(vendor) ? vendor : join(home, "pkg", "platelix");
   const framework = await Promise.all((await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).map((f) => readFile(join(from, f), "utf8")));
   const own = files.filter((f) => !/^\s*namespace platelix\b/m.test(f.text));
-  return [...worded, ...(types.ok ? [] : parse(types.out)), ...shape, ...styles(root, { bloods: own, sheets, pages, framework })];
+  return [...worded, ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...styles(root, { bloods: own, sheets, pages, framework })];
 }
 
 /** Blood's report, one finding for each error. What cannot be read is passed on whole. */
 function parse(text) {
   const found = [];
   for (const block of text.split(/^(?=\[\w+\] (?:rejected|unsupported) )/m)) {
-    const m = /^\[\w+\] (?:rejected|unsupported) ([\w ]+): ([^]*?)(?: \([^()]*\))? at ([^\s:]+):(\d+):\d+/.exec(block);
+    const m = /^\[\w+\] (?:rejected|unsupported) ([\w ]+): ([^]*?)(?: \([^()]*\))? at ((?:[A-Za-z]:(?=[\\/]))?[^\s:]+):(\d+):\d+/.exec(block);
     if (!m) continue;
     const hint = /^\s+hint: (.*)$/m.exec(block)?.[1];
     const [, code, , file, line] = m;
@@ -135,7 +138,7 @@ export async function trusted(root) {
   for (const path of await sources(root)) {
     const text = await readFile(path, "utf8");
     if (/^\s*namespace platelix\b/m.test(text)) continue;
-    text.split("\n").forEach((l, i) => { if (/\btrust_html_dangerously\b/.test(l.replace(/^\s*\/\/.*/, ""))) out.push({ file: relative(root, path), line: i + 1, source: l.trim() }); });
+    text.split("\n").forEach((l, i) => { if (/\btrust_html_dangerously\b/.test(l.replace(/^\s*\/\/.*/, ""))) out.push({ file: shown(root, path), line: i + 1, source: l.trim() }); });
   }
   return out;
 }
@@ -175,7 +178,7 @@ export function runtime(root, name = "platelix.js") {
 }
 
 /** Browser files that only some apps need. The build adds those that a script or page in public/ names. */
-export const PARTS = ["platelix-draw.js", "platelix-sound.js"];
+export const PARTS = ["platelix-draw.js", "platelix-sound.js", "platelix-islands.js", "platelix-plain.js"];
 
 async function wanted(pub) {
   let all = "";
@@ -188,8 +191,8 @@ export function offlineRuntime(root) { return join(dirname(runtime(root)), "offl
 
 /** The style sheets that sit beside Blood files, joined into one. */
 export async function sheet(root) {
-  const bloods = new Set(await sources(root)), all = (await sources(root, ".css")).filter((p) => beside(p, bloods)).sort();
-  return (await Promise.all(all.map(async (p) => `/* ${relative(root, p)} */\n${(await readFile(p, "utf8")).trim()}\n`))).join("\n");
+  const bloods = new Set(await sources(root)), all = (await sources(root, ".css")).filter((p) => beside(p, bloods)).sort((a, b) => (shown(root, a) < shown(root, b) ? -1 : 1));
+  return (await Promise.all(all.map(async (p) => `/* ${shown(root, p)} */\n${(await readFile(p, "utf8")).trim()}\n`))).join("\n");
 }
 
 const MADE = ["app.wasm", "platelix.js"];
@@ -232,6 +235,7 @@ export async function build(root, log = () => {}) {
     await mkdir(dirname(join(next, name)), { recursive: true });
     await writeFile(join(next, name), text);
   }
+  for (const name of PARTS) if ([...(site?.files.values() ?? [])].some((t) => t.includes(`src="/${name}`))) await cp(runtime(root, name), join(next, name));
   if (site) log([`${site.files.size - (site.files.has("sitemap.xml") ? 1 : 0)} pages as HTML`, ...site.notes].join("\n"));
   // Last, as it lists every file there is.
   if (apart) {
@@ -291,7 +295,7 @@ const PACKAGE = (name) => `Package {
     entry: "${name}.root"
     // Platelix is the copy in vendor/platelix. To follow a Git release instead, delete the
     // package.blood in that folder and its line in workspace.blood, and give this dependency:
-    //   source: .Git { url: "...", tag: "...", path: "pkg/platelix" }
+    //   source: .Git { url: "https://github.com/kiranvm143/platelix", tag: "vX.Y.Z", path: "pkg/platelix" }
     // Take platelix.js from the same release: the two must match.
     deps: [Dep { name: "platelix", caps: [] }]
     caps: []

@@ -4,3 +4,5 @@ node_modules/
 bench/out/
 bench/snapshot/
 *.wasm
+examples/worker/public/app.wasm
+examples/worker/public/platelix.js

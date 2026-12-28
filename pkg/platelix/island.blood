@@ -1,0 +1,212 @@
+namespace platelix
+
+// Islands: small apps on a page that has no app of its own. Their browser half is
+// `js/platelix-islands.js`. What a plain page can do without any WebAssembly is at the end, with
+// `js/platelix-plain.js`.
+
+/// When an island starts. Whichever it is, a press on it starts it at once, and is not lost.
+@derive(Eq)
+pub enum Wake {
+    /// As soon as the page is there.
+    Load
+    /// When the browser has nothing else to do.
+    Idle
+    /// Shortly before it comes into view. The best choice for most.
+    Seen
+    /// At the first press, key or visit of the cursor.
+    Touch
+    /// When something is sent to it with [[Cx.tell]].
+    Called
+    /// When a media query holds: `.Media("(min-width: 60rem)")`.
+    Media(str)
+}
+
+/// Every island begins its numbers here, times its place, so that no two on a page make the same `id`.
+const ISLAND_IDS: u32 = 4096
+
+/// A small app inside a page that `platelix build` or a server makes, such as a
+/// [[Site.plain_page]]: `v.island("cart", .Seen, cart.init, cart.app) { s, r => s.cart_id.clone() }`. The page shows it at once,
+/// and the browser loads and starts it when `wake` says.
+///
+/// `name` is the one it has in the app's `islands` function; see [[Islands.add]]. Its `init` reads
+/// what the closure gives with [[Cx.input]]; everyone can see that in the page. Later changes to it do not reach the island. In an app that runs as a whole, use [[View.component]].
+pub fn View.island<S, I>(mut v: View<S>, name: str, wake: Wake, init: fn(mut Cx) -> I, app: fn(mut View<I>) -> (), data: (S, mut Reader) -> str) {
+    let outer = v.open_el("div")
+    let node = if v.mode is .Build { v.named_element() } else { 0 }
+    let at = v.slot(node)
+    let _ = v.refresh(at, data)
+    if v.mode is .Build {
+        let data = v.scopes[v.scope.to_u64()].slots[at].last.clone()
+        assert name.len() > 0 && !name.contains("\n")
+        v.attr("data-island", name)
+        v.attr("data-place", "$node")
+        v.attr("data-with", data)
+        v.attr("data-wake", match wake { .Load => "load", .Idle => "idle", .Seen => "seen", .Touch => "touch", .Called => "called", .Media(query) => query.clone() })
+        let inner = View.numbered({ cx => init(mut cx) }, data, node * ISLAND_IDS)
+        inner.mount { v => app(mut v) }
+        let dom = Dom.new()
+        dom.apply(inner.frame().view_of())
+        // Written by the same code as the page, so it is as safe as that.
+        v.ops.id(OP_HTML, node)
+        v.ops.str("+${dom_html(dom)}")
+    }
+    v.close_el(outer)
+}
+
+/// The `<script>` that starts the islands of a page, for a server that makes its pages itself. Put it after the
+/// HTML if [[ServerPage]]`.islands` holds. `platelix build` does so by itself.
+pub fn island_script() -> str { "<script type=\"module\" src=\"/platelix-islands.js#start\"></script>" }
+
+/// The same for [[View.plain_tabs]], [[View.copy_button]] and [[View.theme_button]], if
+/// [[ServerPage]]`.helpers` holds.
+pub fn plain_script() -> str { "<script type=\"module\" src=\"/platelix-plain.js\"></script>" }
+
+// --- in the browser: which app an island is ---
+
+priv enum IslandWork {
+    Open { data: str, first: u32 }
+    Event { inner: u64, scope: u32, slot: u32, status: u32, input: str }
+    Done
+}
+
+/// Goes through the islands of an app to find one by its name. See [[Islands.add]].
+pub struct Islands {
+    priv name: str
+    priv work: IslandWork
+    priv inner: u64
+    priv frame: Vec<u8>
+}
+
+/// An island that is open: its name, and the app itself.
+priv struct Island { name: str, inner: u64, frame: Vec<u8> }
+
+/// An app names its islands once, in a function of its own:
+///
+/// `pub fn islands(mut all: platelix.Islands) { all.add("cart", cart.init, cart.app); all.add("poll", poll.init, poll.app) }`
+pub fn Islands.add<S: std.Storable>(mut all: Islands, name: str, init: fn(mut Cx) -> S, app: fn(mut View<S>) -> ()) {
+    if all.name != name { return }
+    match std.mem.replace(mut all.work, .Done) {
+        .Done => {}
+        .Open { data, first } => {
+            let v = View.numbered({ cx => init(mut cx) }, data, first)
+            v.mount { v => app(mut v) }
+            all.frame = v.frame().view_of().to_vec()
+            all.inner = std.hot.box_new<View<S>>(move v)
+        }
+        .Event { inner, scope, slot, status, input } => {
+            let .Some(v) = std.hot.try_box_take<View<S>>(inner) else { return }
+            v.event(scope, slot, status, input) { v => app(mut v) }
+            all.frame = v.frame().view_of().to_vec()
+            let _ = std.hot.try_box_put<View<S>>(inner, move v)
+        }
+    }
+}
+
+/// For `exports.blood`: is this what an island starts from?
+pub fn is_island(data: str) -> bool { data.starts_with("\u{1}") }
+
+/// For `exports.blood`: open an island. Answers 0 if `islands` has none of that name.
+pub fn open_island(data: str, islands: fn(mut Islands) -> ()) -> u64 {
+    let parts = data.split("\n")
+    if !is_island(data) || parts.len() < 3 { return 0 }
+    let head = parts[0].len() + parts[1].len() + 2
+    let place: u32 = std.num.parse_u32(parts[1]) ?? 0
+    let all = Islands { name: parts[0][1..].clone(), work: .Open { data: data[head..].clone(), first: (place & 0xF_FFFF) * ISLAND_IDS }, inner: 0, frame: [] }
+    islands(mut all)
+    if all.inner == 0 { return 0 }
+    std.hot.box_new<Island>(Island { name: all.name.clone(), inner: all.inner, frame: all.frame.clone() })
+}
+
+/// For `exports.blood`: an event in an island. Answers the length of the changes.
+pub fn island_event(handle: u64, scope: u32, slot: u32, status: u32, input: str, islands: fn(mut Islands) -> ()) -> u32 {
+    let .Some(island) = std.hot.try_box_take<Island>(handle) else { return 0 }
+    let all = Islands { name: island.name.clone(), work: .Event { inner: island.inner, scope: scope, slot: slot, status: status, input: input.clone() }, inner: 0, frame: [] }
+    islands(mut all)
+    let n = all.frame.len().to_u32()
+    island.frame = std.mem.take(mut all.frame)
+    let _ = std.hot.try_box_put<Island>(handle, move island)
+    n
+}
+
+/// For `exports.blood`: copy an island's changes out. Answers their full length.
+pub fn island_frame(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(island) = std.hot.try_box_take<Island>(handle) else { return 0 }
+    let n = island.frame.len()
+    if n <= out.len() { let _ = std.slice.copy_bytes(mut out, island.frame.view_of()) }
+    let _ = std.hot.try_box_put<Island>(handle, move island)
+    n.to_u32()
+}
+
+// --- from one island to another ---
+
+/// Send `text` to every island called `island` on this page, or to all with "". One that has not started
+/// yet gets it when it does. JavaScript on the page can hear it as the event `platelix-tell` of `document`, and
+/// send the same.
+pub fn Cx.tell(mut cx: Cx, island: str, text: str) { cx.do_in_browser("tell", "", island, text, "") }
+
+/// Something was sent to this island with [[Cx.tell]]. `cx.input()` is the text.
+pub fn View.on_told<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+told", run) }
+
+// --- without any WebAssembly ---
+
+/// Tabs on a page that has no app: `v.plain_tabs("Install", ["Linux", "macOS"]) { v, i => ... }` makes
+/// what is under each. They work with the arrow keys. In an app, use [[View.tabs]].
+pub fn View.plain_tabs<S>(mut v: View<S>, label: str, names: Vec<str>, panel: (mut View<S>, u64) -> ()) {
+    let outer = v.open_el("div")
+    let first = v.named_element()
+    v.attr("data-plain", "tabs")
+    let row = v.open_el("div")
+    v.attr("class", "tabs")
+    v.attr("role", "tablist")
+    v.attr("aria-label", label)
+    // platelix: fixed
+    for i in 0..names.len() {
+        let b = v.open_el("button")
+        v.attr("type", "button")
+        v.attr("role", "tab")
+        v.attr("id", "plain-$first-$i")
+        v.attr("aria-controls", "plain-$first-$i-panel")
+        v.attr("aria-selected", if i == 0 { "true" } else { "false" })
+        v.attr("tabindex", if i == 0 { "0" } else { "-1" })
+        v.text(names[i])
+        v.close_el(b)
+    }
+    v.close_el(row)
+    // platelix: fixed
+    for i in 0..names.len() {
+        let p = v.open_el("div")
+        v.attr("role", "tabpanel")
+        v.attr("id", "plain-$first-$i-panel")
+        v.attr("aria-labelledby", "plain-$first-$i")
+        v.attr("tabindex", "0")
+        if i > 0 { v.attr("hidden", "") }
+        panel(mut v, i)
+        v.close_el(p)
+    }
+    v.close_el(outer)
+}
+
+/// A button for a page that has no app, which copies what `read` gives. It says `label`, and `done` for two seconds
+/// after.
+///
+/// `v.copy_button("Copy", "Copied") { s, r => s.command.clone() }`
+pub fn View.copy_button<S>(mut v: View<S>, label: str, done: str, read: (S, mut Reader) -> str) {
+    let outer = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("data-plain", "copy")
+    v.bind("data-text", read)
+    v.attr("data-done", done)
+    v.attr("aria-live", "polite")
+    v.text(label)
+    v.close_el(outer)
+}
+
+/// A button for a page that has no app, which changes between light and dark and remembers it. It sets `color-scheme` and
+/// `data-theme` on `<html>`: write colours with `light-dark()`, as a media query does not follow it.
+pub fn View.theme_button<S>(mut v: View<S>, label: str) {
+    let outer = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("data-plain", "theme")
+    v.text(label)
+    v.close_el(outer)
+}

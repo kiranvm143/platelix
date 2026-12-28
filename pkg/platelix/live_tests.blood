@@ -1,0 +1,87 @@
+namespace platelix
+
+struct LiveDemo { pub n: Signal<u64>, pub said: Signal<str>, pub open: Signal<bool> }
+
+fn live_init(mut cx: Cx) -> LiveDemo {
+    cx.fetch("start", "/api/start")
+    cx.fetch("far", "https://example.com/x")
+    LiveDemo { n: cx.signal(0u64), said: cx.signal(cx.input()), open: cx.signal(true) }
+}
+
+fn live_app(mut v: View<LiveDemo>) {
+    v.main { v =>
+        v.on_server("news") { s, cx => cx.set(mut s.said, cx.input()) }
+        v.on_reply("start") { s, cx => cx.set(mut s.said, "${cx.status()} ${cx.input()}") }
+        v.on_reply("far") { s, cx => cx.set(mut s.said, "far ${cx.input()}") }
+        v.when({ s, r => r.get(s.open) }) { v =>
+            v.button { v =>
+                v.on_click { s, cx => cx.update(mut s.n) { n => n += 1 } }
+                v.show { s, r => "Clicked ${r.get(s.n)}" }
+            }
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.set(mut s.open, false) }
+            v.text("Close")
+        }
+        v.p { v => v.show { s, r => r.get(s.said) } }
+    }
+}
+
+/// Where a handler is, as a browser would learn it from the frame.
+fn place(l: Live<LiveDemo>, name: str, nth: u64) -> (u32, u32) {
+    let dom = Dom.new()
+    dom.apply(l.frame().view_of())
+    for h in dom.replies { if h.name == name { return (h.scope, h.slot) } }
+    let left = nth
+    for n in dom.nodes { for h in n.hooks {
+        if h.name != name { continue }
+        if left == 0 { return (h.scope, h.slot) }
+        left -= 1
+    } }
+    assert false
+    (0, 0)
+}
+
+test "an app on the server: the page, events and what they change" {
+    let l = Live.open(live_init, "Hello", live_app, true)
+    assert l.page().html.contains("Clicked 0") && l.page().html.contains("Hello")
+    let (scope, slot) = place(l, "click", 0)
+    let (_, close) = place(l, "click", 1)
+    assert l.event(scope, slot, 0, "", live_app)
+    assert std.text.from_utf8_lossy(l.frame().view_of()).contains("Clicked 1")
+    // Gone from the page, so out of reach too.
+    assert l.event(0, close, 0, "", live_app)
+    assert !l.event(scope, slot, 0, "", live_app)
+    assert l.frame().len() == 0
+    for (a, b) in [(0u32, 4_000_000_000u32), (4_000_000_000, 0), (77, 77)] { assert !l.event(a, b, 0, "", live_app) }
+}
+
+test "requests to this site stay on the server, and nobody else can answer them" {
+    let l = Live.open(live_init, "", live_app, true)
+    let (scope, slot) = place(l, "start", 0)
+    let (_, far) = place(l, "far", 0)
+    assert tally(l.frame().view_of(), OP_FETCH) == 1
+    let asked = l.requests()
+    assert asked.len() == 1 && asked[0].url == "/api/start" && l.requests().is_empty()
+    assert !l.event(scope, slot, 200, "made up", live_app)
+    l.answer("start", 200, "true", live_app)
+    assert std.text.from_utf8_lossy(l.frame().view_of()).contains("200 true")
+    assert !l.event(scope, slot, 200, "made up", live_app)
+    assert l.event(0, far, 200, "x", live_app)
+}
+
+test "without a server that answers, the browser asks" {
+    let l = Live.open(live_init, "", live_app, false)
+    let (scope, slot) = place(l, "start", 0)
+    assert tally(l.frame().view_of(), OP_FETCH) == 2 && l.requests().is_empty()
+    assert l.event(scope, slot, 200, "x", live_app)
+}
+
+test "only the server can tell" {
+    let l = Live.open(live_init, "", live_app, true)
+    let (scope, slot) = place(l, "told:news", 0)
+    assert !l.event(scope, slot, 0, "made up", live_app)
+    assert l.tell("news", "Rain", live_app)
+    assert std.text.from_utf8_lossy(l.frame().view_of()).contains("Rain")
+    assert !l.tell("sport", "x", live_app)
+}

@@ -343,7 +343,8 @@ pub fn View.disclosure<S>(mut v: View<S>, label: str, body: (mut View<S>) -> ())
 /// Set a CSS variable on the element, for what only the app knows, such as where something was dragged to:
 /// `v.css_var("--x") { s, r => "${r.get(s.x)}px" }`, with `translate: var(--x)` in the CSS. The value may
 /// hold letters, digits, spaces and `# % . , + - ( )`, and not `url`; anything else is left out. A server
-/// does not print it, so give the CSS a fallback.
+/// does not print it, as a strict content policy forbids styles in HTML, so give the CSS a fallback. On a
+/// page without any script, use `v.bind("style")`.
 pub fn View.css_var<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str) {
     assert name.starts_with("--")
     v.bind(name) { s, r => css_value(read(s, mut r)) }

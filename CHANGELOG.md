@@ -1,5 +1,46 @@
 # Release notes
 
+## 0.16.0
+
+Small apps on a plain page, whole apps on your server, and Cloudflare Workers.
+
+- **Apps that run on the server.** The same app can run on your server, once for each visitor. The browser gets the HTML, `platelix.js` and what changes, and never the app itself. Events run in order and once, typing is never undone by a late answer, and a page whose connection was lost comes back to the same state within a minute, or starts again and says so. There are limits on size, rate, idle time, memory and visitors, connections from other sites are refused, and an event for something that is not on the page runs nothing. `v.on_server` hears from the server. New: `platelix-live.js` for the page (2.9 KB gzipped) and `platelix-server.js` for Node 22 or later, without packages. `examples/live_server`.
+- **Cloudflare Workers.** `fn handle(req: platelix.WebRequest) -> platelix.WebAnswer` answers pages, forms, files and JSON, asks other servers, and sends parts later. `examples/worker` has the few lines of JavaScript and the `wrangler.toml`. It passes its tests in workerd, the program that Cloudflare runs, and has not run on Cloudflare itself.
+
+- An app on the server lives in one process. When that stops, its pages start again.
+- Every event travels to the server and back.
+- A browser can send any event for what is on the page, so check what matters on the server.
+
+**Islands**
+
+- **Small apps on a plain page.** `v.island("cart", .Seen, cart_init, cart) { s, r => ... }` in a `site.plain_page`, or in a page from your own server. The page is HTML, and the browser loads WebAssembly only when an island is wanted. A page where none is loads a script of 1.5 KB and nothing else.
+- **You choose when each starts**: with the page, when the browser is idle, when it comes into view, on a media query, at the first press or key, or when another island sends it something. A press that comes before it runs is not lost.
+- **`cx.tell` and `v.on_told`** send text from one island to another, and to and from scripts on the page.
+- One that fails leaves the others working.
+- All islands of an app are one file, since most of a small app is the framework: three are 42 KB with gzip, and would be 92 KB as three files.
+- `platelix check` names an island that the browser could not find, and `platelix build` stops at one on a page that runs as a whole.
+- `examples/islands` is a tea shop with three.
+
+**Without any WebAssembly**
+
+- **`v.plain_tabs`, `v.copy_button` and `v.theme_button`** work on plain pages with a script of 1 KB, added only where one of them is used.
+
+**On Windows**
+
+- `scripts/build-windows.ps1` builds and checks everything. Nobody has run it on Windows yet, so please tell us what happens.
+- `platelix check` reads Blood's messages with Windows line ends and drives, shows paths with `/`, and joins style sheets in the same order as elsewhere.
+
+Not done: islands in the inspector, a title or an address of their own, and islands inside a page that runs as a whole. Tried in Chromium only.
+
+**Also**
+
+- `platelix --version`, and what npm needs to carry Platelix.
+- The home page is now made with Platelix. `site/page` is a complete example of a page in Blood.
+
+Fixed: the README and the guide for agents denied things that 0.15 has, such as static sites and a way to insert HTML.
+
+Changed: `ServerPage` has two new fields, `islands` and `helpers`. Dialogs have other ids.
+
 ## 0.15.0
 
 Five large pieces at once: offline use, a date picker with a tree and a grid, static sites, graphics and sound, and all that a pointer can do.

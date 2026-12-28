@@ -1,0 +1,242 @@
+namespace platelix
+
+// An app that runs on the server for one visitor. The browser has `platelix.js` and applies the
+// frames; what happens there comes back as events. `js/platelix-server.js` carries both. Nothing
+// here is in a browser build of an app that runs in the browser.
+
+/// One visitor's app, running on the server. `js/platelix-server.js` keeps one for each, in an
+/// instance of WebAssembly of its own, through the three functions of `exports.blood`; a server
+/// written in Blood can keep them itself.
+///
+/// Whatever comes from a browser can be made up. [[Live.event]] runs only handlers that are on the
+/// page at that moment, but their input is whatever was sent.
+pub struct Live<S> {
+    priv v: View<S>
+    /// What may be sent to, by scope and slot.
+    priv hooks: Map<u64, LiveHook>
+    /// The keys of `hooks` that go when a node does.
+    priv held: Map<u32, Vec<u64>>
+    /// Kinds of request that the server has answered: the tag up to a ":".
+    priv ours: Vec<str>
+    /// Requests are answered here and not by the browser.
+    priv answers: bool
+    priv asked: Vec<Request>
+    priv frame: std.bytes.Bytes
+    /// What [[Live.call]] says.
+    priv said: std.bytes.Bytes
+}
+
+@derive(Copy, Eq)
+priv enum LiveFrom { Page, Reply, Server }
+
+priv struct LiveHook { from: LiveFrom, tag: str }
+
+/// Before the topic, in the tag of a [[View.on_server]].
+const TOLD: str = "told:"
+
+priv fn live_key(scope: u32, slot: u32) -> u64 { scope.to_u64() * 4_294_967_296 + slot.to_u64() }
+
+/// Start the app. With `answers`, what it asks of this site with [[Cx.fetch]] and the like comes out
+/// of [[Live.requests]] for the server to answer, and the browser never hears of it.
+pub fn Live.open<S>(init: (mut Cx) -> S, data: str, app: (mut View<S>) -> (), answers: bool) -> Live<S> {
+    let v = View.with_data(init, data)
+    v.mount(app)
+    let l = Live { v: move v, hooks: Map.new(), held: Map.new(), ours: [], answers: answers, asked: [], frame: std.bytes.Bytes.new(), said: std.bytes.Bytes.new() }
+    l.take()
+    l
+}
+
+/// The first page as HTML, for a visitor whose browser then takes it over. Call it before any event.
+pub fn Live.page<S>(l: Live<S>) -> ServerPage { server_page(l.frame.view_of()) }
+
+/// What has to change on the page since the last call of [[Live.event]], [[Live.answer]] or
+/// [[Live.tell]], and at first the whole page. Every frame must reach the browser once and in order.
+pub fn Live.frame<S>(l: Live<S>) -> view std.bytes.Bytes { l.frame }
+
+/// What came from the browser. False, and nothing has run, if there is no such handler on the page
+/// now, or if only the server may call it.
+pub fn Live.event<S>(mut l: Live<S>, scope: u32, slot: u32, status: u32, input: str, app: (mut View<S>) -> ()) -> bool {
+    l.frame.clear()
+    let from = match l.hooks.lookup(live_key(scope, slot)) { .Some(h) => h.from, .None => return false }
+    if from == .Server || (from == .Reply && l.is_ours(scope, slot)) { return false }
+    l.v.event(scope, slot, status, input, app)
+    l.take()
+    true
+}
+
+/// Answer a request from [[Live.requests]].
+pub fn Live.answer<S>(mut l: Live<S>, tag: str, status: u32, body: str, app: (mut View<S>) -> ()) {
+    let cut = tag.find(":") ?? 0
+    if l.reach(tag, status, body, app) || cut == 0 { return }
+    // A cache hears of every address, so the address goes along.
+    let _ = l.reach("${tag[..cut]}:*", status, "${tag[cut + 1..]}\n$body", app)
+}
+
+/// Tell the app something from the server, for [[View.on_server]]. False if nothing on the page
+/// listens for `topic` now.
+pub fn Live.tell<S>(mut l: Live<S>, topic: str, text: str, app: (mut View<S>) -> ()) -> bool { l.reach("$TOLD$topic", 0, text, app) }
+
+/// What the app has asked for and the server has to answer, once. Empty unless the app was opened
+/// with `answers`.
+pub fn Live.requests<S>(mut l: Live<S>) -> Vec<Request> { std.mem.replace(mut l.asked, []) }
+
+/// Runs when the server tells the app something with `tell(topic, text)`, such as what another
+/// visitor did; `cx.input()` is the text. Only for an app that runs on the server. A browser cannot
+/// call it.
+pub fn View.on_server<S>(mut v: View<S>, topic: str, run: (mut S, mut Cx) -> ()) { v.on_reply("$TOLD$topic", run) }
+
+priv fn Live.reach<S>(mut l: Live<S>, tag: str, status: u32, text: str, app: (mut View<S>) -> ()) -> bool {
+    l.frame.clear()
+    let at: Option<u64> = .None
+    for k in l.hooks.keys_view() { if l.hooks.lookup(k) is .Some(h) && h.from != .Page && h.tag == tag { at = .Some(k) } }
+    let .Some(key) = at else { return false }
+    l.v.event((key / 4_294_967_296).to_u32(), (key % 4_294_967_296).to_u32(), status, text, app)
+    l.take()
+    true
+}
+
+/// Is it the reply to a kind of request that the server answers?
+priv fn Live.is_ours<S>(l: Live<S>, scope: u32, slot: u32) -> bool {
+    let .Some(h) = l.hooks.lookup(live_key(scope, slot)) else { return false }
+    l.ours.contains(family(h.tag))
+}
+
+priv fn family(tag: str) -> str { tag[..tag.find(":") ?? tag.len()].clone() }
+
+/// Read what the app has just written: note who may be called, and keep back what the server answers.
+priv fn Live.take<S>(mut l: Live<S>) {
+    let b = l.v.frame().view_of()
+    let out = std.bytes.Bytes.new()
+    let asked: Vec<Request> = []
+    let c = DomCursor { at: 0 }
+    while c.at < b.len() {
+        let from = c.at
+        let op = b[from]
+        c.at += 1
+        match op {
+            OP_LISTEN | OP_ROUTE | OP_REPLY => {
+                let id = dom_u32(b, mut c)
+                let scope = dom_u32(b, mut c)
+                let key = live_key(scope, dom_u32(b, mut c))
+                let hook = if op == OP_REPLY {
+                    let tag = dom_str(b, mut c)
+                    LiveHook { from: if tag.starts_with(TOLD) { .Server } else { .Reply }, tag: move tag }
+                } else {
+                    if op == OP_LISTEN && dom_u32(b, mut c) == 0 { let _ = dom_str(b, mut c) }
+                    LiveHook { from: .Page, tag: "" }
+                }
+                l.hooks.insert(key, move hook)
+                let all = l.held.remove(id) ?? []
+                all.push(key)
+                l.held.insert(id, move all)
+            }
+            OP_FREE => {
+                let gone = l.held.remove(dom_u32(b, mut c)) ?? []
+                for key in gone { let _ = l.hooks.remove(key) }
+            }
+            OP_FETCH => {
+                let tag = dom_str(b, mut c)
+                let method = dom_str(b, mut c)
+                let url = dom_str(b, mut c)
+                let body = dom_str(b, mut c)
+                // A browser reads "/\\host" as another site too.
+                if l.answers && url.starts_with("/") && !url.starts_with("//") && !url.starts_with("/\\") {
+                    let kind = family(tag)
+                    if !l.ours.contains(kind) { l.ours.push(move kind) }
+                    asked.push(Request { tag: move tag, method: move method, url: move url, body: move body, headers: [] })
+                    continue
+                }
+            }
+            _ => {
+                // An op that ops.blood has and op_parts lacks.
+                let .Some((nums, names, strings)) = op_parts(op) else {
+                    assert false
+                    return
+                }
+                for _ in 0..nums { let _ = dom_u32(b, mut c) }
+                for _ in 0..names { if dom_u32(b, mut c) == 0 { let _ = dom_str(b, mut c) } }
+                for _ in 0..strings { let _ = dom_str(b, mut c) }
+                if op == OP_FLAG { c.at += 1 }
+            }
+        }
+        out.push_bytes(b[from..c.at])
+    }
+    l.frame = move out
+    for r in asked { l.asked.push(r.clone()) }
+}
+
+// --- for platelix-server.js ---
+
+/// Do one thing that `platelix-server.js` asks for. [[Live.said]] then has the answer. This is the
+/// whole of `platelix_call` in an app's `exports.blood`.
+pub fn Live.call<S>(mut l: Live<S>, asked: [u8], app: (mut View<S>) -> ()) {
+    let c = DomCursor { at: 1 }
+    let ok = true
+    match asked[0] {
+        'e' => {
+            let scope = dom_u32(asked, mut c)
+            let slot = dom_u32(asked, mut c)
+            let status = dom_u32(asked, mut c)
+            ok = l.event(scope, slot, status, dom_str(asked, mut c), app)
+        }
+        'a' => {
+            let status = dom_u32(asked, mut c)
+            let tag = dom_str(asked, mut c)
+            l.answer(tag, status, dom_str(asked, mut c), app)
+        }
+        't' => {
+            let topic = dom_str(asked, mut c)
+            ok = l.tell(topic, dom_str(asked, mut c), app)
+        }
+        _ => {}
+    }
+    l.said.clear()
+    l.said.push_byte(if ok { 1 } else { 0 })
+    let wait = l.requests()
+    l.said.push_u32_le(wait.len().to_u32())
+    for r in wait { for s in [r.tag.clone(), r.method.clone(), r.url.clone(), r.body.clone()] { say_to(mut l.said, s) } }
+    if asked[0] == 'p' {
+        let page = l.page()
+        for s in [page.html, page.head, page.html_attrs] { say_to(mut l.said, s) }
+    } else { l.said.push_bytes(l.frame.view_of()) }
+}
+
+fn say_to(mut out: std.bytes.Bytes, s: str) {
+    out.push_u32_le(s.len().to_u32())
+    out.push_str(s)
+}
+
+/// The answer to the last [[Live.call]], for `platelix_said`.
+pub fn Live.said<S>(l: Live<S>) -> view std.bytes.Bytes { l.said }
+/// What follows an op in a frame: how many numbers, then names, then strings. `OP_FLAG` has one more
+/// byte. `.None` for one that is not known here.
+fn op_parts(op: u8) -> Option<(u64, u64, u64)> {
+    .Some(match op {
+        OP_CLOSE => (0, 0, 0),
+        OP_OPEN => (0, 1, 0),
+        OP_ATTR => (0, 2, 0),
+        OP_TEXT | OP_NAME | OP_TITLE | OP_GO | OP_REPLACE | OP_FOCUS | OP_STOP | OP_SAY => (0, 0, 1),
+        OP_REF | OP_ANCHOR | OP_FRAG | OP_INSERT | OP_REMOVE | OP_FREE | OP_MODAL => (1, 0, 0),
+        OP_BEFORE => (2, 0, 0),
+        OP_LIVE_TEXT | OP_SET_TEXT | OP_VALUE | OP_TIMER | OP_HTML => (1, 0, 1),
+        OP_SET_ATTR => (1, 1, 1),
+        OP_FLAG | OP_UNSET_ATTR => (1, 1, 0),
+        OP_LISTEN => (3, 1, 0),
+        OP_ROUTE => (3, 0, 0),
+        OP_REPLY => (3, 0, 1),
+        OP_FETCH => (0, 0, 4),
+        OP_STREAM => (0, 0, 2),
+        OP_UPLOAD => (1, 0, 3),
+        OP_WIDGET => (1, 1, 1),
+        OP_META => (0, 0, 5),
+        OP_HEADER => (0, 0, 3),
+        OP_BROWSER => (0, 0, 5),
+        OP_READ => (0, 0, 1),
+        OP_SAVE | OP_COPY | OP_SOCKET | OP_SEND => (0, 0, 2),
+        OP_OUTBOX | OP_CLEAR => (0, 0, 0),
+        OP_LATER => (0, 0, 5),
+        OP_KEPT => (0, 0, 2),
+        OP_OWNER => (0, 0, 1),
+        _ => return .None,
+    })
+}

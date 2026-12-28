@@ -1,0 +1,121 @@
+namespace islands
+
+/// The page has no state: it is made once, when the app is built.
+pub struct State { at: str, teas: Vec<str> }
+
+pub fn site(content: str) -> platelix.Site {
+    let _ = content
+    let site = platelix.Site.new("")
+    site.plain_page("/", "")
+    site.plain_page("/about", "")
+    site
+}
+
+/// The small apps, by the name that `v.island` uses.
+pub fn islands(mut all: platelix.Islands) {
+    all.add("basket", basket_init, basket)
+    all.add("tea", tea_init, tea)
+    all.add("ask", ask_init, ask)
+}
+
+pub fn init(mut cx: platelix.Cx) -> State { State { at: cx.start().address.clone(), teas: ["Assam|120", "Nilgiri|140"] } }
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.title { s, _ => if s.at == "/about" { "About the tea shop" } else { "The tea shop" } }
+        v.when({ s, _ => s.at == "/about" }) { v =>
+            v.section { v =>
+                v.h1 { v => v.text("About") }
+                v.p { v => v.text("Nothing on this page is an app, so it loads no code.") }
+                v.a { v => v.attr("href", "/"); v.text("To the shop") }
+            }
+        }
+        v.when({ s, _ => s.at != "/about" }) { v => shop(mut v) }
+    }
+}
+
+fn shop(mut v: platelix.View<State>) {
+    v.section { v =>
+        v.h1 { v => v.text("The tea shop") }
+        v.theme_button("Light or dark")
+        v.island("basket", .Called, basket_init, basket) { _, _ => "" }
+        v.h2 { v => v.text("Tea") }
+        v.island("tea", .Touch, tea_init, tea) { s, _ => s.teas[0].clone() }
+        v.island("tea", .Seen, tea_init, tea) { s, _ => s.teas[1].clone() }
+        v.h2 { v => v.text("How to order from the command line") }
+        v.plain_tabs("Order from", ["Linux", "Windows"]) { v, i =>
+            let line = if i == 0 { "tea order assam" } else { "tea.exe order assam" }
+            v.pre { v => v.text(line) }
+            v.copy_button("Copy", "Copied") { _, _ => line.clone() }
+        }
+        v.h2 { v => v.text("Questions") }
+        v.island("ask", .Seen, ask_init, ask) { _, _ => "" }
+        v.a { v => v.attr("href", "/about/"); v.text("About") }
+    }
+}
+
+// --- the basket: starts when something is put in it ---
+
+pub struct Basket { lines: platelix.Signal<Vec<str>> }
+
+pub fn basket_init(mut cx: platelix.Cx) -> Basket { Basket { lines: cx.signal([]) } }
+
+pub fn basket(mut v: platelix.View<Basket>) {
+    v.p { v =>
+        v.attr("class", "basket")
+        v.attr("aria-live", "polite")
+        v.on_told { s, cx =>
+            let line = cx.input()
+            cx.update(mut s.lines) { all => all.push(line.clone()) }
+        }
+        v.show { s, r =>
+            let all = r.get(s.lines)
+            if all.len() == 0 { "Your basket is empty." } else { "In your basket: ${std.text.join(all, ", ")}." }
+        }
+    }
+}
+
+// --- one kind of tea: starts at the first press ---
+
+pub struct Tea { name: str, price: i64, count: platelix.Signal<i64> }
+
+pub fn tea_init(mut cx: platelix.Cx) -> Tea {
+    let parts = cx.input().split("|")
+    Tea { name: parts[0].clone(), price: if parts.len() > 1 { std.num.parse_i64(parts[1]) ?? 0 } else { 0 }, count: cx.signal(1) }
+}
+
+pub fn tea(mut v: platelix.View<Tea>) {
+    v.div { v =>
+        v.attr("class", "tea")
+        v.h3 { v => v.show { s, _ => s.name.clone() } }
+        v.p { v => v.show { s, r => "${r.get(s.count)} for ₹${r.get(s.count) * s.price}" } }
+        v.button { v =>
+            v.attr("type", "button")
+            v.bind("aria-label") { s, _ => "One more ${s.name}" }
+            v.on_click { s, cx => cx.update(mut s.count) { n => n += 1 } }
+            v.text("+")
+        }
+        v.button { v =>
+            v.attr("type", "button")
+            v.on_click { s, cx => cx.tell("basket", "${cx.peek(s.count)} ${s.name}") }
+            v.show { s, _ => "Add ${s.name}" }
+        }
+    }
+}
+
+// --- a question: a form with a check ---
+
+pub struct Ask { what: platelix.Field, sent: platelix.Signal<bool> }
+
+pub fn ask_init(mut cx: platelix.Cx) -> Ask { Ask { what: cx.field(""), sent: cx.signal(false) } }
+
+pub fn ask(mut v: platelix.View<Ask>) {
+    v.form { v =>
+        v.attr("novalidate", "")
+        v.derive { s, r, cx => cx.check(mut s.what, if r.text(s.what).trim().len() < 5 { "Write your question here." } else { "" }) }
+        v.on_submit { s, cx => if cx.passes(mut s.what) { cx.set(mut s.sent, true) } else { cx.focus_error() } }
+        v.field("Your question", { s, r => r.field(s.what) }, { s, cx => cx.enter(mut s.what) }) { _ => {} }
+        v.button { v => v.attr("type", "submit"); v.text("Send") }
+        v.p { v => v.attr("role", "status"); v.show { s, r => if r.get(s.sent) { "Thank you. We answer within a day." } else { "" } } }
+    }
+}

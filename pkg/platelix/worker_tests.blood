@@ -1,0 +1,62 @@
+namespace platelix
+
+fn put_pairs(mut out: std.bytes.Bytes, all: Vec<(str, str)>) {
+    out.push_u32_le(all.len().to_u32())
+    for (n, v) in all {
+        say_to(mut out, n)
+        say_to(mut out, v)
+    }
+}
+
+/// What platelix-server.js would send for a request.
+fn as_sent(method: str, path: str, headers: Vec<(str, str)>, body: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for s in [method.clone(), path.clone(), "a=1", "r4nd0m", ""] { say_to(mut out, s) }
+    out.push_u32_le(5)
+    out.push_u32_le(1)
+    put_pairs(mut out, headers)
+    put_pairs(mut out, [("KEY", "k-1")])
+    say_to(mut out, body)
+    out.push_u32_le(0)
+    out
+}
+
+fn says(b: std.bytes.Bytes, part: str) -> bool { std.text.from_utf8_lossy(b.view_of()).contains(part) }
+
+test "a request arrives whole, and the answer leaves" {
+    let out = web_call(as_sent("PUT", "/x", [("accept", "a/b")], "hi").view_of()) { r =>
+        WebAnswer.text(201, "text/plain", "${r.method} ${r.address()} ${r.header("Accept")} ${r.header("none")}. ${r.text()} ${r.setting("KEY")} ${r.now} ${r.random}")
+    }
+    assert says(out, "PUT /x?a=1 a/b . hi k-1 4294967301 r4nd0m")
+    assert out.view_of()[0] == 'a' && out.view_of()[1] == 201
+}
+
+test "a value cannot begin another header" {
+    let a = WebAnswer.redirect(303, "/a\r\nset-cookie: x=1").header("x-two\r\nx-three", "no").header("", "no").header("X-Name", "a\nb")
+    assert a.headers.len() == 2
+    let (_, to) = a.headers[0]
+    assert to == "/aset-cookie: x=1"
+    let (name, value) = a.headers[1]
+    assert name == "x-name" && value == "ab"
+}
+
+test "a form counts only from a page of this site" {
+    let post = as_sent("POST", "/f", [("host", "a.com"), ("origin", "https://a.com")], "q=one+two")
+    let out = web_call(post.view_of()) { r => WebAnswer.html(200, if r.form(100) is .Some(_) { "taken" } else { "refused" }) }
+    assert says(out, "taken")
+    for (site, origin) in [("", "https://b.com"), ("", ""), ("cross-site", "https://a.com")] {
+        let h: Vec<(str, str)> = [("host", "a.com"), ("origin", origin.clone()), ("sec-fetch-site", site.clone())]
+        let no = web_call(as_sent("POST", "/f", h, "q=1").view_of()) { r => WebAnswer.html(200, if r.form(100) is .Some(_) { "taken" } else { "refused" }) }
+        assert says(no, "refused")
+    }
+    let got = web_call(as_sent("GET", "/f", [("host", "a.com"), ("origin", "https://a.com")], "q=1").view_of()) { r => WebAnswer.html(200, if r.form(100) is .Some(_) { "taken" } else { "refused" }) }
+    assert says(got, "refused")
+}
+
+test "bytes, files, and what is asked of others" {
+    let b = WebAnswer.bytes(200, "image/png", [0, 255, 10])
+    assert b.body.len() == 3
+    assert WebAnswer.file().kind == 'f' && WebAnswer.proxy("https://x.example").kind == 'p'
+    let q = WebAnswer.ask([Request { tag: "", method: "GET", url: "https://x.example", body: "", headers: [] }], "next")
+    assert q.asks.len() == 1 && q.step == "next"
+}

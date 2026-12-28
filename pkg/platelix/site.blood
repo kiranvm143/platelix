@@ -39,6 +39,8 @@ priv struct SiteFile {
     head: str
     attrs: str
     script: str
+    islands: bool
+    helpers: bool
     needs: Vec<str>
 }
 
@@ -53,7 +55,7 @@ pub fn render_site<S>(site: Site, init: fn(mut Cx) -> S, app: fn(mut View<S>) ->
         let page = render_page({ cx => init(mut cx) }, data) { v => app(mut v) }
         out.pages.push(SiteFile {
             address: p.address.clone(), plain: p.plain, live: page.live, html: page.html.clone(), head: page.head.clone(),
-            attrs: page.html_attrs.clone(), script: data_script(data), needs: page.needs.clone(),
+            attrs: page.html_attrs.clone(), script: data_script(data), islands: page.islands, helpers: page.helpers, needs: page.needs.clone(),
         })
     }
     std.json.encode(out)

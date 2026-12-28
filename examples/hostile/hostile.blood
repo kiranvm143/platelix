@@ -7,6 +7,10 @@ pub fn init(mut cx: platelix.Cx) -> State {
     State { x: cx.signal((try std.json.decode<str>(cx.start().data)).ok() ?? "") }
 }
 
+fn isle_init(mut cx: platelix.Cx) -> State { State { x: cx.signal(cx.input()) } }
+pub fn islands(mut all: platelix.Islands) { all.add("isle", isle_init, isle) }
+fn isle(mut v: platelix.View<State>) { v.p { v => v.bind("title") { s, r => r.get(s.x) }; v.show { s, r => r.get(s.x) } } }
+
 fn hit(mut v: platelix.View<State>, tag: str, attr: str) {
     v.el(tag) { v => v.bind(attr) { s, r => r.get(s.x) } }
     v.el(tag) { v => v.bind_opt(attr) { s, r => .Some(r.get(s.x)) } }
@@ -30,6 +34,8 @@ pub fn app(mut v: platelix.View<State>) {
         v.el("style") { v => v.show { s, r => r.get(s.x) } }
         v.trusted_html("div") { s, r => platelix.clean_html(r.get(s.x)) }
         v.trusted_html("div") { s, r => platelix.trust_html_dangerously(r.get(s.x)) }
+        v.island("isle", .Media("not all"), isle_init, isle) { s, r => r.get(s.x) }
+        v.copy_button("Copy", "Copied") { s, r => r.get(s.x) }
         v.p { v => v.css_var("--x") { s, r => r.get(s.x) } }
         hit(mut v, "a", "href")
         hit(mut v, "a", "ping")

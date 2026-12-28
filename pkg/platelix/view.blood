@@ -91,8 +91,12 @@ pub fn View.new<S>(init: (mut Cx) -> S) -> View<S> { View.with_data(init, "") }
 
 /// `init` can read `data` with `cx.input()`. Give the server and the browser the same data and
 /// they build the same page.
-pub fn View.with_data<S>(init: (mut Cx) -> S, data: str) -> View<S> {
+pub fn View.with_data<S>(init: (mut Cx) -> S, data: str) -> View<S> { View.numbered(init, data, 0) }
+
+/// The same, with signals numbered from `first`.
+fn View.numbered<S>(init: (mut Cx) -> S, data: str, first: u32) -> View<S> {
     let cx = Cx.new()
+    cx.next = first
     cx.input = data.clone()
     let state = init(mut cx)
     View<S> {

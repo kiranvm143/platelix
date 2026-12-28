@@ -1,0 +1,8 @@
+namespace hostile
+
+test "a page that is an app can have islands on other pages" {
+    let at = platelix_open(std.bytes.of_str("\u{1}isle\n1\n<b>x</b>").view_of())
+    let bytes: Vec<u8> = std.Vec.filled(4000, 0)
+    assert at != 0 && platelix_frame(at, mut bytes) > 0
+    assert std.text.from_utf8_lossy(bytes[..]).contains("<b>x</b>")
+}

@@ -1,0 +1,53 @@
+namespace platelix
+
+struct IsleOne { n: Signal<u64>, open: Signal<bool> }
+struct IsleTwo { text: Signal<str> }
+
+fn one_init(mut cx: Cx) -> IsleOne { IsleOne { n: cx.signal(std.num.parse_u64(cx.input()) ?? 0), open: cx.signal(true) } }
+fn one(mut v: View<IsleOne>) {
+    v.button { v => v.on_click { s, cx => cx.update(mut s.n) { n => n += 1 } }; v.show { s, r => "One ${r.get(s.n)}" } }
+    v.dialog("Same title", { s, r => r.get(s.open) }) { _ => {} }
+}
+fn two_init(mut cx: Cx) -> IsleTwo { IsleTwo { text: cx.signal(cx.input()) } }
+fn two(mut v: View<IsleTwo>) { v.p { v => v.show { s, r => r.get(s.text) } } }
+
+fn isles(mut all: Islands) {
+    all.add("one", one_init, one)
+    all.add("two", two_init, two)
+}
+
+struct Whole {}
+fn whole_init(mut cx: Cx) -> Whole { let _ = cx.input(); Whole {} }
+fn isle_page(mut v: View<Whole>) {
+    v.main { v =>
+        v.island("one", .Seen, one_init, one) { _, _ => "4" }
+        v.island("one", .Media("(min-width: 1px)"), one_init, one) { _, _ => "5" }
+        v.island("two", .Touch, two_init, two) { _, _ => "a\n\"b\"<script>" }
+    }
+}
+
+test "a server prints an island as it starts, and marks where it is" {
+    let page = render_page({ cx => whole_init(mut cx) }, "") { v => isle_page(mut v) }
+    assert page.islands && !page.helpers && !page.live
+    assert page.html.contains("data-island=\"one\"") && page.html.contains("data-wake=\"(min-width: 1px)\"") && page.html.contains("One 4") && page.html.contains("One 5")
+    assert page.html.contains("data-with=\"a\n&quot;b&quot;&lt;script&gt;\"") && !page.html.contains("<script")
+    assert island_script().contains("/platelix-islands.js") && plain_script().contains("/platelix-plain.js")
+    // Two of the same kind share no id.
+    let ids = [part.split("\"")[0].clone() for part in page.html.split(" id=\"")]
+    assert ids.len() == 3 && ids[1] != ids[2]
+}
+
+test "the browser opens an island by its name and its place" {
+    let page = render_page({ cx => whole_init(mut cx) }, "") { v => isle_page(mut v) }
+    let place = page.html.split("data-place=\"")[2].split("\"")[0].clone()
+    let at = open_island("\u{1}one\n$place\n5", isles)
+    assert at != 0
+    let bytes: Vec<u8> = std.Vec.filled(20_000, 0)
+    let n = island_frame(at, mut bytes)
+    let dom = Dom.new()
+    dom.apply(bytes[..n.to_u64()])
+    assert page.html.contains(dom_html(dom))
+    assert island_event(at, 0, 0, 0, "", isles) > 0
+    assert open_island("\u{1}none\n1\n", isles) == 0 && open_island("one", isles) == 0 && open_island("\u{1}one", isles) == 0
+    assert island_event(99, 0, 0, 0, "", isles) == 0
+}

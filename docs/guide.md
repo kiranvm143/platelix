@@ -963,6 +963,80 @@ let data = visit.data("/signup")                          // status 422: render_
 
 Files cannot be sent this way. A handler that needs an answer to a `GET` finds none, so give what it needs as data. `examples/signup` and `examples/signup_server` are a complete pair.
 
+## Apps that run on the server
+
+The same app can run on your server, once for each visitor. The browser then gets the HTML, `platelix.js` and what changes, but not the app, so its code, its keys and its data stay with you:
+
+```js
+import { forNode, live } from "./platelix-server.js";
+
+const guests = live(new WebAssembly.Module(readFileSync("dist/live_server.wasm")), {
+  data: (request) => JSON.stringify(book),               // what init reads with cx.start().data
+  who: (request) => userOf(request),                     // from your own signed cookie
+  answer: ({ method, url, body }, { who }) => ({ status: 200, body: "{}" }),
+});
+const handle = async (request) => (await guests.handle(request)) ?? pageOrFile(request);
+http.createServer(forNode(handle)).listen(4173);
+```
+
+`pageOrFile` is yours: it answers a page with `const { html, head } = await guests.page(request)`. In the page:
+
+```js
+import { mount } from "/platelix.js";
+import { live } from "/platelix-live.js";
+await mount(document.getElementById("app"), live());
+```
+
+`examples/live_server` is a complete one; copy its `exports.blood`. It needs Node 22 or later, or anything else with `Request` and `Response`, and no packages.
+
+- `cx.fetch` and `cx.request` to your own site go to `answer`, on the server. The browser never hears of them.
+- `guests.tell("entry", text)` runs `v.on_server("entry") { s, cx => ... cx.input() ... }` for every visitor whose page has it. `guests.tell("entry", text, (who) => who === "Asha")` chooses. In a test: `p.tell("entry", text)`.
+- Events run in order and once. What someone types is never undone by an answer that is late.
+- While the connection is away the element has `data-live="off"`, and what a person does waits. Within a minute they come back to the same state. After that the page starts again and says so.
+
+**What to know before you choose it.** Every click travels to the server and back, so a page is only as quick as the connection. Each visitor takes about a megabyte of memory or more, and their state lives in one process: it is gone when that stops, and with several processes a visitor has to reach the same one each time. An app that loops without end stops all visitors. Put a server in front for `https` and for limits on each address; it must not hold answers back.
+
+**What a browser can do.** Someone can send events by hand, so they can press a button that is hidden by a style or disabled, and send any text for a field, however long `maxlength` says. An event for something that is not on the page is refused. So look again, in the handler or in `answer`, at whatever matters. Ids are 256 random bits, a page of another site cannot connect, and a connection opened by one `who` is of no use to another.
+
+`limits` holds what one visitor and all together may use: `sessions` 500, `event` 64,000 bytes, `rate` 40 events a second with `burst` 200, `away` 60,000 ms without a connection, `idle` 30 minutes without an event, `backlog` 4,000,000 bytes that wait for the browser, and `memory` 64,000,000 bytes for each. `platelix-server.js` explains each.
+
+A server written in Blood can hold the app itself: `platelix.Live.open`, `event`, `answer`, `tell` and `frame`.
+
+## Cloudflare Workers
+
+A site's server can be a Blood function that takes a request and gives an answer:
+
+```blood
+pub fn handle(req: platelix.WebRequest) -> platelix.WebAnswer {
+    match req.path {
+        "/" => platelix.WebAnswer.page(signup.init, platelix.start_data(req.address(), ""), signup.app, "/style.css", "/start.js"),
+        "/api/hello" => platelix.WebAnswer.json(200, "{}"),
+        "/old" => platelix.WebAnswer.redirect(301, "/"),
+        _ => platelix.WebAnswer.file(),
+    }
+}
+```
+
+`WebAnswer.page` prints the app's first page, with headers that let no foreign script run. `WebAnswer.file` is the file at that address from the site's static files. `req.form(10_000)` reads a form, if it was sent from a page of this site. `.header("set-cookie", ...)` adds a header, and nothing in it can begin another.
+
+A handler cannot wait. It says what it needs, and is called again with it:
+
+- `WebAnswer.ask([request], "got")` asks other servers. The next call has `req.step == "got"` and `req.answers`. A status of 0 is no answer.
+- `answer.then("rest", 300)` sends this now and calls again in 300 ms with `req.step == "rest"`, for a slow part or for `text/event-stream`. Compression may hold small parts back.
+- `WebAnswer.proxy(url)` passes the request on. Cookies and `authorization` stay behind unless you add them. Do not let a visitor choose the host.
+
+A few lines of JavaScript give it to Cloudflare:
+
+```js
+import module from "./worker.wasm";
+import { worker } from "./platelix-server.js";
+export default worker(module, { settings: ["RATES", "RATES_KEY"] });
+```
+
+Only the settings named there reach `req.setting("RATES_KEY")`. `examples/worker` has all of it, with `wrangler.toml` and `build.sh`. The same handler runs in Node: `http.createServer(forNode((request) => site.fetch(request, env)))`.
+
+It passes its tests in workerd, the program that Cloudflare runs. **It has not run on Cloudflare itself.** Requests share one instance, so keep nothing about a visitor in it. There are no bindings such as KV or D1 yet, except through your own JavaScript. An app that runs on the server for each visitor would need a Durable Object there, which nobody has tried.
+
 ## Static sites
 
 `platelix build` can write pages as HTML files, for any host that serves a folder. Name them in a function next to `init` and `app`:
@@ -999,6 +1073,83 @@ The build stops if an address would leave the folder, share a file with another,
 - What is in a page's data can be read by anyone who opens it. Give each page only what it shows.
 
 `examples/site` is a complete one.
+
+## Islands
+
+An island is a small app on a page that is otherwise plain HTML: a basket, a search box or a form in an article. The page shows at once, and the browser loads WebAssembly only when an island is wanted. If none is, it loads only a script of 1.5 KB. When most of a page is interactive, use `site.page` instead, which runs the whole page as one app.
+
+```blood
+// In the view of a page made with site.plain_page:
+v.island("basket", .Called, basket_init, basket) { _, _ => "" }
+v.island("tea", .Seen, tea_init, tea) { s, _ => s.teas[0].clone() }
+
+// Beside init and app: every island by its name, for the browser.
+pub fn islands(mut all: platelix.Islands) {
+    all.add("basket", basket_init, basket)
+    all.add("tea", tea_init, tea)
+}
+```
+
+An island has a state, an `init` and a view of its own, like any app. The closure at the end gives it text to begin with, which its `init` reads with `cx.input()`. That text is in the page, where anyone can read it. The same island may be on a page many times.
+
+| It starts | |
+| --- | --- |
+| `.Load` | As soon as the page is there |
+| `.Idle` | When the browser has nothing else to do |
+| `.Seen` | Shortly before it scrolls into view |
+| `.Media("(min-width: 60rem)")` | When the media query holds |
+| `.Touch` | At the first press or key in it |
+| `.Called` | When another island sends it something |
+
+Whichever you choose, a press starts it at once. That press is kept and done as soon as the island runs, and so is a form that was sent. Text already typed stays.
+
+**Sending to each other.** `cx.tell("basket", text)` sends text to every island of that name, or to all with `""`. The other reads it in `v.on_told { s, cx => ... cx.input() ... }`. An island that has not started gets it when it does. A script on the page can take part: it is the event `platelix-tell` on `document`, with `{ to, text }` as `detail`. In a test, `p.tell(text)` sends to the island that is open.
+
+**When one fails**, the others go on, and the error is in the console. What it showed stays there.
+
+### The exports of an app with islands
+
+If all pages are plain, `app/exports.blood` opens islands and nothing else, and the page itself stays out of the WebAssembly:
+
+```blood
+@export("platelix_open")
+pub fn platelix_open(data: [u8]) -> u64 { platelix.open_island(std.text.from_utf8_lossy(data), islands) }
+
+@export("platelix_event")
+pub fn platelix_event(handle: u64, scope: u32, slot: u32, status: u32, input: [u8]) -> u32 {
+    platelix.island_event(handle, scope, slot, status, std.text.from_utf8_lossy(input), islands)
+}
+
+@export("platelix_frame")
+pub fn platelix_frame(handle: u64, mut out: [u8]) -> u32 { platelix.island_frame(handle, mut out) }
+
+@export("platelix_root")
+pub fn root() -> u32 { 1 }
+```
+
+If other pages run as a whole, keep the file from `platelix new` and add three lines, as `examples/hostile/exports.blood` does: `if platelix.is_island(text) { return platelix.open_island(text, islands) }` at the top of the first function, and `island_event` and `island_frame` in place of `return 0` in the `else` of the other two.
+
+### Good to know
+
+- All islands are in one `app.wasm`, loaded once. Most of a small app is the framework, which they then share. The three in `examples/islands` are 42 KB together with gzip; as three files they would be 92 KB.
+- `platelix build` and `platelix dev` add the script. To give options, such as your own words for `stopped`, write `public/islands.js`, which is then used instead: `import { start } from "/platelix-islands.js"; start({ stopped: "Try again" })`. The options are those of `mount`.
+- A server that makes its pages itself adds `platelix.island_script()` after the HTML if `ServerPage.islands` holds, and `platelix.plain_script()` if `helpers` holds.
+- An island has no address or title of its own: leave routes, `v.title` and `v.language` to the page. On a page that runs as a whole, use `v.component`; `platelix build` stops at an island there.
+- `platelix check` names an island that is missing from `islands`. The inspector does not show islands yet.
+
+### Without any WebAssembly
+
+Three things work on a plain page with a script of 1 KB, which is added only if one of them is there:
+
+```blood
+v.plain_tabs("Order from", ["Linux", "Windows"]) { v, i => v.pre { v => v.text(lines[i]) } }
+v.copy_button("Copy", "Copied") { s, r => s.command.clone() }
+v.theme_button("Light or dark")
+```
+
+The tabs work with the arrow keys, and show everything when JavaScript is off. The theme button sets `color-scheme` on `<html>` and remembers it, so write colours with `light-dark()`; a media query does not follow the button.
+
+`examples/islands` has all of this.
 
 ## Seeing why something ran
 

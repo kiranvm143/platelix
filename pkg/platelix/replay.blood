@@ -437,35 +437,7 @@ fn page_part(b: [u8], mut out: std.bytes.Bytes) -> bool {
         let from = c.at
         let op = b[from]
         c.at += 1
-        // Numbers, then names, then strings.
-        let (nums, names, strings): (u64, u64, u64) = match op {
-            OP_CLOSE => (0, 0, 0),
-            OP_OPEN => (0, 1, 0),
-            OP_ATTR => (0, 2, 0),
-            OP_TEXT | OP_NAME | OP_TITLE | OP_GO | OP_REPLACE | OP_FOCUS | OP_STOP | OP_SAY => (0, 0, 1),
-            OP_REF | OP_ANCHOR | OP_FRAG | OP_INSERT | OP_REMOVE | OP_FREE | OP_MODAL => (1, 0, 0),
-            OP_BEFORE => (2, 0, 0),
-            OP_LIVE_TEXT | OP_SET_TEXT | OP_VALUE | OP_TIMER | OP_HTML => (1, 0, 1),
-            OP_SET_ATTR => (1, 1, 1),
-            OP_FLAG | OP_UNSET_ATTR => (1, 1, 0),
-            OP_LISTEN => (3, 1, 0),
-            OP_ROUTE => (3, 0, 0),
-            OP_REPLY => (3, 0, 1),
-            OP_FETCH => (0, 0, 4),
-            OP_STREAM => (0, 0, 2),
-            OP_UPLOAD => (1, 0, 3),
-            OP_WIDGET => (1, 1, 1),
-            OP_META => (0, 0, 5),
-            OP_HEADER => (0, 0, 3),
-            OP_BROWSER => (0, 0, 5),
-            OP_READ => (0, 0, 1),
-            OP_SAVE | OP_COPY | OP_SOCKET | OP_SEND => (0, 0, 2),
-            OP_OUTBOX | OP_CLEAR => (0, 0, 0),
-            OP_LATER => (0, 0, 5),
-            OP_KEPT => (0, 0, 2),
-            OP_OWNER => (0, 0, 1),
-            _ => return false,
-        }
+        let .Some((nums, names, strings)) = op_parts(op) else { return false }
         for _ in 0..nums { let _ = dom_u32(b, mut c) }
         for _ in 0..names { if dom_u32(b, mut c) == 0 { let _ = dom_str(b, mut c) } }
         for _ in 0..strings { let _ = dom_str(b, mut c) }

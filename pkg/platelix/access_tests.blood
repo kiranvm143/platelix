@@ -24,5 +24,5 @@ test "a dialog opens over the page, named by its title, and goes when dismissed"
     assert tally(v.frame().view_of(), OP_REMOVE) == 1
     assert tally(v.frame().view_of(), OP_SAY) == 1
     let html = render_html({ cx => Ask { open: cx.signal(true) } }, ask_page)
-    assert html.contains("aria-labelledby=\"dialog-4\"") && html.contains("<h2 id=\"dialog-4\">Remove it?</h2>")
+    assert html.contains("aria-labelledby=\"dialog-5\"") && html.contains("<h2 id=\"dialog-5\">Remove it?</h2>")
 }

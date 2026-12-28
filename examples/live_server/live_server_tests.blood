@@ -1,0 +1,17 @@
+namespace live_server
+
+test "a message is written, and what others write arrives" {
+    let p = platelix.Page.open(init, app, "/")
+    p.expect("200 left")
+    p.fill("Your message", "Hello")
+    p.expect("195 left")
+    p.press("Write")
+    p.answer("/api/entries", 422, "Too short.")
+    p.expect("Too short.")
+    p.press("Write")
+    p.answer("/api/entries", 200, "")
+    p.expect("200 left")
+    p.server_says("entry", std.json.encode(Entry { id: 1, name: "Asha", text: "Hi" }))
+    p.server_says("entry", std.json.encode(Entry { id: 2, name: "Binu", text: "Good" }))
+    p.expect("Binu: Good")
+}

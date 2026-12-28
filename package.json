@@ -1,7 +1,8 @@
 {
   "name": "platelix",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "The Blood UI framework agents get right the first time",
+  "keywords": ["blood", "blood-lang", "ui", "framework", "web", "wasm", "webassembly", "cli"],
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
   "author": "Kiran Markad",
@@ -21,7 +22,10 @@
     ".": "./js/platelix.js",
     "./draw": "./js/platelix-draw.js",
     "./sound": "./js/platelix-sound.js",
-    "./offline": "./js/offline.js"
+    "./islands": "./js/platelix-islands.js",
+    "./offline": "./js/offline.js",
+    "./live": "./js/platelix-live.js",
+    "./server": "./js/platelix-server.js"
   },
   "files": [
     "cli",
@@ -30,6 +34,8 @@
     "pkg/platelix",
     "!pkg/platelix/*_tests.blood",
     "examples/todo/exports.blood",
+    "examples/live_server/exports.blood",
+    "examples/worker/exports.blood",
     "docs/PLATELIX.md",
     "docs/PLATELIX-API.md",
     "LICENSE-MIT",

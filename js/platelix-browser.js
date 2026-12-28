@@ -55,6 +55,13 @@ export function open({ at, root, send, reply, choose, refused }) {
       // A picture or a link would start a drag of the browser's own.
       n.addEventListener("dragstart", (e) => { if (downs.size) e.preventDefault(); });
     },
+    // What `platelix-islands.js` brings, and has kept until now.
+    "+told"(n, tell) {
+      const host = n.closest("[data-island]");
+      if (!host) return;
+      (host.$hears ??= []).push(tell);
+      for (const text of host.$mail?.splice(0) ?? []) tell(text);
+    },
     "+hover"(n, tell) {
       let from = [0, 0];
       const moves = calm((e) => tell(pointer(n, "move", e, from)));
@@ -197,6 +204,7 @@ export function open({ at, root, send, reply, choose, refused }) {
     fullscreen: (tag, id) => attempt(tag, () => (id ? find(id).requestFullscreen() : document.exitFullscreen())),
     share: (tag, title, text, url) => attempt(tag, () => navigator.share({ ...(title && { title }), ...(text && { text }), ...(url && { url: new URL(url, location.href).href }) })),
     fonts: (tag) => attempt(tag, () => document.fonts.ready),
+    tell(tag, to, text) { document.dispatchEvent(new CustomEvent("platelix-tell", { detail: { to, text } })); },
     broadcast(tag, topic, text) { channel(topic).postMessage(text); },
     popover(tag, id, what) { const n = find(id); if (n?.popover && n.matches(":popover-open") !== (what === "show")) n.togglePopover(); },
   };

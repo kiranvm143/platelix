@@ -1,0 +1,5 @@
+test "a click counts" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Clicked 0 times")
+    p.expect("Clicked 1 times")
+}

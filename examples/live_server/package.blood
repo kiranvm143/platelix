@@ -1,0 +1,10 @@
+/// A guest book that runs on the server, one app for each visitor. The browser gets no app at all.
+Package {
+    name: "live_server"
+    src: "."
+    entry: "live_server.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

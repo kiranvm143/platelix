@@ -1,0 +1,14 @@
+pub struct State {
+    pub count: platelix.Signal<u64>
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.button { v =>
+        v.on_click { s, cx =>
+            cx.update(mut s.count) { n => n += 1 }
+        }
+        v.show { s, r =>
+            "Clicked ${r.get(s.count)} times"
+        }
+    }
+}

@@ -1,0 +1,14 @@
+name = "platelix-example"
+main = "dist/worker.mjs"
+compatibility_date = "2026-09-01"
+
+# The site's files. The worker comes first, so that it can add headers.
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+SHOP = "https://shop.example"
+RATES = "https://rates.example"
+# RATES_KEY is a secret: wrangler secret put RATES_KEY

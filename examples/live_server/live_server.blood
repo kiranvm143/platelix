@@ -1,0 +1,78 @@
+namespace live_server
+
+@derive(std.Json, Eq)
+pub struct Entry { pub id: u64, pub name: str, pub text: str }
+
+pub struct State {
+    pub entries: platelix.Signal<Vec<Entry>>
+    pub text: platelix.Signal<str>
+    pub problem: platelix.Signal<str>
+    /// Entries written while this page was open.
+    pub fresh: platelix.Signal<u64>
+    pub newest: platelix.Signal<bool>
+}
+
+/// The server gives what is in the book, as JSON.
+pub fn init(mut cx: platelix.Cx) -> State {
+    let entries: Vec<Entry> = []
+    if (try std.json.decode<Vec<Entry>>(cx.start().data)) is .Ok(all) { entries = all.clone() }
+    State { entries: cx.signal(move entries), text: cx.signal(""), problem: cx.signal(""), fresh: cx.signal(0u64), newest: cx.signal(false) }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.title { s, r => if r.get(s.fresh) == 0 { "Guest book" } else { "Guest book (${r.get(s.fresh)} new)" } }
+        v.h1 { v => v.text("Guest book") }
+        v.on_server("entry") { s, cx =>
+            if (try std.json.decode<Entry>(cx.input())) is .Ok(e) {
+                cx.update(mut s.entries) { all => all.push(e.clone()) }
+                cx.update(mut s.fresh) { n => n += 1 }
+            }
+        }
+        v.on_reply("write") { s, cx => if cx.ok() { cx.set(mut s.text, "") } else { cx.set(mut s.problem, cx.input()) } }
+        v.form { v =>
+            v.on_submit { s, cx =>
+                cx.set(mut s.problem, "")
+                cx.request("write", "POST", "/api/entries", std.json.encode(cx.peek(s.text)))
+            }
+            v.label { v =>
+                v.text("Your message ")
+                v.input { v =>
+                    v.attr("maxlength", "200")
+                    v.value { s, r => r.get(s.text) }
+                    v.on_input { s, cx =>
+                        cx.set(mut s.text, cx.input())
+                        cx.set(mut s.problem, "")
+                    }
+                }
+            }
+            v.button { v => v.text("Write") }
+            v.p { v =>
+                v.attr("role", "status")
+                v.show { s, r => if r.get(s.problem).len() > 0 { r.get(s.problem) } else { "${200 - std.num.min(200, r.get(s.text).len())} left" } }
+            }
+        }
+        v.label { v =>
+            v.input { v =>
+                v.attr("type", "checkbox")
+                v.flag("checked") { s, r => r.get(s.newest) }
+                v.on_change { s, cx => cx.set(mut s.newest, cx.input() == "true") }
+            }
+            v.text(" Newest first")
+        }
+        v.ul { v =>
+            v.each({ s, r =>
+                let ids = [e.id for e in r.get(s.entries)]
+                if r.get(s.newest) { ids.reverse() }
+                ids
+            }) { v, id =>
+                v.li { v =>
+                    v.show { s, r =>
+                        for e in r.get(s.entries) { if e.id == id { return "${e.name}: ${e.text}" } }
+                        ""
+                    }
+                }
+            }
+        }
+    }
+}

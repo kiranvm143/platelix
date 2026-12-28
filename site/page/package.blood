@@ -1,0 +1,10 @@
+/// Prints the home page of Platelix, which is made with Platelix. Its one argument is the figures of
+/// the benchmark, a line for each: name, ours, theirs and the unit, with "|" between.
+Package {
+    name: "homepage"
+    src: "."
+    entry: "homepage.main"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: [.Stdio, .Env]
+    test_caps: []
+}

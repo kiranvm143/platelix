@@ -184,6 +184,9 @@ pub fn Page.set_media<S: std.Storable>(mut p: Page<S>, query: str, matches: bool
     p.everywhere("+media $query", if matches { "true" } else { "false" }, "v.on_media(\"$query\")")
 }
 
+/// Something is sent to this island with `cx.tell`. What it sends itself is in [[Page.did]].
+pub fn Page.tell<S: std.Storable>(mut p: Page<S>, text: str) needs { std.test.Asserts } { p.everywhere("+told", text, "v.on_told") }
+
 /// Another tab of the app calls `cx.broadcast`.
 pub fn Page.broadcast<S: std.Storable>(mut p: Page<S>, topic: str, text: str) needs { std.test.Asserts } {
     p.everywhere("+tabs $topic", text, "v.on_broadcast(\"$topic\")")

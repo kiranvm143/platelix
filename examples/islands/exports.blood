@@ -1,0 +1,19 @@
+namespace islands
+
+// For an app whose pages are all plain: the browser runs its islands and nothing else, so the page
+// itself is not in the WebAssembly.
+
+@export("platelix_open")
+pub fn platelix_open(data: [u8]) -> u64 { platelix.open_island(std.text.from_utf8_lossy(data), islands) }
+
+@export("platelix_event")
+pub fn platelix_event(handle: u64, scope: u32, slot: u32, status: u32, input: [u8]) -> u32 {
+    platelix.island_event(handle, scope, slot, status, std.text.from_utf8_lossy(input), islands)
+}
+
+/// Copy the last frame out. Answers its full length, so a short buffer can be grown and retried.
+@export("platelix_frame")
+pub fn platelix_frame(handle: u64, mut out: [u8]) -> u32 { platelix.island_frame(handle, mut out) }
+
+@export("platelix_root")
+pub fn root() -> u32 { 1 }

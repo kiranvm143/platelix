@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p dist
-[ $# -gt 0 ] || set -- todo shop signup site pages ranking kit log motion stream files connect steady languages offline board office draw stress hostile
+[ $# -gt 0 ] || set -- todo shop signup site pages ranking kit log motion stream files connect steady languages offline islands live worker board office draw stress hostile
 # `blood build` alone turns code that fails the check into a crash at run time.
 blood check
 case " $* " in *" shop "*) blood build shop_server.main -o dist/shop_server;; esac
@@ -12,6 +12,7 @@ case " $* " in *" stream "*) blood build stream_server.main -o dist/stream_serve
 case " $* " in *" connect "*) blood build connect_server.main -o dist/connect_server;; esac
 case " $* " in *" languages "*) blood build languages_server.main -o dist/languages_server;; esac
 case " $* " in *" hostile "*) blood build hostile_server.main -o dist/hostile_server;; esac
+case " $* " in *" live "*) set -- $(echo " $* " | sed "s/ live / live_server /");; esac
 for app in "$@"; do
   blood build "$app.root" -o "dist/$app.wasm" --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
 done

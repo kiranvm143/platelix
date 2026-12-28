@@ -30,6 +30,8 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `GridStep`: What a person did in a grid that the app must act on. Columns count from 1.
 - `Grid`: The state of a `View.grid`.
 - `GridView`: What a `View.grid` needs to know.
+- `Wake`: When an island starts. Whichever it is, a press on it starts it at once, and is not lost.
+- `Islands`: Goes through the islands of an app to find one by its name. See `Islands.add`.
 - `Picker`: The state of a `View.menu` or a `View.combobox`.
 - `PickerView`: What a `View.menu` or a `View.combobox` shows. Fields: `id: str`, `text: str`, `offered: Vec<str>`, `open: bool`, `at: u64`, `error: str`.
 - `Order`: Which column a table is sorted by, and which way.
@@ -37,6 +39,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Toasts`: Short messages that show over the page for a while.
 - `Toast`: One message. It goes by itself, unless it offers something to press. Fields: `id: u64`, `text: str`, `action: str`.
 - `ToastsView`: What a `View.toasts` shows. Fields: `id: str`, `all: Vec<Toast>`, `label: str`, `close: str`.
+- `Live`: One visitor's app, running on the server. `js/platelix-server.js` keeps one for each, in an instance of WebAssembly of its own, through the three functions of `exports.blood`; a server written in Blood can keep them itself.  Whatever comes from a browser can be made up. `Live.event` runs only handlers that are on the page at that moment, but their input is whatever was sent.
 - `LongList`: The state of a `View.long_list` or `View.long_rows`.
 - `LongView`: The rows of a long list that exist now. Fields: `keys: Vec<u64>`, `places: Vec<u64>`, `before: str`, `after: str`, `total: u64`, `held: u64`, `held_top: str`, `go: str`.
 - `Names`: The names of signals. A signal knows only its number, so its name is the way to it from the app's state, such as `books[3].read`.
@@ -52,7 +55,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Sounds`: What an app plays, and how loud. Make it with `Cx.sounds`, and put one `View.sounds` in the app.
 - `SoundsView`: What a `View.sounds` plays.
 - `Sound`: A sound, and how to play it: `Sound.file("/hit.mp3").volume(0.5)` or `Sound.tone(440.0, 200)`. Give it to `Cx.play`.
-- `ServerPage`: A page a server has rendered, and what it is still waiting for. Fields: `html: str`, `head: str`, `needs: Vec<str>`, `html_attrs: str`, `live: bool`.
+- `ServerPage`: A page a server has rendered, and what it is still waiting for. Fields: `html: str`, `head: str`, `needs: Vec<str>`, `html_attrs: str`, `live: bool`, `islands: bool`, `helpers: bool`.
 - `Start`: What a page starts from when a server or a static build has made it: its address, the app's own data, and what was in a form that was sent without JavaScript. Read it with `Cx.start`. Fields: `address: str`, `data: str`, `problem: str`, `form: Vec<StartField>`.
 - `StartField`: One field of a form that came back. A password is never in here. Fields: `name: str`, `text: str`, `error: str`.
 - `TreeNode`: One entry of a tree. Fields: `id: u64`, `parent: u64`, `text: str`, `more: bool`.
@@ -68,6 +71,9 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Numerals`: How a language writes whole numbers. Fields: `zero: u32`, `sep: str`, `first: u64`, `rest: u64`, `least: u64`, `minus: str`.
 - `DateStyle`: How a language writes a date: `{d}`, `{dd}`, `{m}`, `{mm}`, `{name}`, `{y}` and `{yy}` in a text. Fields: `pattern: str`, `months: Vec<str>`.
 - `Date`: A day of the Gregorian calendar. Months count from 1. Fields: `year: u32`, `month: u32`, `day: u32`.
+- `WebRequest`: A request to a server, and what has come of it so far. Fields: `method: str`, `path: str`, `query: str`, `headers: Vec<(str, str)>`, `body: std.bytes.Bytes`, `settings: Vec<(str, str)>`, `now: u64`, `random: str`, `step: str`, `answers: Vec<WebReply>`.
+- `WebReply`: What another server has answered. Status 0 is no answer at all.
+- `WebAnswer`: What to answer.
 
 ## `v`: building the page
 
@@ -112,7 +118,7 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
 - `v.disclosure(label: str, body: (mut View<S>) -> ())`  
   A line that shows and hides what is below it. It is a `<details>`, so it works before the app has started, and the browser's own search opens it.
 - `v.css_var(name: str, read: (S, mut Reader) -> str)`  
-  Set a CSS variable on the element, for what only the app knows, such as where something was dragged to: `v.css_var("--x") { s, r => "${r.get(s.x)}px" }`, with `translate: var(--x)` in the CSS. The value may hold letters, digits, spaces and `# % . , + - ( )`, and not `url`; anything else is left out. A server does not print it, so give the CSS a fallback.
+  Set a CSS variable on the element, for what only the app knows, such as where something was dragged to: `v.css_var("--x") { s, r => "${r.get(s.x)}px" }`, with `translate: var(--x)` in the CSS. The value may hold letters, digits, spaces and `# % . , + - ( )`, and not `url`; anything else is left out. A server does not print it, as a strict content policy forbids styles in HTML, so give the CSS a fallback. On a page without any script, use `v.bind("style")`.
 - `v.date_picker(label: str, read: (S, mut Reader) -> DateView, act: (mut S, mut Cx) -> ())`  
   A field for a date, which can be typed, and a button that opens a calendar.  `v.date_picker("Due", { s, r => r.date_picker(s.due) }) { s, cx => let _ = cx.pick_date(mut s.due) }`  In the calendar the arrow keys move by a day or a week, Home and End to the ends of the week, and Page Up and Page Down by a month.
 - `v.widget(name: str, read: (S, mut Reader) -> str, body: (mut View<S>) -> ())`  
@@ -157,6 +163,16 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Enter in a field, or the form's button. Goes on the `v.form`. The page is not reloaded.
 - `v.on_keydown(run: (mut S, mut Cx) -> ())`  
   `cx.input()` is the key, such as "ArrowDown".
+- `v.island(name: str, wake: Wake, init: fn(mut Cx) -> I, app: fn(mut View<I>) -> (), data: (S, mut Reader) -> str)`  
+  A small app inside a page that `platelix build` or a server makes, such as a `Site.plain_page`: `v.island("cart", .Seen, cart.init, cart.app) { s, r => s.cart_id.clone() }`. The page shows it at once, and the browser loads and starts it when `wake` says.  `name` is the one it has in the app's `islands` function; see `Islands.add`. Its `init` reads what the closure gives with `Cx.input`; everyone can see that in the page. Later changes to it do not reach the island. In an app that runs as a whole, use `View.component`.
+- `v.on_told(run: (mut S, mut Cx) -> ())`  
+  Something was sent to this island with `Cx.tell`. `cx.input()` is the text.
+- `v.plain_tabs(label: str, names: Vec<str>, panel: (mut View<S>, u64) -> ())`  
+  Tabs on a page that has no app: `v.plain_tabs("Install", ["Linux", "macOS"]) { v, i => ... }` makes what is under each. They work with the arrow keys. In an app, use `View.tabs`.
+- `v.copy_button(label: str, done: str, read: (S, mut Reader) -> str)`  
+  A button for a page that has no app, which copies what `read` gives. It says `label`, and `done` for two seconds after.  `v.copy_button("Copy", "Copied") { s, r => s.command.clone() }`
+- `v.theme_button(label: str)`  
+  A button for a page that has no app, which changes between light and dark and remembers it. It sets `color-scheme` and `data-theme` on `<html>`: write colours with `light-dark()`, as a media query does not follow it.
 - `v.menu(label: str, items: Vec<str>, read: (S, mut Reader) -> PickerView, act: (mut S, mut Cx) -> ())`  
   A button that opens a list of things to do.  `v.menu("Actions", ["Rename", "Delete"], { s, r => r.picker(s.actions) }) { s, cx => if cx.pick(mut s.actions) is .Some(item) { ... } }`  Works with the arrow keys, Home, End, Escape and first letters.
 - `v.combobox(label: str, read: (S, mut Reader) -> PickerView, act: (mut S, mut Cx) -> ())`  
@@ -169,6 +185,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A `<th>` with a button that sorts by its column. Tells screen readers which way it is sorted.  `v.sort_heading("Price", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }`  `cx.input()` is the label, for a handler that keeps the order somewhere else.
 - `v.toasts(read: (S, mut Reader) -> ToastsView, act: (mut S, mut Cx) -> ())`  
   Where the messages show. Put one in the app, last in `v.main`.  `v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => if cx.toasted(mut s.toasts) is .Some(id) { ... } }`  They wait while the pointer or the cursor is on them.
+- `v.on_server(topic: str, run: (mut S, mut Cx) -> ())`  
+  Runs when the server tells the app something with `tell(topic, text)`, such as what another visitor did; `cx.input()` is the text. Only for an app that runs on the server. A browser cannot call it.
 - `v.scroll_area(label: str, body: (mut View<S>) -> ())`  
   A part of the page that scrolls by itself, called `label`. `kit.css` makes it at most 70% of the window tall.
 - `v.long_list(read: (S, mut Reader) -> LongView, act: (mut S, mut Cx) -> (), row: (mut View<S>, u64) -> ())`  
@@ -461,6 +479,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The handler of a `View.grid`.  `match cx.grid_step(mut s.stock) { .Some(.Edit { row, column }) => ..., .Some(.Save { row, column, text }) => ..., .None => {} }`
 - `cx.grid_follow(g: Grid, mut rows: LongList)`  
   After `Cx.grid_step`, when the rows are a long list: see that the row a key led to exists.  `cx.grid_follow(s.stock, mut s.log)`
+- `cx.tell(island: str, text: str)`  
+  Send `text` to every island called `island` on this page, or to all with "". One that has not started yet gets it when it does. JavaScript on the page can hear it as the event `platelix-tell` of `document`, and send the same.
 - `cx.picker(start: str) -> Picker`  
   A closed one. `start` is the text a combobox begins with; use "" for a menu.
 - `cx.typed(p: Picker) -> str`  
@@ -811,6 +831,18 @@ What `make` makes has a name, and `draw` uses it.
   The day of the week: 0 for Sunday to 6 for Saturday.
 - `date_text(day: Date) -> str`  
   "2026-12-28", which sorts by date and which `date_of` reads.
+- `island_script() -> str`  
+  The `<script>` that starts the islands of a page, for a server that makes its pages itself. Put it after the HTML if `ServerPage``.islands` holds. `platelix build` does so by itself.
+- `plain_script() -> str`  
+  The same for `View.plain_tabs`, `View.copy_button` and `View.theme_button`, if `ServerPage``.helpers` holds.
+- `is_island(data: str) -> bool`  
+  For `exports.blood`: is this what an island starts from?
+- `open_island(data: str, islands: fn(mut Islands) -> ()) -> u64`  
+  For `exports.blood`: open an island. Answers 0 if `islands` has none of that name.
+- `island_event(handle: u64, scope: u32, slot: u32, status: u32, input: str, islands: fn(mut Islands) -> ()) -> u32`  
+  For `exports.blood`: an event in an island. Answers the length of the changes.
+- `island_frame(handle: u64, mut out: [u8]) -> u32`  
+  For `exports.blood`: copy an island's changes out. Answers their full length.
 - `matching(options: Vec<str>, text: str) -> Vec<str>`  
   Those of `options` that contain `text`, whatever the capitals.
 - `address(path: str, key: str, value: str) -> str`  
@@ -851,6 +883,8 @@ What `make` makes has a name, and `draw` uses it.
   A date as a language writes it.
 - `pick_language(codes: Vec<str>, wanted: str) -> u64`  
   The place in `codes` of the best one for `wanted`, which may be a browser's list of languages.
+- `web_call(b: [u8], handle: (WebRequest) -> WebAnswer) -> std.bytes.Bytes`  
+  Answer what `platelix-server.js` sends. This is the whole of `platelix_web` in a worker's `exports.blood`.
 
 ## `Names`: what `p.watch` gives you, to name signals
 
@@ -889,6 +923,8 @@ The page an app shows, used by the names a person sees.
   Give the window another size, or the person other settings, for `v.follow_screen`. Nothing is known of them before this is called.
 - `p.set_media(query: str, matches: bool)`  
   The answer to the media query of a `v.on_media`.
+- `p.tell(text: str)`  
+  Something is sent to this island with `cx.tell`. What it sends itself is in `Page.did`.
 - `p.broadcast(topic: str, text: str)`  
   Another tab of the app calls `cx.broadcast`.
 - `p.drop_file(name: str, file: str, size: u64, kind: str)`  
@@ -965,6 +1001,8 @@ The page an app shows, used by the names a person sees.
   Answer the oldest waiting request to exactly `url`. When a GET and a POST to one address are both waiting, say which: `p.answer("POST /api/items", 422, "")`. Status 0 is no answer at all. There are no automatic retries here: the app hears this answer.
 - `p.push_event(url: str, data: str)`  
   Send a server-sent event on the connection to `url`.
+- `p.server_says(topic: str, text: str)`  
+  Tell the app something from the server, for `View.on_server`.
 - `p.wait(ms: u32)`  
   Let `ms` pass, so that timers from `Cx.after` run.
 - `p.crash()`  

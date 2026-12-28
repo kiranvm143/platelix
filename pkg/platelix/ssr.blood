@@ -28,6 +28,10 @@ pub struct ServerPage {
     pub html_attrs: str
     /// Whether anything on the page waits for an event, such as a click.
     pub live: bool
+    /// Whether there are islands on it, which need [[island_script]].
+    pub islands: bool
+    /// Whether it has tabs or buttons that need [[plain_script]].
+    pub helpers: bool
 }
 
 /// Like [[render_with]], for a server that sends slow answers later, down the same connection.
@@ -36,8 +40,13 @@ pub struct ServerPage {
 pub fn render_page<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ()) -> ServerPage {
     let v = View.with_data(init, data)
     v.mount(view)
+    server_page(v.frame().view_of())
+}
+
+/// The page that a first frame builds.
+fn server_page(frame: [u8]) -> ServerPage {
     let dom = Dom.new()
-    dom.apply(v.frame().view_of())
+    dom.apply(frame)
     let needs: Vec<str> = []
     let title = ""
     let metas: Vec<DomMeta> = []
@@ -46,8 +55,10 @@ pub fn render_page<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ())
         if a is .Title { text } { title = text.clone() }
         dom_meta(mut metas, a)
     }
-    ServerPage { live: dom.nodes.any({ n => n.hooks.len() > 0 || n.widget.is_some() }), html_attrs: dom_language_attrs(dom), html: dom_html(dom), head: head_html(title, metas), needs: move needs }
+    ServerPage { islands: dom_has(dom, "data-island"), helpers: dom_has(dom, "data-plain"), live: dom.nodes.any({ n => n.hooks.len() > 0 || n.widget.is_some() }), html_attrs: dom_language_attrs(dom), html: dom_html(dom), head: head_html(title, metas), needs: move needs }
 }
+
+priv fn dom_has(dom: Dom, name: str) -> bool { dom.nodes.any({ n => n.attrs.any({ a => a.name == name }) }) }
 
 priv fn head_html(title: str, metas: Vec<DomMeta>) -> str {
     let out = ""

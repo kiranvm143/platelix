@@ -13,7 +13,7 @@ pub fn View.dialog<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool,
     v.when(open) { v =>
         let around = v.open_el("dialog")
         if v.mode is .Build {
-            let name = "dialog-${v.named_element()}"
+            let name = "dialog-${v.cx.next + v.named_element()}"
             let title = v.kept[v.kept.len() - 1].clone()
             v.modal()
             v.attr("class", "dialog")

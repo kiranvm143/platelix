@@ -1,0 +1,62 @@
+namespace worker
+
+/// The sign-up page as a Worker. It works before its script has arrived, and without it.
+pub fn handle(req: platelix.WebRequest) -> platelix.WebAnswer {
+    match req.path {
+        "/" | "/welcome" => page(200, platelix.start_data(req.address(), "")),
+        "/signup" => posted(req),
+        "/api/signup" => api(req),
+        "/slow" => slow(req),
+        "/rates" => rates(req),
+        "/shop" => platelix.WebAnswer.proxy("${req.setting("SHOP")}/list?${req.query}"),
+        "/old" => platelix.WebAnswer.redirect(301, "/"),
+        _ => platelix.WebAnswer.file().header("cache-control", "public, max-age=3600"),
+    }
+}
+
+fn page(status: u32, data: str) -> platelix.WebAnswer {
+    platelix.WebAnswer.page(signup.init, data, signup.app, "/style.css", "/start.js").status(status)
+}
+
+/// The form as a browser without JavaScript sends it.
+fn posted(req: platelix.WebRequest) -> platelix.WebAnswer {
+    let .Some(form) = req.form(10_000) else { return platelix.WebAnswer.html(403, "This form cannot be taken.") }
+    let visit = platelix.Visit.open(signup.init, platelix.start_data("/", ""), signup.app)
+    if !visit.post("/signup", form) { return platelix.WebAnswer.html(404, "There is no such form.") }
+    if visit.request() is .Some(ask) {
+        let (status, said) = create(ask.body)
+        if status == 200 { return platelix.WebAnswer.redirect(303, "/welcome").header("set-cookie", "session=${req.random}; HttpOnly; Secure; SameSite=Lax; Path=/") }
+        visit.answer(status, said)
+    }
+    page(422, visit.data("/signup"))
+}
+
+/// The same, as the app sends it.
+fn api(req: platelix.WebRequest) -> platelix.WebAnswer {
+    if req.method != "POST" || !platelix.same_origin(req.header("sec-fetch-site"), req.header("origin"), req.header("host")) { return platelix.WebAnswer.json(403, "{}") }
+    let (status, said) = create(req.text())
+    platelix.WebAnswer.json(status, said)
+}
+
+fn create(json: str) -> (u32, str) {
+    if json.contains("\"taken@example.com\"") { return (422, "{\"field\":\"email\",\"message\":\"That address already has an account.\"}") }
+    (200, "{}")
+}
+
+/// A page whose last part takes longer.
+fn slow(req: platelix.WebRequest) -> platelix.WebAnswer {
+    match req.step {
+        "" => platelix.WebAnswer.html(200, "<!doctype html><title>Slow</title><p>First").then("last", 300),
+        _ => platelix.WebAnswer.html(200, "<p>Last"),
+    }
+}
+
+/// What another server says, asked with a key that no visitor sees.
+fn rates(req: platelix.WebRequest) -> platelix.WebAnswer {
+    if req.step.is_empty() {
+        let url = "${req.setting("RATES")}/today"
+        return platelix.WebAnswer.ask([platelix.Request { tag: "", method: "GET", url: move url, body: "", headers: ["authorization: Bearer ${req.setting("RATES_KEY")}"] }], "got")
+    }
+    if req.answers[0].status != 200 { return platelix.WebAnswer.json(502, "{\"error\":\"No rates today.\"}") }
+    platelix.WebAnswer.json(200, req.answers[0].text())
+}

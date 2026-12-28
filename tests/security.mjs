@@ -10,6 +10,8 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { siteFiles } from "../cli/site.mjs";
+import { serve } from "../examples/live_server/serve.mjs";
+import { forNode, worker } from "../js/platelix-server.js";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const at = (p) => fileURLToPath(new URL("../" + p, import.meta.url));
 const ATTACKS = [
@@ -47,6 +49,8 @@ const server = http.createServer((q, r) => {
   if (u.searchParams.has("policy")) head["content-security-policy"] = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'unsafe-inline'";
   if (u.searchParams.has("build")) {
     const site = JSON.parse(execFileSync(at("dist/hostile_server"), [file, "build"], { encoding: "utf8" }));
+    // A build refuses an island on a page that runs as a whole. Here its HTML is what matters.
+    for (const page of site.pages) page.islands = false;
     return r.writeHead(200, head).end(siteFiles(site, plain).files.get("index.html"));
   }
   if (u.searchParams.has("form")) {
@@ -102,7 +106,7 @@ try {
           if (e.localName === "script") bad.push("script element");
           for (const at of e.attributes) {
             if (/^on/i.test(at.name) || at.name === "srcdoc") bad.push(at.name);
-            if (/^\s*(javascript|vbscript):/i.test(at.value.replace(/[\u0000-\u0020]/g, "")) && !["class", "title", "value", "lang", "data-lang"].includes(at.name)) bad.push(`${e.localName} ${at.name}`);
+            if (/^\s*(javascript|vbscript):/i.test(at.value.replace(/[\u0000-\u0020]/g, "")) && !["class", "title", "value", "lang", "data-lang", "data-with", "data-text"].includes(at.name)) bad.push(`${e.localName} ${at.name}`);
           }
         }
         return { hacked: window.hacked, bad, count: document.querySelectorAll("#app *").length };
@@ -114,6 +118,57 @@ try {
     if (blocked.length) fail("only the browser's policy stopped it");
     if (errors.length) fail(`error: ${errors[0]}`);
     page.off("pageerror", onError); page.off("console", onLog);
+  }
+
+  // --- an app on the server, and a page from a Worker: every attack at once ---
+  const files = { "/start.js": "examples/worker/public/start.js", "/style.css": "examples/worker/public/style.css", "/platelix.js": "js/platelix.js", "/app.wasm": "dist/signup.wasm" };
+  const TYPES = { js: "text/javascript", css: "text/css", wasm: "application/wasm" };
+  for (const policy of [true, false]) {
+    const guest = serve(), it = worker(new WebAssembly.Module(readFileSync(at("dist/worker.wasm"))), {
+      files: (q) => { const f = files[new URL(q.url).pathname]; return f && new Response(readFileSync(at(f)), { headers: { "content-type": TYPES[f.split(".").pop()] } }); },
+    });
+    const work = http.createServer(forNode((q) => it.fetch(q, {}))), sites = [];
+    for (const s of [guest.server, work]) {
+      if (!policy) s.prependListener("request", (_, r) => { const head = r.writeHead; r.writeHead = (status, all) => head.call(r, status, all?.map((v, i) => (all[i - 1] === "content-security-policy" ? "" : v))); });
+      await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+      sites.push(`http://127.0.0.1:${s.address().port}`);
+    }
+    const context = await browser.newContext(), page = await context.newPage(), wrong = [];
+    page.on("pageerror", (e) => wrong.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error" && !/favicon|422/.test(m.text() + m.location().url)) wrong.push(m.text()); });
+    const look = async (where) => {
+      tried++;
+      const seen = await page.evaluate(() => ({ hacked: window.hacked, bad: document.querySelectorAll("#app script, #app img, #app svg, #app iframe, [onload], [onerror], [onmouseover]").length }));
+      if (seen.hacked || seen.bad || wrong.length) failed.push(`${where}, policy ${policy}: ${JSON.stringify(seen)} ${wrong[0] ?? ""}`);
+      wrong.length = 0;
+    };
+    const ready = async () => { for (let i = 0; i < 200; i++) { if (await page.evaluate("window.app?.tookOver") !== undefined) return; await page.waitForTimeout(25); } throw new Error("the page did not start"); };
+    // In the first HTML, then in what arrives over the open connection.
+    ATTACKS.forEach((text, i) => guest.book.push({ id: 100 + i, name: text, text }));
+    await page.goto(`${sites[0]}/?q=${encodeURIComponent(ATTACKS[0])}`);
+    await ready();
+    await look("guest book, first page");
+    ATTACKS.forEach((text, i) => guest.guests.tell("entry", JSON.stringify({ id: 1000 + i, name: text, text })));
+    await page.waitForFunction((n) => document.querySelectorAll("li").length > n, 2 * ATTACKS.length).catch(() => page.waitForTimeout(500));
+    assert.ok(await page.locator("li").count() > 2 * ATTACKS.length, "every message arrived");
+    await look("guest book, told");
+    // Sent back by the Worker in the field it came from, and in the page's data.
+    for (const text of ATTACKS) {
+      await page.goto(`${sites[1]}/?q=${encodeURIComponent(text)}`);
+      await page.evaluate((email) => {
+        const f = document.createElement("form");
+        Object.assign(f, { method: "post", action: "/signup" });
+        for (const [name, value] of Object.entries({ email, password: "short" })) f.append(Object.assign(document.createElement("textarea"), { name, value }));
+        document.body.append(f);
+        return void setTimeout(() => f.submit());
+      }, text);
+      await page.waitForURL("**/signup");
+      await ready();
+      await look(`worker, ${JSON.stringify(text)}`);
+    }
+    await context.close();
+    guest.guests.close();
+    for (const s of [guest.server, work]) { s.close(); s.closeAllConnections(); }
   }
 } finally { await browser.close(); server.close(); }
 if (failed.length) { console.log(failed.join("\n")); console.log(`${failed.length} problems in ${tried} pages`); process.exit(1); }

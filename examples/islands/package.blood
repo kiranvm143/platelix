@@ -1,0 +1,10 @@
+/// A shop's page with small apps on it, and none for the page itself.
+Package {
+    name: "islands"
+    src: "."
+    entry: "islands.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

@@ -1,8 +1,8 @@
 // Checks class names between Blood and CSS. `card.css` beside `card.blood` belongs to it alone:
 // each class in it must be used there, and no other file may use it. That keeps styles apart
 // without changing a name, so what is written is what the browser's inspector shows.
-import { basename, dirname, join, relative } from "node:path";
-import { tokenize } from "./lint.mjs";
+import { basename, dirname, join } from "node:path";
+import { shown as place, tokenize } from "./lint.mjs";
 
 /** The selectors of a style sheet, as `{ text, line, top, classes }`; `top` is not inside another rule. */
 export function selectors(css) {
@@ -122,7 +122,7 @@ export const beside = (path, bloods) => bloods.has(path.replace(/\.css$/, ".bloo
  * own Blood source, and `pages` the HTML files, whose `<style>` counts too.
  */
 export function styles(root, { bloods, sheets, pages, framework }) {
-  const found = [], say = (code, path, line, message, fix) => found.push({ code: `platelix_${code}`, file: relative(root, path), line, message, fix });
+  const found = [], say = (code, path, line, message, fix) => found.push({ code: `platelix_${code}`, file: place(root, path), line, message, fix });
   const paths = new Set(bloods.map((b) => b.path)), ours = new Set(framework.flatMap((t) => uses(t).sure.map((u) => u.name)));
   const everywhere = new Set(ours), owner = new Map(), local = [];
   for (const { path, text } of sheets) {
@@ -149,7 +149,7 @@ export function styles(root, { bloods, sheets, pages, framework }) {
     for (const [c, line] of mine) {
       // Adjusting a class of the framework or of the whole page inside one's own is fine.
       if (everywhere.has(c)) { mine.delete(c); continue; }
-      if (owner.has(c)) say("class_twice", path, line, `.${c} is also in ${relative(root, owner.get(c))}, and the two would mix.`, "Rename one of them, or move it to public/style.css if both files use it.");
+      if (owner.has(c)) say("class_twice", path, line, `.${c} is also in ${place(root, owner.get(c))}, and the two would mix.`, "Rename one of them, or move it to public/style.css if both files use it.");
       else owner.set(c, path);
     }
   }
@@ -169,7 +169,7 @@ export function styles(root, { bloods, sheets, pages, framework }) {
       const at = local.filter((l) => [...l.mine.keys()].some((c) => matches(name, c))).map((l) => l.path);
       if (at.includes(own) || name === "\0") continue;
       const shown = name.replaceAll("\0", "${...}");
-      if (at.length) say("class_elsewhere", path, line, `.${shown} belongs to ${relative(root, at[0])}.`, "Use the component from that file, or move the class to public/style.css if both need it.");
+      if (at.length) say("class_elsewhere", path, line, `.${shown} belongs to ${place(root, at[0])}.`, "Use the component from that file, or move the class to public/style.css if both need it.");
       else {
         const like = nearest(name, [...everywhere, ...[...owner].filter(([, p]) => p === own).map(([c]) => c)]);
         say("class_unknown", path, line, `no style sheet has a class .${shown}.${like ? ` Did you mean .${like}?` : ""}`,

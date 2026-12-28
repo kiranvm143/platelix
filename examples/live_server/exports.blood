@@ -1,0 +1,31 @@
+namespace live_server
+
+// The functions `js/platelix-server.js` calls, for an app that runs on the server. Only the names
+// `State`, `init` and `app` matter to it.
+
+@export("platelix_live")
+pub fn platelix_live(data: [u8], answers: u32) -> u64 {
+    std.hot.box_new<platelix.Live<State>>(platelix.Live.open(init, std.text.from_utf8_lossy(data), app, answers == 1))
+}
+
+@export("platelix_call")
+pub fn platelix_call(handle: u64, asked: [u8]) -> u32 {
+    let .Some(l) = std.hot.try_box_take<platelix.Live<State>>(handle) else { return 0 }
+    l.call(asked, app)
+    let n = l.said().len().to_u32()
+    let _ = std.hot.try_box_put<platelix.Live<State>>(handle, move l)
+    n
+}
+
+/// Copy the answer of the last call out.
+@export("platelix_said")
+pub fn platelix_said(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(l) = std.hot.try_box_take<platelix.Live<State>>(handle) else { return 0 }
+    let n = l.said().len()
+    if n <= out.len() { let _ = std.slice.copy_bytes(mut out, l.said().view_of()) }
+    let _ = std.hot.try_box_put<platelix.Live<State>>(handle, move l)
+    n.to_u32()
+}
+
+@export("platelix_root")
+pub fn root() -> u32 { 1 }

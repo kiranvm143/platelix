@@ -64,7 +64,7 @@ export function fileOf(address) {
 const attr = (tag, name) => { const m = new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)'|[^\\s"'>]+)`, "i").exec(tag); return m && (m[2] ?? m[3] ?? m[1]); };
 
 /** One page: the project's own index.html, with this page's words in it. */
-export function fill(template, page) {
+export function fill(template, page, own = false) {
   let html = template;
   if (page.plain) html = html.replace(/<script\b[^>]*>[^]*?<\/script\s*>\s*/gi, "").replace(/<link\b[^>]*>\s*/gi, (t) => (/modulepreload/i.test(attr(t, "rel") ?? "") || /^(script|fetch)$/i.test(attr(t, "as") ?? "") ? "" : t));
   if (page.attrs) html = html.replace(/<html\b[^>]*>/i, (t) => `${t.slice(0, -1).replace(/\s(lang|dir)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/gi, "")}${page.attrs}>`);
@@ -76,7 +76,7 @@ export function fill(template, page) {
   const root = /<div\b[^>]*\sid\s*=\s*(?:"app"|'app'|app(?=[\s>]))[^>]*>\s*<\/div\s*>/i.exec(html);
   if (!root) throw new Error(`public/index.html needs <div id="app"></div>, where the page goes.`);
   const open = root[0].slice(0, root[0].indexOf(">") + 1);
-  html = html.slice(0, root.index) + open + page.html + "</div>" + (page.plain ? "" : `\n${page.script}`) + html.slice(root.index + root[0].length);
+  html = html.slice(0, root.index) + open + page.html + "</div>" + (page.plain ? "" : `\n${page.script}`) + (page.islands ? `\n<script type="module" src="${own ? "/islands.js" : "/platelix-islands.js#start"}"></script>` : "") + (page.helpers ? `\n<script type="module" src="/platelix-plain.js"></script>` : "") + html.slice(root.index + root[0].length);
   if (!page.head) return html;
   const before = html.slice(0, root.index), end = /<\/head\s*>|<body\b/i.exec(before);
   const top = [...before.matchAll(/<html\b[^>]*>|<!doctype[^>]*>/gi)].at(-1), at = end ? end.index : top ? top.index + top[0].length : 0;
@@ -104,7 +104,8 @@ export function siteFiles(site, template, taken = () => false) {
     }
     if (page.plain && page.live) notes.push(`${page.address} is a plain page, but something on it waits for a click or a key and will do nothing. Use site.page, or leave that out.`);
     if (page.needs.length) notes.push(`${page.address} asks for ${page.needs.join(", ")} as it starts, so its HTML shows the waiting state. Give what it needs as data in site.`);
-    files.set(name, fill(template, page));
+    if (page.islands && !page.plain) stop(page.address, "has an island, which only a plain page can have. Use site.plain_page, or v.component in place of v.island");
+    files.set(name, fill(template, page, taken("islands.js", false)));
     if (name !== "404.html") listed.push(name.replace(/index\.html$/, ""));
   }
   if (site.address) {

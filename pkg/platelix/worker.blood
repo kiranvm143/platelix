@@ -1,0 +1,224 @@
+namespace platelix
+
+// A handler for web requests that needs nothing of its machine: no sockets, files or clock. So it
+// runs on Cloudflare Workers and wherever else `js/platelix-server.js` finds `Request` and
+// `Response`. What it wants from outside it asks for, and is called again with the answer.
+
+/// A request to a server, and what has come of it so far.
+pub struct WebRequest {
+    /// Such as "GET".
+    pub method: str
+    /// Without the query, as it was sent: "/caf%C3%A9".
+    pub path: str
+    /// Without its "?".
+    pub query: str
+    /// With small letters in the names.
+    pub headers: Vec<(str, str)>
+    pub body: std.bytes.Bytes
+    /// Settings that the server gives, such as a key. On Cloudflare the plain ones of `env` that
+    /// `worker` was told to pass on.
+    pub settings: Vec<(str, str)>
+    /// Milliseconds since 1970.
+    pub now: u64
+    /// 32 random bytes as hex, other ones each time.
+    pub random: str
+    /// What the handler gave to [[WebAnswer.then]], or "" the first time.
+    pub step: str
+    /// The answers to what was asked with [[WebAnswer.ask]], in the same order.
+    pub answers: Vec<WebReply>
+}
+
+/// What another server has answered. Status 0 is no answer at all.
+pub struct WebReply { pub status: u32, pub headers: Vec<(str, str)>, pub body: std.bytes.Bytes }
+
+/// What to answer.
+pub struct WebAnswer {
+    priv kind: u8
+    priv status: u32
+    priv headers: Vec<(str, str)>
+    priv body: std.bytes.Bytes
+    priv step: str
+    priv wait: u32
+    priv asks: Vec<Request>
+}
+
+/// The first header called `name`, whose letters may be large or small, or "".
+pub fn WebRequest.header(r: WebRequest, name: str) -> str { first_of(r.headers, std.text.ascii_lower_str(name)) }
+
+/// A setting, or "".
+pub fn WebRequest.setting(r: WebRequest, name: str) -> str { first_of(r.settings, name) }
+
+/// The path with its query, for [[start_data]].
+pub fn WebRequest.address(r: WebRequest) -> str { if r.query.is_empty() { r.path.clone() } else { "${r.path}?${r.query}" } }
+
+/// The body as text.
+pub fn WebRequest.text(r: WebRequest) -> str { std.text.from_utf8_lossy(r.body.view_of()) }
+
+/// What a form sent, as [[read_form]] does, if the post comes from a page of this site.
+pub fn WebRequest.form(r: WebRequest, most: u64) -> Option<Posted> {
+    if r.method != "POST" || !same_origin(r.header("sec-fetch-site"), r.header("origin"), r.header("host")) { return .None }
+    read_form(r.text(), most)
+}
+
+/// An answer's body as text.
+pub fn WebReply.text(r: WebReply) -> str { std.text.from_utf8_lossy(r.body.view_of()) }
+
+fn first_of(all: Vec<(str, str)>, name: str) -> str {
+    for (n, v) in all { if n == name { return v.clone() } }
+    ""
+}
+
+priv fn web_answer(kind: u8, status: u32, body: str) -> WebAnswer {
+    let b = std.bytes.Bytes.new()
+    b.push_str(body)
+    WebAnswer { kind: kind, status: status, headers: [], body: move b, step: "", wait: 0, asks: [] }
+}
+
+/// Text of the type `kind`, such as "text/plain; charset=utf-8".
+pub fn WebAnswer.text(status: u32, kind: str, body: str) -> WebAnswer { web_answer('a', status, body).header("content-type", kind) }
+
+/// A whole page of HTML.
+pub fn WebAnswer.html(status: u32, body: str) -> WebAnswer { WebAnswer.text(status, "text/html; charset=utf-8", body) }
+
+/// JSON that is written already, for example with `std.json.encode`.
+pub fn WebAnswer.json(status: u32, body: str) -> WebAnswer { WebAnswer.text(status, "application/json", body) }
+
+/// Bytes, such as an image that was made.
+pub fn WebAnswer.bytes(status: u32, kind: str, body: [u8]) -> WebAnswer {
+    let a = WebAnswer.text(status, kind, "")
+    a.body.push_bytes(body)
+    a
+}
+
+/// Send the browser elsewhere. Use 303 after a form. What cannot stand in a header is left out of
+/// `to`. Take no address from a request without looking at it.
+pub fn WebAnswer.redirect(status: u32, to: str) -> WebAnswer { web_answer('a', status, "").header("location", to) }
+
+/// The same answer with another status.
+pub fn WebAnswer.status(move a: WebAnswer, status: u32) -> WebAnswer {
+    a.status = status
+    a
+}
+
+/// The file at the request's own address, from the site's static files.
+pub fn WebAnswer.file() -> WebAnswer { web_answer('f', 0, "") }
+
+/// Pass the request on to `url`, method, body and all, and its answer back. Cookies and
+/// `authorization` go along only if you set them with [[WebAnswer.header]].
+pub fn WebAnswer.proxy(url: str) -> WebAnswer { web_answer('p', 0, url) }
+
+/// Ask other servers first, at most 20 at once. The handler is called again with their answers and
+/// with `step`, a text of your own that says how far it was. What has been sent with
+/// [[WebAnswer.then]] stays sent.
+pub fn WebAnswer.ask(move requests: Vec<Request>, step: str) -> WebAnswer {
+    let a = web_answer('q', 0, "")
+    a.asks = move requests
+    a.step = step.clone()
+    a
+}
+
+/// Send this now, and more later: the handler is called again after `ms` milliseconds, with `step`.
+/// What it then answers goes down the same connection, and only its body counts. For slow parts of a page and for
+/// `text/event-stream`.
+pub fn WebAnswer.then(move a: WebAnswer, step: str, ms: u32) -> WebAnswer {
+    a.kind = 't'
+    a.step = step.clone()
+    a.wait = ms
+    a
+}
+
+/// Add a header. The same name may come more than once, as `set-cookie` does. With
+/// [[WebAnswer.proxy]] it is added to the request.
+pub fn WebAnswer.header(move a: WebAnswer, name: str, value: str) -> WebAnswer {
+    let ok = name.len() > 0
+    for b in std.bytes.of_str(name) { if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_') { ok = false } }
+    // A line break would begin another header.
+    let clean = std.bytes.Bytes.new()
+    for b in std.bytes.of_str(value) { if b >= ' ' && b != 127 { clean.push_byte(b) } }
+    if ok { a.headers.push((std.text.ascii_lower_str(name), std.text.from_utf8_lossy(clean.view_of()))) }
+    a
+}
+
+/// A page with its app: the headers that keep it safe, and everything that `mount` needs. `style`
+/// and `script` are addresses, "" for none. For more than this write the HTML yourself, as in
+/// [[render_page]].
+pub fn WebAnswer.page<S>(init: (mut Cx) -> S, data: str, app: (mut View<S>) -> (), style: str, script: str) -> WebAnswer {
+    let page = render_page(init, data, app)
+    let head = page.head.clone()
+    if style.len() > 0 {
+        head.push("<link rel=\"stylesheet\"")
+        ssr_write_attr("href", style, mut head)
+        head.push(">")
+    }
+    let end = ""
+    if script.len() > 0 {
+        end = data_script(data)
+        end.push("<script type=\"module\"")
+        ssr_write_attr("src", script, mut end)
+        end.push("></script>")
+    }
+    WebAnswer.html(200, "<!doctype html>\n<html${page.html_attrs}>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n$head\n<div id=\"app\">${page.html}</div>\n$end\n</html>\n")
+        .header("content-security-policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        .header("x-content-type-options", "nosniff")
+        .header("referrer-policy", "strict-origin-when-cross-origin")
+}
+
+// --- for platelix-server.js ---
+
+priv fn read_pairs(b: [u8], mut c: DomCursor) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    for _ in 0..dom_u32(b, mut c) {
+        let name = dom_str(b, mut c)
+        all.push((move name, dom_str(b, mut c)))
+    }
+    all
+}
+
+priv fn read_bytes(b: [u8], mut c: DomCursor) -> std.bytes.Bytes {
+    let n = dom_u32(b, mut c).to_u64()
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(b[c.at..c.at + n])
+    c.at += n
+    out
+}
+
+/// Answer what `platelix-server.js` sends. This is the whole of `platelix_web` in a worker's
+/// `exports.blood`.
+pub fn web_call(b: [u8], handle: (WebRequest) -> WebAnswer) -> std.bytes.Bytes {
+    let c = DomCursor { at: 0 }
+    let method = dom_str(b, mut c)
+    let path = dom_str(b, mut c)
+    let query = dom_str(b, mut c)
+    let random = dom_str(b, mut c)
+    let step = dom_str(b, mut c)
+    let low = dom_u32(b, mut c).to_u64()
+    let now = low + dom_u32(b, mut c).to_u64() * 4_294_967_296
+    let headers = read_pairs(b, mut c)
+    let settings = read_pairs(b, mut c)
+    let body = read_bytes(b, mut c)
+    let answers: Vec<WebReply> = []
+    for _ in 0..dom_u32(b, mut c) {
+        let status = dom_u32(b, mut c)
+        let all = read_pairs(b, mut c)
+        answers.push(WebReply { status: status, headers: move all, body: read_bytes(b, mut c) })
+    }
+    let a = handle(WebRequest { method: move method, path: move path, query: move query, headers: move headers, body: move body, settings: move settings, now: now, random: move random, step: move step, answers: move answers })
+    let out = std.bytes.Bytes.new()
+    out.push_byte(a.kind)
+    out.push_u32_le(a.status)
+    out.push_u32_le(a.wait)
+    say_to(mut out, a.step)
+    out.push_u32_le(a.headers.len().to_u32())
+    for (n, v) in a.headers {
+        say_to(mut out, n)
+        say_to(mut out, v)
+    }
+    out.push_u32_le(a.asks.len().to_u32())
+    for r in a.asks {
+        for s in [r.method.clone(), r.url.clone(), r.body.clone()] { say_to(mut out, s) }
+        out.push_u32_le(r.headers.len().to_u32())
+        for h in r.headers { say_to(mut out, h) }
+    }
+    out.push_bytes(a.body.view_of())
+    out
+}

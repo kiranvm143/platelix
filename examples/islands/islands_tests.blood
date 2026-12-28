@@ -1,0 +1,31 @@
+namespace islands
+
+test "an island is tested like any app" {
+    let p = platelix.Page.open_with(tea_init, "Assam|120", tea, "/")
+    p.press("One more Assam")
+    p.expect("2 for ₹240")
+    p.press("Add Assam")
+    assert p.did().contains("tell basket 2 Assam")
+}
+
+test "the basket hears what the others send" {
+    let p = platelix.Page.open_with(basket_init, "", basket, "/")
+    p.tell("2 Assam")
+    p.tell("1 Nilgiri")
+    p.expect("In your basket: 2 Assam, 1 Nilgiri.")
+}
+
+test "a question needs some words" {
+    let p = platelix.Page.open_with(ask_init, "", ask, "/")
+    p.press("Send")
+    p.expect("Write your question here.")
+    p.fill("Your question", "Is it hot?")
+    p.press("Send")
+    p.expect("Thank you. We answer within a day.")
+}
+
+test "the page shows its islands before any code has come" {
+    let html = platelix.render_site(site(""), init, app)
+    assert html.contains("In your basket") == false && html.contains("Your basket is empty.") && html.contains("1 for ₹140")
+    assert html.contains("\"islands\":true") && html.contains("\"islands\":false")
+}

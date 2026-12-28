@@ -64,6 +64,12 @@
     }
     function open(p, n) {
       const data = read(p, n);
+      // An island: the inspector is for an app that runs as a whole.
+      if (data[0] === 1) {
+        Object.assign(doors, { platelix_open: null, platelix_event: null, platelix_frame: null, blood_free: null });
+        apps.splice(apps.indexOf(app), 1);
+        return x.platelix_open(p, n);
+      }
       const start = (from, was) => {
         const bytes = encoder.encode(was), at = put(bytes);
         handle = x.platelix_watch_open(from, n, at, bytes.length);

@@ -1,0 +1,10 @@
+/// A Cloudflare Worker in Blood: a page, a form, a slow part and static files.
+Package {
+    name: "worker"
+    src: "."
+    entry: "worker.root"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "signup", caps: [], allow_ffi: true }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

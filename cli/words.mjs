@@ -4,7 +4,8 @@
 // from the data every Node has, checked against it, and written into the same file.
 import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { shown as place } from "./lint.mjs";
 
 const OWN = new Set(["lang_all", "lang_code", "lang_name", "lang_tag", "lang_pick", "lang_key", "lang_at", "lang_calendar", "form", "format_number", "format_date", "format_short_date"]);
 const FORMS = ["zero", "one", "two", "few", "many", "other"], LETTER = { zero: "z", one: "o", two: "t", few: "f", many: "m", other: "x" };
@@ -181,7 +182,7 @@ export function words({ files, main, space, reserved = new Set(), used = () => t
 
   const keys = [...first.all.keys()];
   for (const l of langs) if (l !== first) {
-    for (const k of keys) if (!l.all.has(k) && !found.some((f) => f.file === l.file.path && f.message.includes(`"${k}"`))) say("missing", l.file, 1, `"${k}" is not translated.`, `${relative(dirname(l.file.path), first.file.path)} says: ${show(first.all.get(k))}`);
+    for (const k of keys) if (!l.all.has(k) && !found.some((f) => f.file === l.file.path && f.message.includes(`"${k}"`))) say("missing", l.file, 1, `"${k}" is not translated.`, `${place(dirname(l.file.path), first.file.path)} says: ${show(first.all.get(k))}`);
     for (const [k, m] of l.all) {
       if (!first.all.has(k)) { say("extra", l.file, m.line, `"${k}" is not in ${basename(first.file.path)}.`, "Remove it, or correct its name."); continue; }
       const want = first.all.get(k), a = [...want.holes].map((h) => h.join(":")).sort().join(), b = [...m.holes].map((h) => h.join(":")).sort().join();
@@ -332,7 +333,7 @@ export async function makeWords(root, skip, reserved) {
     for (const f of await readdir(own, { recursive: true })) if (f.endsWith(".blood") && f !== "words.blood" && !f.endsWith("_tests.blood")) calls += await readFile(join(own, f), "utf8");
     const main = /<html[^>]*\slang=["']?([\w-]+)/i.exec(html)?.[1] ?? "en";
     const made = words({ files, main, space, reserved, used: (k) => new RegExp(`\\bwords\\s*\\.\\s*${k}\\b`).test(calls) });
-    found.push(...made.found.map((f) => ({ ...f, file: relative(root, f.file) })));
+    found.push(...made.found.map((f) => ({ ...f, file: place(root, f.file) })));
     const to = join(own, "words.blood");
     if (made.code !== null && made.code !== await readFile(to, "utf8").catch(() => null)) await writeFile(to, made.code);
   }

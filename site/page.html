@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Platelix: the Blood UI framework agents get right the first time</title>
-<meta name="description" content="Home page for Platelix, an open source web UI framework for the Blood programming language. Has a live to-do app that flashes each part of the page as it changes, a code sample, benchmark figures against Blood Web, and what is and is not ready.">
+<meta name="description" content="Home page for Platelix, an open source web UI framework for the Blood programming language. Has a live to-do app that flashes each part of the page as it changes, a code sample, benchmark figures against Blood Web, and what you get.">
 <link rel="icon" href="data:image/svg+xml;base64,@@ICON@@">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;800&display=swap" rel="stylesheet">
 <style>
@@ -21,7 +21,7 @@ a{color:inherit}
 code,pre{font:15px/1.6 ui-monospace,Menlo,Consolas,monospace}
 pre{margin:0;padding:22px;background:var(--soft);border-radius:10px;overflow-x:auto}
 .hero{background:#c3152d;color:#fff}
-.hero .logo svg{height:74px;display:block;margin:0 0 clamp(24px,4vw,48px) -6px}
+.hero .logo{height:74px;display:block;margin:0 0 clamp(24px,4vw,48px) -6px}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);align-items:center}
 @media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
 .demo{background:#fff;color:#1a1214;border-radius:14px;padding:22px;color-scheme:light}
@@ -40,7 +40,7 @@ pre{margin:0;padding:22px;background:var(--soft);border-radius:10px;overflow-x:a
 :focus-visible{outline:3px solid #ff9aa6;outline-offset:2px}
 .bars{display:grid;gap:18px;margin-top:22px}
 .bars div{display:grid;gap:4px}
-.bars i{display:block;height:26px;background:var(--red);border-radius:3px}.bars i+i{background:light-dark(#d9c8ca,#6b5659)}
+.bars span{height:26px;width:var(--long);background:var(--red);border-radius:3px}.bars span+span{background:light-dark(#d9c8ca,#6b5659)}
 .bars small{font-size:15px;color:var(--mute)}
 ul.plain{padding-left:20px;margin:0}ul.plain li{margin:8px 0}
 .soft{background:var(--soft)}
@@ -49,67 +49,7 @@ footer{padding-block:32px!important}
 </style>
 </head>
 <body>
-<header class="band hero"><div class="in">
-<div class="logo">@@LOGO@@</div>
-<div class="two">
-<div>
-<h1>The Blood UI framework agents get right the first time</h1>
-<p><strong>Made for the developers who review their work.</strong> In <a href="https://github.com/kiranvm143/platelix/blob/main/docs/agents.md">our small test</a>, a small AI model built five of five apps with all 85 requirements met, and nobody corrected its work.</p>
-<p>Change a value, and only the parts of the page that read it are updated.</p>
-<p>This list is a Platelix app running in your browser. Tick something and watch what flashes.</p>
-</div>
-<div><div class="demo" id="app"></div><p class="count" id="count" aria-live="polite">Waiting for your first change.</p></div>
-</div></div></header>
-
-<section class="band"><div class="in two">
-<div><h2>A whole app fits on a card</h2>
-<p>State is a struct, the page is a function, and handlers are the only place state can change. The compiler refuses a view that tries to.</p>
-<p>There is no JavaScript to write and no template language to learn.</p></div>
-<pre><code>pub struct State {
-    pub count: platelix.Signal&lt;u64&gt;
-}
-
-pub fn app(mut v: platelix.View&lt;State&gt;) {
-    v.button { v =&gt;
-        v.on_click { s, cx =&gt;
-            cx.update(mut s.count) { n =&gt; n += 1 }
-        }
-        v.show { s, r =&gt;
-            "Clicked ${r.get(s.count)} times"
-        }
-    }
-}</code></pre>
-</div></section>
-
-<section class="band soft"><div class="in two">
-<div><h2>@@SAVE@@ smaller than Blood Web, and ahead or level on speed</h2>
-<p>The same table app in both, checked to show the same rows before timing. Replacing and swapping rows are ties.</p>
-<p class="note">Script time only, median of 15 runs in headless Chromium on a shared cloud machine, 28 December 2026. Browser layout takes longer than either framework on big lists. We wrote both apps. The script to rerun it is in the repository.</p></div>
-<div class="bars">@@BARS@@</div>
-</div></section>
-
-<section class="band"><div class="in two">
-<div><h2>Agents write it, you review it</h2>
-<p>Every new project explains itself in one file, tests run without a browser, and an error says how to fix it.</p>
-<p>We gave five plain requests to a small, cheap AI model and checked its apps in a real browser. With version 0.6 it met 79 of 85 requirements. With 0.7 it met all 85.</p>
-<p class="note">One run of each task, 28 December 2026. We wrote the tasks and the checks, and three of the tasks shaped the examples in 0.7. Both are in the repository, with what this does not show.</p></div>
-<pre class="code"><code>test "a click counts" {
-    let p = platelix.Page.open(init, app, "/")
-    p.press("Clicked 0 times")
-    p.expect("Clicked 1 times")
-}</code></pre>
-</div></section>
-
-<section class="band soft"><div class="in two" style="align-items:start">
-<div><h2>Ready to try</h2><ul class="plain">
-<li>Values that update the page by themselves, conditional parts and keyed lists</li><li>Lists of 100,000 rows that scroll smoothly</li><li>Rows that slide, parts that fade, pages that cross-fade</li><li>Forms, dialogs, menus, search boxes, tabs and toasts that work by keyboard</li><li>Nested pages that remember your place</li><li>Shared requests, file uploads and live updates</li><li>Server pages the browser takes over as they stand, with slow parts following</li><li>Components with their own state, and derived values</li><li>Plain CSS where a misspelt class fails the build</li><li>Apps that work offline and can be installed</li><li>Static sites, with pages that send no code at all</li><li>A date picker, a tree and a grid</li><li>2D drawing, WebGL and sound, from Blood</li><li>Several languages, right-to-left too, where a missing text fails the build</li><li>Charts, maps and other JavaScript libraries</li><li>An app that carries on when one thing fails</li><li>A dev server with an inspector, and edits that keep your place</li><li>App tests that run without a browser</li></ul></div>
-<div><h2>Not there yet</h2><ul class="plain">
-<li>Several apps on one page</li><li>A published package</li><li>Production use: Blood itself is pre-alpha</li></ul></div>
-</div></section>
-
-<section class="band"><div class="in"><h2>Start here</h2><p>The <a href="https://github.com/kiranvm143/platelix#readme">README</a> gets you from nothing to a running app. Then there are <a href="https://github.com/kiranvm143/platelix/blob/main/docs/guide.md">the guide</a>, <a href="https://github.com/kiranvm143/platelix/blob/main/docs/PLATELIX.md">one page for coding agents</a> and <a href="https://github.com/kiranvm143/platelix/issues">a place to report what breaks</a>.</p></div></section>
-
-<footer class="band hero"><div class="in">Platelix is open source under MIT or Apache-2.0, at your option.</div></footer>
+@@PAGE@@
 <script type="module">
 @@RUNTIME@@
 {

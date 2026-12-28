@@ -245,6 +245,13 @@ pub fn Page.push_event<S: std.Storable>(mut p: Page<S>, url: str, data: str) nee
     p.fail("The app is not listening to $url.")
 }
 
+/// Tell the app something from the server, for [[View.on_server]].
+pub fn Page.server_says<S: std.Storable>(mut p: Page<S>, topic: str, text: str) needs { std.test.Asserts } {
+    if !p.dom.replies.any({ h => h.name == "$TOLD$topic" }) { p.fail("Nothing on the page has v.on_server(\"$topic\").") }
+    p.reply("$TOLD$topic", text, 0)
+    p.settle()
+}
+
 /// Let `ms` pass, so that timers from [[Cx.after]] run.
 pub fn Page.wait<S: std.Storable>(mut p: Page<S>, ms: u32) needs { std.test.Asserts } {
     let left = ms
