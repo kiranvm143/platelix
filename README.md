@@ -141,3 +141,7 @@ The examples are [three small apps to copy from](examples/cookbook), [a to-do li
 ## Licence
 
 [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+
+## Taking part
+
+[How to contribute](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Report a security problem](SECURITY.md) · [Release notes](CHANGELOG.md)

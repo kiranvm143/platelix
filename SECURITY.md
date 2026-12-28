@@ -4,7 +4,11 @@ Platelix is young and has not been reviewed by an outside security expert. Do no
 
 ## Reporting a problem
 
-Use the repository's private "Report a vulnerability" form, not a public issue. Expect a first answer within three days.
+Use the private [report form](https://github.com/kiranvm143/platelix/security/advisories/new), not a public issue. Say what someone could do with it, and how to see it happen. Expect a first answer within three days, and news at least every week until it is settled.
+
+When a fix is out, we publish an advisory and thank you by name if you like. Please keep it private until then, for 90 days at most.
+
+**Which versions get fixes:** only the latest release, until 1.0.
 
 ## What Platelix does for you
 

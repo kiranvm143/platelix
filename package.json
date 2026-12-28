@@ -5,6 +5,12 @@
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
   "author": "Kiran Markad",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kiranvm143/platelix.git"
+  },
+  "homepage": "https://kiranvm143.github.io/platelix/",
+  "bugs": "https://github.com/kiranvm143/platelix/issues",
   "engines": {
     "node": ">=22"
   },

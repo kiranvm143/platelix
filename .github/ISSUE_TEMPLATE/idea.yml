@@ -1,0 +1,12 @@
+name: Idea
+description: Something Platelix should do
+labels: [idea]
+body:
+  - type: textarea
+    attributes:
+      label: What are you trying to build, and what is in the way?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How would you like it to look in code?
