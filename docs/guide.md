@@ -55,6 +55,32 @@ Text is always inserted as text, never as HTML. `on...` attributes, `srcdoc` and
 
 `on_click`, `on_input`, `on_change`, `on_submit`, `on_keydown`, or `v.on("name")` for any other. `cx.input()` is the field's value, the key's name for key events, or `"true"` / `"false"` for a checkbox. Submitting a form never reloads the page.
 
+## Forms
+
+A `Field` holds what was typed, what is wrong with it, and whether to say so yet.
+
+```blood
+pub struct State { pub email: platelix.Field, pub form: platelix.Form }   // cx.field(""), cx.form() in init
+
+v.derive { s, r, cx => cx.check(mut s.email, email_error(r.text(s.email))) }
+
+v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v =>
+    v.attr("type", "email")
+}
+```
+
+`v.field` makes a label, an input and an error, tied together for screen readers. The error appears when the person leaves the field or submits, and goes as soon as it is put right. The last closure adds fixed attributes to the input. Style `.field` and `.field-error`.
+
+| In a handler | |
+| --- | --- |
+| `cx.passes(mut s.email)` | On submit: show this field's error, and answer whether there is none. Call it for every field before deciding. |
+| `cx.focus_error()` | Go to the first field in error |
+| `cx.submit(mut s.form, tag, url, json)` | Send it, unless it is already on its way |
+| `cx.finish(mut s.form, problem)` | In `on_reply`: the answer is in. `problem` is for the form as a whole, or `""`. |
+| `cx.fault(mut s.email, message)` | Put a server's error on a field |
+
+`r.busy(s.form)` and `r.problem(s.form)` are for the button and the message. `examples/signup` is a complete form. File inputs, and `v.field` for select boxes and text areas, are not there yet.
+
 ## The one rule: a fixed shape
 
 The view function runs again after every event, and Platelix recognises each binding by its position. So **do not put `if` or `for` around view calls.** The compiler cannot catch this, but the running app does: it stops, and the browser console names the likely cause.

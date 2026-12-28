@@ -34,6 +34,7 @@ const OP_FETCH: u8 = 20     // tag, method, url, body
 const OP_GO: u8 = 21        // string
 const OP_TIMER: u8 = 22     // milliseconds, string
 const OP_NAME: u8 = 23      // string            takes the next number, from 1
+const OP_FOCUS: u8 = 24     // string            an element id, or "" for the first field in error
 
 /// Longer or later strings are sent whole, so generated values cannot grow the table forever.
 const NAME_MAX_LEN: u64 = 32

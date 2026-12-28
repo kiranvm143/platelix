@@ -1,0 +1,137 @@
+namespace platelix
+
+/// One text field: what is in it, what is wrong with it, and whether to say so yet. An error
+/// stays hidden until the person leaves the field or tries to submit.
+pub struct Field {
+    priv text: Signal<str>
+    priv error: Signal<str>
+    priv shown: Signal<bool>
+}
+
+/// What a [[View.field]] shows.
+pub struct FieldView {
+    pub text: str
+    pub error: str
+}
+
+pub fn Cx.field(mut cx: Cx, start: str) -> Field {
+    Field { text: cx.signal(start.clone()), error: cx.signal(""), shown: cx.signal(false) }
+}
+
+pub fn Reader.text(mut r: Reader, f: Field) -> str { r.get(f.text) }
+
+pub fn Reader.field(mut r: Reader, f: Field) -> FieldView {
+    let error = if r.get(f.shown) { r.get(f.error) } else { "" }
+    FieldView { text: r.get(f.text), error: move error }
+}
+
+/// The text, inside a handler.
+pub fn Cx.text(cx: Cx, f: Field) -> str { cx.peek(f.text) }
+
+/// The handler of a [[View.field]]: takes in what was typed, or notes that the person has left.
+pub fn Cx.enter(mut cx: Cx, mut f: Field) {
+    if cx.leaving {
+        if cx.peek(f.text).len() > 0 { cx.set(mut f.shown, true) }
+    } else {
+        cx.set(mut f.text, cx.input())
+    }
+}
+
+/// Record what is wrong, or "" for nothing. Call it in a `derive` that reads the field, so it is
+/// worked out again as the person types.
+pub fn Cx.check(mut cx: Cx, mut f: Field, error: str) { cx.set(mut f.error, error.clone()) }
+
+/// Report an error now, such as one from the server. It lasts until the field is checked again.
+pub fn Cx.fault(mut cx: Cx, mut f: Field, error: str) {
+    cx.set(mut f.error, error.clone())
+    cx.set(mut f.shown, true)
+}
+
+/// Show this field's error if it has one. True when the field is fine. Call it for every field
+/// on submit, before deciding.
+pub fn Cx.passes(mut cx: Cx, mut f: Field) -> bool {
+    cx.set(mut f.shown, true)
+    cx.peek(f.error).is_empty()
+}
+
+/// Empty the field and forget its errors.
+pub fn Cx.reset(mut cx: Cx, mut f: Field) {
+    cx.set(mut f.text, "")
+    cx.set(mut f.shown, false)
+}
+
+/// Move the cursor to the first field that shows an error, once the page is up to date.
+pub fn Cx.focus_error(mut cx: Cx) { cx.commands.push(.Focus("")) }
+
+/// Move the cursor to the element with this id, once the page is up to date.
+pub fn Cx.focus(mut cx: Cx, id: str) { cx.commands.push(.Focus(id.clone())) }
+
+/// A label, its input and its error, tied together for screen readers.
+///
+/// `v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v => v.attr("type", "email") }`
+///
+/// The last closure adds fixed attributes to the input.
+pub fn View.field<S>(
+    mut v: View<S>, label: str,
+    read: (S, mut Reader) -> FieldView, enter: (mut S, mut Cx) -> (), extra: (mut View<S>) -> (),
+) {
+    let outer = v.open_el("div")
+    v.attr("class", "field")
+    // The wrapper's number is the same on the server and in the browser, so the ids match.
+    let id = if v.mode is .Build { "field-${v.named_element()}" } else { "" }
+
+    let above = v.open_el("label")
+    v.attr("for", id)
+    v.text(label)
+    v.close_el(above)
+
+    let above = v.open_el("input")
+    v.attr("id", id)
+    v.attr("aria-describedby", "$id-error")
+    extra(mut v)
+    v.value { s, r => read(s, mut r).text }
+    v.bind("aria-invalid") { s, r => if read(s, mut r).error.is_empty() { "false" } else { "true" } }
+    v.on("input") { s, cx =>
+        cx.leaving = false
+        enter(mut s, mut cx)
+    }
+    v.on("focusout") { s, cx =>
+        cx.leaving = true
+        enter(mut s, mut cx)
+    }
+    v.close_el(above)
+
+    let above = v.open_el("p")
+    v.attr("id", "$id-error")
+    v.attr("class", "field-error")
+    v.show { s, r => read(s, mut r).error }
+    v.close_el(above)
+
+    v.close_el(outer)
+}
+
+/// The state of one submission: whether it is on its way, and what went wrong with it as a whole.
+pub struct Form {
+    priv busy: Signal<bool>
+    priv error: Signal<str>
+}
+
+pub fn Cx.form(mut cx: Cx) -> Form { Form { busy: cx.signal(false), error: cx.signal("") } }
+
+pub fn Reader.busy(mut r: Reader, f: Form) -> bool { r.get(f.busy) }
+
+pub fn Reader.problem(mut r: Reader, f: Form) -> str { r.get(f.error) }
+
+/// Send the form, unless it is already on its way, so a double click cannot send it twice.
+pub fn Cx.submit(mut cx: Cx, mut f: Form, tag: str, url: str, json: str) {
+    if cx.peek(f.busy) { return }
+    cx.set(mut f.busy, true)
+    cx.set(mut f.error, "")
+    cx.request(tag, "POST", url, json)
+}
+
+/// The answer is in. `problem` is shown for the form as a whole; "" for none.
+pub fn Cx.finish(mut cx: Cx, mut f: Form, problem: str) {
+    cx.set(mut f.busy, false)
+    cx.set(mut f.error, problem.clone())
+}

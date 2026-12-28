@@ -53,7 +53,7 @@ Open the address it prints and edit the app. The page reloads when you save, and
 
 - Signals, with dependencies tracked for you
 - Conditional parts and keyed lists that move only the rows that are out of order
-- Forms, checkboxes and keyboard events
+- Forms with accessible errors, server errors and no double sending
 - Pages, links and the back button
 - Loading data, sending JSON and timers
 - SVG
@@ -67,7 +67,7 @@ Views only read state, and event handlers change it. The compiler enforces that.
 ## What does not work yet
 
 - **A published package.** `platelix new` copies the framework into your project.
-- **Forms.** You write validation and error messages yourself.
+- **File inputs**, and ready-made fields for select boxes and text areas.
 - **Ready-made components**, such as dialogs and menus.
 - **macOS and Windows** have not been tried. Tests run on Linux.
 
@@ -118,7 +118,7 @@ Choose Blood Web for sites that are mostly content. Platelix is for apps that li
 - [Rules for coding agents](AGENTS.md)
 - [Contributing](CONTRIBUTING.md)
 
-The examples are [a to-do list](examples/todo/todo.blood), [a shop with pages and loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
+The examples are [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [a shop with pages and loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
 
 ## Licence
 

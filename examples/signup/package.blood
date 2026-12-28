@@ -1,0 +1,10 @@
+/// A sign-up form: errors as you go, errors from the server, no double sending.
+Package {
+    name: "signup"
+    src: "."
+    entry: "signup.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

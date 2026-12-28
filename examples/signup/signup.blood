@@ -1,0 +1,98 @@
+namespace signup
+
+pub struct State {
+    pub email: platelix.Field
+    pub password: platelix.Field
+    pub form: platelix.Form
+    pub done: platelix.Signal<bool>
+}
+
+@derive(std.Json)
+struct Request {
+    email: str
+    password: str
+}
+
+/// What the server answers when it refuses: which field, and why.
+@derive(std.Json)
+struct Refusal {
+    field: str
+    message: str
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { email: cx.field(""), password: cx.field(""), form: cx.form(), done: cx.signal(false) }
+}
+
+fn email_error(s: str) -> str {
+    if s.trim().is_empty() { return "Enter your email address." }
+    if !s.contains("@") { "An email address has an @ in it." } else { "" }
+}
+
+fn password_error(s: str) -> str {
+    if s.len() < 8 { "Use at least 8 characters." } else { "" }
+}
+
+fn send(mut s: State, mut cx: platelix.Cx) {
+    let email = cx.passes(mut s.email)
+    let password = cx.passes(mut s.password)
+    if !email || !password {
+        cx.focus_error()
+        return
+    }
+    let body = std.json.encode(Request { email: cx.text(s.email), password: cx.text(s.password) })
+    cx.submit(mut s.form, "signup", "/api/signup", body)
+}
+
+fn answered(mut s: State, mut cx: platelix.Cx) {
+    if cx.ok() {
+        cx.finish(mut s.form, "")
+        cx.set(mut s.done, true)
+        return
+    }
+    if (try std.json.decode<Refusal>(cx.input())) is .Ok(no) && no.field == "email" {
+        cx.finish(mut s.form, "")
+        cx.fault(mut s.email, no.message)
+        cx.focus_error()
+        return
+    }
+    cx.finish(mut s.form, "We could not reach the server. Try again.")
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_reply("signup") { s, cx => answered(mut s, mut cx) }
+        v.derive { s, r, cx => cx.check(mut s.email, email_error(r.text(s.email))) }
+        v.derive { s, r, cx => cx.check(mut s.password, password_error(r.text(s.password))) }
+        v.h1 { v => v.text("Sign up") }
+        v.when({ s, r => !r.get(s.done) }) { v =>
+            v.form { v =>
+                v.attr("novalidate", "")
+                v.on_submit { s, cx => send(mut s, mut cx) }
+                v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v =>
+                    v.attr("type", "email")
+                    v.attr("autocomplete", "email")
+                }
+                v.field("Password", { s, r => r.field(s.password) }, { s, cx => cx.enter(mut s.password) }) { v =>
+                    v.attr("type", "password")
+                    v.attr("autocomplete", "new-password")
+                }
+                v.button { v =>
+                    v.attr("type", "submit")
+                    v.flag("disabled") { s, r => r.busy(s.form) }
+                    v.show { s, r => if r.busy(s.form) { "Signing up" } else { "Sign up" } }
+                }
+                v.p { v =>
+                    v.attr("role", "alert")
+                    v.show { s, r => r.problem(s.form) }
+                }
+            }
+        }
+        v.when({ s, r => r.get(s.done) }) { v =>
+            v.p { v =>
+                v.attr("role", "status")
+                v.show { s, r => "Welcome, ${r.text(s.email)}." }
+            }
+        }
+    }
+}

@@ -324,6 +324,12 @@ export async function mount(root, source, { data = document.getElementById("plat
           timers.set(tag, setTimeout(() => { timers.delete(tag); reply(tag, "", 0); }, ms));
           break;
         }
+        case 24: {
+          const id = str();
+          const n = id ? document.getElementById(id) : root.querySelector('[aria-invalid="true"]');
+          if (n && root.contains(n)) n.focus();
+          break;
+        }
         case 23: names.push(str()); break;
         default: throw new Error(`Platelix: unknown opcode ${op}. Do platelix.js and the app come from the same version?`);
       }

@@ -58,6 +58,8 @@ pub struct Cx {
     priv dirty: Set<u64>
     priv input: str
     priv status: u32
+    /// The event running now is the person leaving a [[Field]].
+    priv leaving: bool
     priv commands: Vec<Command>
 }
 
@@ -66,10 +68,12 @@ enum Command {
     Fetch { tag: str, method: str, url: str, body: str }
     Go { path: str }
     After { tag: str, ms: u32 }
+    /// An element's id, or "" for the first field in error.
+    Focus { id: str }
 }
 
 pub fn Cx.new() -> Cx {
-    Cx { next: 0, dirty: Set.new(), input: "", status: 0, commands: [] }
+    Cx { next: 0, dirty: Set.new(), input: "", status: 0, leaving: false, commands: [] }
 }
 
 pub fn Cx.signal<T>(mut cx: Cx, move value: T) -> Signal<T> {

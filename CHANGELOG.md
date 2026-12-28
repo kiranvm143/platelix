@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.3.0
+
+- **Forms**: `Field`, `Form` and `v.field`, with errors that wait their turn, server errors on the right field, and no double sending.
+- `cx.focus(id)` and `cx.focus_error()` move the cursor once the page is up to date.
+- New example: a sign-up form.
+
 ## 0.2.0
 
 - **Server pages are taken over.** The browser keeps the server's HTML as it stands, with no markers in it, and keeps what was typed before the app was ready.

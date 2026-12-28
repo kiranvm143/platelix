@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign up</title>
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; margin: 0; background: #f7f4ef; color: #23201c; }
+  main { max-width: 32rem; margin: 12vh auto; padding: 0 1.25rem; }
+  h1 { font-size: 2rem; margin: 0 0 1rem; }
+  .field { margin-bottom: 1rem; }
+  .field label { display: block; font-weight: 600; }
+  .field input { width: 100%; box-sizing: border-box; padding: .6rem .75rem; font: inherit; border: 1px solid #8d857a; border-radius: 6px; background: #fff; }
+  .field input[aria-invalid=true] { border: 2px solid #a3172a; }
+  .field-error { margin: .25rem 0 0; color: #a3172a; }
+  li { display: flex; gap: .75rem; align-items: center; }
+  button { font: inherit; padding: .6rem 1rem; border: 0; border-radius: 6px; background: #a3172a; color: #fff; cursor: pointer; }
+  button:disabled { background: #d9d3ca; color: #5d564d; cursor: default; }
+  ul { list-style: none; padding: 0; }
+  li { padding: .35rem 0; border-bottom: 1px solid #e0dad0; }
+  li label { flex: 1; display: flex; gap: .75rem; overflow-wrap: anywhere; }
+  .done span { text-decoration: line-through; color: #6b645a; }
+  .remove { background: none; color: #a3172a; padding: .5rem; }
+</style>
+<div id="app"></div>
+<script type="module">
+  import { mount } from "/js/platelix.js";
+  await mount(document.getElementById("app"), "/dist/signup.wasm");
+</script>
+</html>

@@ -184,6 +184,10 @@ priv fn View.send_commands<S>(mut v: View<S>) {
                 v.ops.id(OP_TIMER, ms)
                 v.ops.str(tag)
             }
+            .Focus { id } => {
+                v.ops.op(OP_FOCUS)
+                v.ops.str(id)
+            }
         }
     }
 }
@@ -212,7 +216,7 @@ priv fn View.node<S>(mut v: View<S>) -> u32 {
 }
 
 /// While building: the current element's id, giving it one if it has none.
-priv fn View.named_element<S>(mut v: View<S>) -> u32 {
+fn View.named_element<S>(mut v: View<S>) -> u32 {
     // A binding or handler sits directly in a row or `when`. Put it inside an element.
     assert v.element != NO_ELEMENT
     if v.element == UNNAMED {
@@ -249,10 +253,14 @@ priv fn View.element_slot<S>(mut v: View<S>) -> u64 {
 
 /// Any element. The named helpers in `html.blood` all come here.
 pub fn View.el<S>(mut v: View<S>, tag: str, body: (mut View<S>) -> ()) {
-    if !(v.mode is .Build) {
-        body(mut v)
-        return
-    }
+    let outer = v.open_el(tag)
+    body(mut v)
+    v.close_el(outer)
+}
+
+/// Start an element. Answers what [[View.close_el]] needs to finish it.
+fn View.open_el<S>(mut v: View<S>, tag: str) -> u32 {
+    if !(v.mode is .Build) { return 0 }
     let name = v.ops.name(tag)
     v.ops.op(OP_OPEN)
     v.ops.named(name, tag)
@@ -261,7 +269,11 @@ pub fn View.el<S>(mut v: View<S>, tag: str, body: (mut View<S>) -> ()) {
     v.depth += 1
     // A row's top-level element is moved and removed by id.
     if v.depth == 1 && v.scope != 0 { let _ = v.named_element() }
-    body(mut v)
+    outer
+}
+
+fn View.close_el<S>(mut v: View<S>, outer: u32) {
+    if !(v.mode is .Build) { return }
     v.depth -= 1
     v.element = outer
     v.ops.op(OP_CLOSE)
