@@ -1,0 +1,659 @@
+namespace platelix
+
+// Notes on why each part of the page ran, for `Page.why` and `platelix dev`. An app never calls any
+// of this, so none of it is in a production build.
+
+/// In a scope's signals: it has been surveyed, or was there when the pass began. No signal has
+/// these numbers.
+const SURVEYED: u64 = 0xffff_ffff_ffff_ffff
+const HERE: u64 = 0xffff_ffff_ffff_fffe
+/// Who changed a signal: the handler, a part of the page being built, or else the derived value
+/// at that place in [[Watch]]`.ran`.
+const BY_HANDLER: u64 = 0xffff_ffff_ffff_ffff
+const BY_REFRESH: u64 = 0xffff_ffff_ffff_fffe
+/// More derived values than this are run together, and it is not known which of them set what.
+const ONE_BY_ONE: u64 = 64
+
+struct Cause { dep: u64, by: u64 }
+
+/// Something that ran, or is about to if it is still there when its turn comes.
+struct Seen {
+    scope: u32
+    slot: u64
+    node: u32
+    derived: bool
+    hit: Vec<Cause>
+    was: str
+    now: str
+    old: Vec<u64>
+    keys: Vec<u64>
+    set: Vec<u64>
+    /// While it waits its turn.
+    deps: Vec<u64>
+    round: u32
+}
+
+/// Takes notes around the passes of an event. See [[Around]].
+struct Watch {
+    names: Names
+    /// What each slot is, by [[slot_key]]: "text", "attribute class", "derived value".
+    kinds: Map<u64, str>
+    kept: Map<u64, Kept>
+    /// Every signal a derived value has been seen to set, which is the best name it has.
+    sets: Map<u64, Vec<u64>>
+    by: Map<u64, u64>
+    changed: Vec<u64>
+    late: Vec<u64>
+    ran: Vec<Seen>
+    due: Vec<Seen>
+    turn: u64
+    mode: Mode
+    set: Map<u64, u64>
+    note: Note
+}
+
+/// What one event did.
+@derive(std.Json)
+pub struct Note {
+    pub event: str
+    pub on: str
+    pub node: u32
+    pub input: str
+    pub changed: Vec<NoteSignal>
+    pub ran: Vec<NoteRun>
+    /// Bindings, lists and derived values that did not have to run.
+    pub rest: u64
+    pub text: str
+}
+
+/// A signal that changed, who changed it, and how many things on the page follow it.
+@derive(std.Json)
+pub struct NoteSignal {
+    pub name: str
+    pub by: str
+    pub followers: u64
+}
+
+/// Something that ran because of the event. `now` is empty when it came to the same as before.
+@derive(std.Json)
+pub struct NoteRun {
+    pub kind: str
+    pub on: str
+    pub node: u32
+    pub because: Vec<NoteSignal>
+    pub changed: bool
+    pub was: str
+    pub now: str
+    pub set: Vec<str>
+}
+
+fn slot_key(scope: u32, slot: u64) -> u64 { (scope.to_u64() << 32) | slot }
+
+fn Note.new() -> Note { Note { event: "", on: "", node: 0, input: "", changed: [], ran: [], rest: 0, text: "" } }
+
+fn Watch.new() -> Watch {
+    Watch {
+        names: Names { all: Map.new() }, kinds: Map.new(), kept: Map.new(), sets: Map.new(), by: Map.new(), changed: [], late: [], ran: [],
+        due: [], turn: 0, mode: .Build, set: Map.new(), note: Note.new(),
+    }
+}
+
+impl<S> Around<S> for Watch {
+    fn before(mut w: Watch, mut v: View<S>, mode: Mode) {
+        w.mode = mode
+        w.due.clear()
+        w.turn = 0
+        match mode {
+            .Settle => {
+                w.gather(v, 0)
+                w.hold(mut v)
+            }
+            .Update => {
+                w.gather(v, 0)
+                for d in w.due {
+                    let here = d.scope.to_u64()
+                    if !v.scopes[here].deps.contains(HERE) { v.scopes[here].deps.push(HERE) }
+                    if d.derived { v.scopes[here].slots[d.slot].round = std.u32.MAX }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn after(mut w: Watch, mut v: View<S>) -> bool {
+        match w.mode {
+            .Settle => w.next(mut v),
+            .Update => {
+                w.harvest(mut v)
+                false
+            }
+            _ => {
+                for d in v.cx.dirty.keys_view() {
+                    w.changed.push(d)
+                    w.by.insert(d, BY_HANDLER)
+                }
+                false
+            }
+        }
+    }
+}
+
+/// Everything about to run in this pass, in the order in which it will.
+fn Watch.gather<S>(mut w: Watch, v: View<S>, scope: u32) {
+    let here = scope.to_u64()
+    let settling = w.mode is .Settle
+    for at in 0..v.scopes[here].slots.len() {
+        let derived = v.scopes[here].slots[at].node == 0 && w.kind(scope, at) != "title"
+        let hit: Vec<Cause> = []
+        if derived || !settling {
+            for d in v.scopes[here].slots[at].deps {
+                if if settling { v.fresh.contains(d) } else { v.now.contains(d) } { hit.push(Cause { dep: d, by: w.by.lookup(d) ?? BY_REFRESH }) }
+            }
+        }
+        if derived && !settling && v.scopes[here].slots[at].round == v.round { hit.clear() }
+        if hit.len() > 0 {
+            w.due.push(Seen {
+                scope: scope, slot: at, node: v.scopes[here].slots[at].node, derived: derived, hit: move hit,
+                was: v.scopes[here].slots[at].last.clone(), now: "", old: [r.key for r in v.scopes[here].slots[at].rows], keys: [], set: [],
+                deps: [], round: v.scopes[here].slots[at].round,
+            })
+        }
+        for r in v.scopes[here].slots[at].rows { w.gather(v, r.scope) }
+    }
+}
+
+fn Watch.kind(w: Watch, scope: u32, slot: u64) -> str { w.kinds.lookup(slot_key(scope, slot)) ?? "" }
+
+// Derived values run one at a time, each in a pass of its own, so that it is known which of them
+// set what. They run in the same order and see the same state as they would in one pass.
+
+/// Keep all but the first from running.
+fn Watch.hold<S>(mut w: Watch, mut v: View<S>) {
+    w.set.clear()
+    let together = w.due.len() > ONE_BY_ONE
+    for i in 0..w.due.len() {
+        let here = w.due[i].scope.to_u64()
+        let at = w.due[i].slot
+        v.scopes[here].slots[at].round = std.u32.MAX
+        if i > 0 && !together { w.due[i].deps = std.mem.take(mut v.scopes[here].slots[at].deps) }
+    }
+}
+
+/// See what the last one did, and let the next one go.
+fn Watch.next<S>(mut w: Watch, mut v: View<S>) -> bool {
+    let set = std.mem.replace(mut v.cx.dirty, Map.new())
+    let together = w.due.len() > ONE_BY_ONE
+    for d in set.keys_view() { w.set.insert(d, 0) }
+    let from = if together { 0 } else { w.turn }
+    let to = if together { w.due.len() } else { std.num.min(w.turn + 1, w.due.len()) }
+    for i in from..to {
+        let here = w.due[i].scope.to_u64()
+        let at = w.due[i].slot
+        if v.scopes[here].slots[at].round != v.round {
+            v.scopes[here].slots[at].round = w.due[i].round
+            continue
+        }
+        let ran = w.due[i].clone()
+        if together {
+            for d in set.keys_view() { w.by.insert(d, BY_REFRESH) }
+        } else {
+            for d in set.keys_view() {
+                ran.set.push(d)
+                w.by.insert(d, w.ran.len())
+            }
+            w.know(ran)
+        }
+        w.ran.push(move ran)
+    }
+    w.turn += 1
+    if !together && w.turn < w.due.len() {
+        let here = w.due[w.turn].scope.to_u64()
+        let at = w.due[w.turn].slot
+        v.scopes[here].slots[at].deps = std.mem.take(mut w.due[w.turn].deps)
+        return true
+    }
+    v.cx.dirty = std.mem.replace(mut w.set, Map.new())
+    false
+}
+
+/// Remember what this derived value sets.
+fn Watch.know(mut w: Watch, s: Seen) {
+    let key = slot_key(s.scope, s.slot)
+    let all = w.sets.lookup(key) ?? []
+    for d in s.set { if !all.contains(d) { all.push(d) } }
+    w.sets.insert(key, move all)
+}
+
+/// After an update: what ran is what was due and is still there.
+fn Watch.harvest<S>(mut w: Watch, mut v: View<S>) {
+    for d in v.cx.dirty.keys_view() {
+        w.late.push(d)
+        w.by.insert(d, BY_REFRESH)
+    }
+    for d in w.due {
+        let here = d.scope.to_u64()
+        // Its row has gone, and perhaps another has its place.
+        if here >= v.scopes.len() || !v.scopes[here].deps.contains(HERE) || d.slot >= v.scopes[here].slots.len() { continue }
+        if d.derived && v.scopes[here].slots[d.slot].round != v.round {
+            v.scopes[here].slots[d.slot].round = d.round
+            continue
+        }
+        let ran = d.clone()
+        ran.now = v.scopes[here].slots[d.slot].last.clone()
+        ran.keys = [r.key for r in v.scopes[here].slots[d.slot].rows]
+        w.ran.push(move ran)
+    }
+}
+
+// --- what each slot is ---
+
+/// Find out what the slots of new parts of the page are. A slot does not say, so every binding in
+/// those parts is run once more, as if its signals had changed, and what it writes tells. Nothing
+/// is sent to the page, and everything is put back as it was.
+fn Watch.survey<S>(mut w: Watch, mut v: View<S>, dom: Dom, view: (mut View<S>) -> ()) {
+    let fresh: Vec<u64> = []
+    let kept: Vec<Slot> = []
+    for here in 0..v.scopes.len() {
+        if v.scopes[here].slots.is_empty() || v.scopes[here].deps.contains(SURVEYED) { continue }
+        fresh.push(here)
+        v.scopes[here].deps.push(SURVEYED)
+        for at in 0..v.scopes[here].slots.len() {
+            let s = v.scopes[here].slots[at]
+            kept.push(Slot { node: s.node, deps: s.deps.clone(), last: s.last.clone(), rows: [], round: s.round })
+            if v.scopes[here].slots[at].rows.len() > 0 { continue }
+            v.scopes[here].slots[at].deps = [SURVEYED]
+            v.scopes[here].slots[at].last = "\u{1}survey"
+            // So that a derived value, which could change something, is not run.
+            if v.scopes[here].slots[at].node == 0 { v.scopes[here].slots[at].round = v.round }
+        }
+    }
+    if fresh.is_empty() { return }
+    let ops = std.mem.replace(mut v.ops, Ops.new())
+    let now: Map<u64, u64> = Map.new()
+    now.insert(SURVEYED, 0)
+    let before = std.mem.replace(mut v.now, move now)
+    v.pass(.Update, view)
+    let wrote = written(v.ops.bytes.view_of())
+    v.ops = move ops
+    v.now = move before
+    let k: u64 = 0
+    for here in fresh {
+        for at in 0..v.scopes[here].slots.len() {
+            let old = kept[k].clone()
+            k += 1
+            let ran = !v.scopes[here].slots[at].deps.contains(SURVEYED)
+            let kind = if v.scopes[here].slots[at].rows.len() > 0 { if old.deps.is_empty() { "component" } else { "list" } }
+                else if ran && v.scopes[here].slots[at].last == "\u{1}survey" { "list" }
+                else if ran { w.take(mut wrote, here.to_u32(), at, old.node, v.scopes[here].slots[at].last) }
+                else if old.node == 0 { "derived value" }
+                else { handler_kind(dom, here.to_u32(), at.to_u32()) }
+            w.kinds.insert(slot_key(here.to_u32(), at), move kind)
+            w.sets.remove(slot_key(here.to_u32(), at))
+            v.scopes[here].slots[at].deps = old.deps.clone()
+            v.scopes[here].slots[at].last = old.last.clone()
+            v.scopes[here].slots[at].round = old.round
+        }
+    }
+}
+
+fn handler_kind(dom: Dom, scope: u32, slot: u32) -> str {
+    let (name, _) = dom_handler(dom, scope, slot)
+    if name.is_empty() { "handler" } else { "handler $name" }
+}
+
+struct Wrote { node: u32, kind: str, kept: Kept, text: str, taken: bool }
+
+/// How a slot keeps what it last came to.
+@derive(Copy, Eq)
+enum Kept { Plain, Flag, Optional }
+
+/// The next thing written to this node, for the slot that wrote it.
+fn Watch.take(mut w: Watch, mut all: Vec<Wrote>, scope: u32, slot: u64, node: u32, last: str) -> str {
+    for i in 0..all.len() {
+        if all[i].taken || all[i].node != node { continue }
+        all[i].taken = true
+        // `bind_opt` keeps a "=" in front of what it writes.
+        let kept: Kept = if all[i].kept == .Plain && last != all[i].text && last == "=${all[i].text}" { .Optional } else { all[i].kept }
+        w.kept.insert(slot_key(scope, slot), kept)
+        return all[i].kind.clone()
+    }
+    "binding"
+}
+
+/// What a frame of nothing but refreshed bindings writes, in order.
+fn written(b: [u8]) -> Vec<Wrote> {
+    let out: Vec<Wrote> = []
+    let names: Vec<str> = [""]
+    let c = DomCursor { at: 0 }
+    while c.at < b.len() {
+        let op = b[c.at]
+        c.at += 1
+        if op == OP_NAME {
+            names.push(dom_str(b, mut c))
+            continue
+        }
+        if op == OP_TITLE {
+            let _ = dom_str(b, mut c)
+            out.push(Wrote { node: 0, kind: "title", kept: .Plain, text: "", taken: false })
+            continue
+        }
+        let node = dom_u32(b, mut c)
+        let kind = match op {
+            OP_SET_TEXT => "text",
+            OP_VALUE => "value",
+            OP_SET_ATTR | OP_UNSET_ATTR | OP_FLAG => {
+                let n = dom_u32(b, mut c)
+                "attribute ${if n == 0 { dom_str(b, mut c) } else { names[n.to_u64()].clone() }}"
+            }
+            // A binding here writes something this file has not heard of, so what follows cannot be read.
+            _ => return out,
+        }
+        let text = ""
+        if op == OP_FLAG { c.at += 1 } else if op != OP_UNSET_ATTR { text = dom_str(b, mut c) }
+        out.push(Wrote { node: node, kind: move kind, kept: if op == OP_FLAG { .Flag } else if op == OP_UNSET_ATTR { .Optional } else { .Plain }, text: move text, taken: false })
+    }
+    out
+}
+
+// --- in words ---
+
+/// Before the event: what it is, while the element it came from is sure to be there.
+fn Watch.begin(mut w: Watch, dom: Dom, scope: u32, slot: u32, status: u32, input: str) {
+    w.note = Note.new()
+    w.by.clear()
+    w.changed.clear()
+    w.late.clear()
+    w.ran.clear()
+    let (name, id) = dom_handler(dom, scope, slot)
+    let at = dom_at(dom, id)
+    w.note.node = id
+    if dom.routes.any({ h => h.id == id && h.scope == scope && h.slot == slot }) {
+        w.note.event = "address"
+        w.note.input = input.replace("\n", "?")
+        if w.note.input.ends_with("?") { w.note.input = w.note.input[..w.note.input.len() - 1].clone() }
+        return
+    }
+    if dom.replies.any({ h => h.id == id && h.scope == scope && h.slot == slot }) {
+        w.note.event = "answer or timer"
+        w.note.on = "\"$name\"${if status > 0 { ", status $status" } else { "" }}"
+        w.note.input = short(input, 80)
+        return
+    }
+    w.note.event = if name.is_empty() { "event" } else { move name }
+    w.note.on = dom_thing(dom, at)
+    w.note.input = if is_secret(dom, at) && input.len() > 0 { "(hidden)" } else { short(input, 80) }
+}
+
+/// Get to know a page that is already there.
+fn Watch.start<S>(mut w: Watch, mut v: View<S>, dom: Dom, names: fn(S, mut Names) -> (), view: (mut View<S>) -> ()) {
+    w.survey(mut v, dom, view)
+    names(v.state, mut w.names)
+}
+
+/// After the event, once `dom` has its changes: the whole story.
+fn Watch.finish<S>(mut w: Watch, mut v: View<S>, dom: Dom, names: fn(S, mut Names) -> (), view: (mut View<S>) -> ()) -> Note {
+    w.survey(mut v, dom, view)
+    names(v.state, mut w.names)
+    let follow = followers(v)
+    let all: u64 = 0
+    for here in 0..v.scopes.len() {
+        for at in 0..v.scopes[here].slots.len() { if v.scopes[here].slots[at].deps.len() > 0 { all += 1 } }
+    }
+    let note = std.mem.replace(mut w.note, Note.new())
+    for d in w.changed { if w.plain(d, w.changed) { note.changed.push(w.signal(d, BY_HANDLER, follow)) } }
+    let text = "${note.event}${if note.on.is_empty() { "" } else if note.on.starts_with("\"") { " ${note.on}" } else { " on ${note.on}" }}"
+    if note.event == "address" { text.push(" ${note.input}") } else if note.input.len() > 0 { text.push(", with ${std.json.encode(note.input)}") }
+    text.push("\n")
+    if note.changed.is_empty() { text.push("  The handler changed no signal, so nothing on the page ran.\n") } else {
+        let said = [if c.followers == 0 { "${c.name} (nothing on the page follows it)" } else { c.name.clone() } for c in note.changed]
+        text.push("  The handler changed ${std.text.join(said, ", ")}.\n")
+    }
+    let same: u64 = 0
+    for i in 0..w.ran.len() {
+        let one = w.run(i, dom, follow)
+        if !one.changed { same += 1 }
+        text.push("  - ${run_text(one)}\n")
+        note.ran.push(move one)
+    }
+    if w.late.len() > 0 {
+        let said = [w.name(d) for d in w.late if w.plain(d, w.late)]
+        text.push("  While the page was brought up to date, ${std.text.join(said, ", ")} changed too.\n")
+    }
+    // One may have run more than once.
+    let once: Map<u64, u64> = Map.new()
+    for s in w.ran { once.insert(slot_key(s.scope, s.slot), 0) }
+    note.rest = if all > once.len() { all - once.len() } else { 0 }
+    if w.ran.len() > 0 { text.push("  ${note.rest} other${if note.rest == 1 { "" } else { "s" }} did not run: nothing they follow changed.\n") }
+    note.text = move text
+    note
+}
+
+/// How many slots follow each signal.
+fn followers<S>(v: View<S>) -> Map<u64, u64> {
+    let out: Map<u64, u64> = Map.new()
+    for s in v.scopes { for x in s.slots { for d in x.deps { out.insert(d, (out.lookup(d) ?? 0) + 1) } } }
+    out
+}
+
+/// False for one key of a choice when the choice itself is in the list.
+fn Watch.plain(_w: Watch, dep: u64, all: Vec<u64>) -> bool {
+    dep >> 63 == 0 || !all.contains((dep << 1) >> 41)
+}
+
+/// What a person can call it.
+fn Watch.name(w: Watch, dep: u64) -> str {
+    if dep >> 63 == 1 {
+        // See [[choice_dep]]. A key that needs more than 40 bits cannot be read back.
+        let id = (dep << 1) >> 41
+        return if w.names.all.contains(id) { "${w.name(id)} (row ${dep & 0xff_ffff_ffff})" } else { "one row of a choice" }
+    }
+    w.names.all.lookup(dep) ?? "signal $dep (no name)"
+}
+
+fn Watch.signal(w: Watch, dep: u64, by: u64, follow: Map<u64, u64>) -> NoteSignal {
+    let who = if by == BY_HANDLER { "the handler" } else if by == BY_REFRESH { "" } else { "derived value ${w.derived_name(by)}" }
+    let n = follow.lookup(dep) ?? 0
+    // Rows ask a choice about their own key.
+    if n == 0 && dep >> 63 == 0 { for d in follow.keys_view() { if d >> 63 == 1 && (d << 1) >> 41 == dep { n += 1 } } }
+    NoteSignal { name: w.name(dep), by: move who, followers: n }
+}
+
+fn Watch.derived_name(w: Watch, ran: u64) -> str {
+    if ran >= w.ran.len() { return "" }
+    w.derived_label(w.ran[ran].scope, w.ran[ran].slot)
+}
+
+/// A derived value has no name of its own, so it is called after what it sets.
+fn Watch.derived_label(w: Watch, scope: u32, slot: u64) -> str {
+    let all = w.sets.lookup(slot_key(scope, slot)) ?? []
+    let said = [w.name(d) for d in all if w.plain(d, all)]
+    if said.is_empty() { "(it has set nothing yet)" } else { "of ${std.text.join(said, ", ")}" }
+}
+
+fn Watch.run(w: Watch, i: u64, dom: Dom, follow: Map<u64, u64>) -> NoteRun {
+    let s = w.ran[i]
+    let kind = if s.derived { "derived value ${w.derived_name(i)}" } else { w.kind(s.scope, s.slot) }
+    let why = [w.signal(c.dep, c.by, follow) for c in s.hit]
+    let out = NoteRun { kind: move kind, on: "", node: s.node, because: move why, changed: false, was: "", now: "", set: [] }
+    if s.derived {
+        out.set = [w.name(d) for d in s.set if w.plain(d, s.set)]
+        out.changed = out.set.len() > 0
+        return out
+    }
+    let at = dom_at(dom, s.node)
+    out.on = if s.node == 0 { "the tab" } else { dom_thing(dom, at) }
+    if out.kind == "list" {
+        out.changed = s.old != s.keys
+        out.now = if out.changed { list_text(s.old, s.keys) } else { "" }
+        return out
+    }
+    out.changed = s.was != s.now
+    if out.kind == "value" && is_secret(dom, at) { return out }
+    let kept: Kept = w.kept.lookup(slot_key(s.scope, s.slot)) ?? .Plain
+    out.was = shown_as(kept, s.was)
+    if out.changed { out.now = shown_as(kept, s.now) }
+    out
+}
+
+priv fn shown_as(kept: Kept, last: str) -> str {
+    match kept {
+        .Plain => short(last, 80),
+        .Flag => if last.is_empty() { "off" } else { "on" },
+        .Optional => if last.is_empty() { "(none)" } else { short(last[1..].clone(), 80) },
+    }
+}
+
+fn list_text(old: Vec<u64>, keys: Vec<u64>) -> str {
+    if old.is_empty() && keys == [1] { return "what it holds was added" }
+    if old == [1] && keys.is_empty() { return "what it holds was removed" }
+    let before: Map<u64, u64> = Map.new()
+    let after: Map<u64, u64> = Map.new()
+    for k in old { before.insert(k, 0) }
+    for k in keys { after.insert(k, 0) }
+    let came = keys.filter { k => !before.contains(k) }
+    let went = old.filter { k => !after.contains(k) }
+    let parts: Vec<str> = []
+    if came.len() > 0 { parts.push("${came.len()} added (${some(came)})") }
+    if went.len() > 0 { parts.push("${went.len()} removed (${some(went)})") }
+    if keys.filter({ k => before.contains(k) }) != old.filter({ k => after.contains(k) }) { parts.push("put in another order") }
+    std.text.join(parts, ", ")
+}
+
+priv fn some(keys: Vec<u64>) -> str {
+    let few = [ "$k" for k in keys.slice(0, std.num.min(keys.len(), 5)) ]
+    if keys.len() > 5 { few.push("...") }
+    std.text.join(few, ", ")
+}
+
+fn run_text(r: NoteRun) -> str {
+    let why = [if b.by.is_empty() { b.name.clone() } else { "${b.name}, set by ${b.by}" } for b in r.because]
+    let what = if r.kind == "list" { "`each` or `when` in ${r.on}" } else if r.on.is_empty() { r.kind.clone() } else { "${r.kind} of ${r.on}" }
+    let end = if r.kind.starts_with("derived value") {
+            if r.set.is_empty() { "it set nothing new" } else { "it set ${std.text.join(r.set, ", ")}" }
+        } else if !r.changed { "the same as before, so the page was left alone" }
+        else if r.kind == "list" { r.now.clone() }
+        else if r.was.is_empty() && r.now.is_empty() { "it changed" }
+        else { "${std.json.encode(r.was)} became ${std.json.encode(r.now)}" }
+    "$what: $end. Why: ${std.text.join(why, "; ")}"
+}
+
+fn short(s: str, most: u64) -> str {
+    if s.len() <= most { return s.clone() }
+    "${s[..s.floor_char_boundary(most)]}..."
+}
+
+// --- elements in words ---
+
+/// The event and the element of a handler, or "" and 0.
+fn dom_handler(dom: Dom, scope: u32, slot: u32) -> (str, u32) {
+    for h in dom.routes { if h.scope == scope && h.slot == slot { return ("address", h.id) } }
+    for h in dom.replies { if h.scope == scope && h.slot == slot { return (h.name.clone(), h.id) } }
+    for at in dom_all(dom) {
+        for h in dom.nodes[at.to_u64()].hooks { if h.scope == scope && h.slot == slot { return (h.name.clone(), h.id) } }
+    }
+    ("", 0)
+}
+
+fn dom_at(dom: Dom, id: u32) -> u32 { dom.ids.lookup(id) ?? 0 }
+
+/// Every element on the page, in order, and the one it is mounted in first.
+fn dom_all(dom: Dom) -> Vec<u32> {
+    let out: Vec<u32> = [0]
+    dom_below(dom, 0, mut out)
+    out
+}
+
+fn dom_below(dom: Dom, at: u32, mut out: Vec<u32>) {
+    for c in dom.nodes[at.to_u64()].children {
+        if dom.nodes[c.to_u64()].kind == .Element {
+            out.push(c)
+            dom_below(dom, c, mut out)
+        }
+    }
+}
+
+fn is_secret(dom: Dom, at: u32) -> bool { (dom.get(at, "type") ?? "") == "password" }
+
+/// `<button> "Add"`, or for a text or a list, the element it is in.
+fn dom_thing(dom: Dom, at: u32) -> str {
+    let n = at
+    while n != 0 && dom.nodes[n.to_u64()].kind != .Element { n = dom.nodes[n.to_u64()].parent }
+    if n == 0 { return "the page" }
+    let tag = dom.nodes[n.to_u64()].text
+    let class = (dom.get(n, "class") ?? "").split(" ")[0].clone()
+    let mark = if class.is_empty() { "<$tag>" } else { "<$tag class=\"$class\">" }
+    let name = dom_called(dom, n)
+    if name.is_empty() { mark } else { "<$tag> \"${short(name, 40)}\"" }
+}
+
+/// What the element is called on the page, or "" for one that only holds others.
+fn dom_called(dom: Dom, at: u32) -> str {
+    if dom.get(at, "aria-label") is .Some(l) && l.len() > 0 { return clean(l) }
+    let tag = dom.nodes[at.to_u64()].text
+    if tag == "input" || tag == "select" || tag == "textarea" {
+        if dom.get(at, "id") is .Some(id) {
+            for n in dom_all(dom) { if dom.nodes[n.to_u64()].text == "label" && (dom.get(n, "for") ?? "") == id { return clean(dom_text_of(dom.nodes, n)) } }
+        }
+        let up = dom.nodes[at.to_u64()].parent
+        while up != 0 {
+            if dom.nodes[up.to_u64()].text == "label" { return clean(dom_text_of(dom.nodes, up)) }
+            up = dom.nodes[up.to_u64()].parent
+        }
+        return dom.get(at, "placeholder") ?? dom.get(at, "name") ?? ""
+    }
+    let short: Vec<str> = ["button", "a", "h1", "h2", "h3", "h4", "label", "p", "span", "li", "td", "th", "option", "summary", "legend"]
+    if short.contains(tag) { clean(dom_text_of(dom.nodes, at)) } else { "" }
+}
+
+// --- in a test ---
+
+/// What a watched [[Page]] keeps.
+struct Noted<S> {
+    w: Watch
+    names: fn(S, mut Names) -> ()
+    notes: Vec<Note>
+    /// Since the last thing the test did, no handler has run.
+    done: bool
+}
+
+/// Take notes from here on, for [[Page.why]]. A signal has no name of its own, so give the ones you
+/// want to read about: `p.watch { s, n => n.add("left", s.left) }`. `n.add` takes a signal, a
+/// `Field`, a `Cache` or any other part of the state that Platelix made, and lists and maps of them.
+/// `p.watch { _, _ => {} }` names none.
+pub fn Page.watch<S: std.Storable>(mut p: Page<S>, names: fn(S, mut Names) -> ()) {
+    let w = Watch.new()
+    let app = p.app
+    w.start(mut p.v, p.dom, names, { v => app(mut v) })
+    p.noted = [Noted<S> { w: move w, names: names, notes: [], done: true }]
+}
+
+/// Why the page changed, or did not: every handler that ran in the last thing the test did, what it
+/// changed, and what ran because of that. [[Page.watch]] first. To read it, `dbg(p.why())` and then
+/// `assert false`.
+pub fn Page.why<S: std.Storable>(p: Page<S>) -> str {
+    if p.noted.is_empty() { return "Nothing was noted: call p.watch { _, _ => {} } before the step to explain." }
+    let n = p.noted[0]
+    if n.notes.is_empty() { return "No handler ran.\n" }
+    std.text.join([x.text.clone() for x in n.notes], "")
+}
+
+/// [[Page.why]] as data.
+pub fn Page.notes<S: std.Storable>(p: Page<S>) -> Vec<Note> {
+    if p.noted.is_empty() { [] } else { p.noted[0].notes.clone() }
+}
+
+/// Run a handler and note what came of it.
+fn Noted.run<S: std.Storable>(mut n: Noted<S>, mut v: View<S>, app: fn(mut View<S>) -> (), mut dom: Dom, h: DomHook, input: str, status: u32) {
+    if n.done { n.notes.clear() }
+    n.done = false
+    n.w.begin(dom, h.scope, h.slot, status, input)
+    v.event_by(mut n.w, h.scope, h.slot, status, input, { v => app(mut v) })
+    dom.apply(v.frame().view_of())
+    n.notes.push(n.w.finish(mut v, dom, n.names, { v => app(mut v) }))
+}
+
+/// The step is over. If no handler ran in it, what is noted is older than the step.
+fn Noted.end<S>(mut n: Noted<S>) {
+    if n.done { n.notes.clear() }
+    n.done = true
+}

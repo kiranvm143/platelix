@@ -217,3 +217,13 @@ pub fn Cx.listen(mut cx: Cx, tag: str, url: str) {
 
 /// Close a connection, call off a timer, or give up on a request or an upload.
 pub fn Cx.stop(mut cx: Cx, tag: str) { cx.commands.push(.Stop(tag.clone())) }
+
+/// A request the app has made: one from [[Cx.attempt]], or in a test one that waits for [[Page.answer]].
+pub struct Request {
+    pub tag: str
+    pub method: str
+    pub url: str
+    pub body: str
+    /// Those set with [[Cx.header]] and [[Cx.header_for]], such as `authorization: Bearer x`.
+    pub headers: Vec<str>
+}

@@ -35,6 +35,9 @@ struct DomAttr { name: str, value: str }
 /// A handler: `name` is the event, or the tag of a reply.
 struct DomHook { name: str, id: u32, scope: u32, slot: u32 }
 
+/// What an element made with [[View.widget]] was told last.
+struct DomWidget { name: str, text: str }
+
 /// Something the app asked the browser to do.
 enum DomAsk {
     Fetch { tag: str, method: str, url: str, body: str }

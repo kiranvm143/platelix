@@ -24,6 +24,9 @@ platelix build          # check, then write dist/
 
 Write a test for each thing the app must do, as in the apps below. `platelix.Page` presses, types and reads by the names a person sees. When it cannot find something it prints the page. To see the page at some point, write `dbg(p.outline())` and then `assert false`: a passing test prints nothing. A function that takes or opens a `Page` for several tests is written `fn opened() -> platelix.Page<State> needs { std.test.Asserts } { ... }`.
 
+- To see why something did or did not change in a test, call `p.watch { s, n => n.add("total", s.total) }`, do the step, then `dbg(p.why())` and `assert false`. It names every handler that ran, the signals it changed, and what ran because of them.
+- While `platelix dev` runs, `curl localhost:4173/__platelix/why` gives the same for what was done in the browser, as JSON.
+
 ## Blood, where it catches people out
 
 - `let` variables can be changed. There is no `let mut`.
@@ -92,6 +95,12 @@ cx.go_to_row(mut s.log, id)                                              // in a
 
   In a table, use `v.long_rows` in place of `v.tbody`. In a test, `p.scroll(5000)` scrolls down 5,000 pixels.
 - **In a test**, `p.press` works on menu items, suggestions and tabs, and `p.fill("City", "pu")` types in a combobox.
+- **JavaScript libraries.** `v.widget("chart", { s, r => json }) { v => v.attr("class", "chart"); v.on_widget { s, cx => ... cx.input() ... } }`, with `widgets: { chart(element, api) { return { update(text) {}, destroy() {} } } }` given to `mount` in `start.js`. Only attributes and handlers go in the closure.
+- **The browser.** `cx.header("Authorization", "Bearer $token")` for all later requests to your own server; `v.on_saved("key") { s, cx => ... cx.saved() ?? "" ... }` with `cx.save` and `cx.forget`; `cx.copy_text("tag", text)`, answered in `on_reply` with `cx.ok()`.
+- **WebSockets.** `cx.connect("chat", "/api/chat")`, `cx.send("chat", text)`, and in `v.on_reply("chat")` a `match cx.socket() { .Open => ..., .Message(text) => ..., .Closed => ..., .Unsent(text) => ... }`. It reconnects by itself.
+- **Failures.** `v.guard("Try again", { s, r => message or "" }, { s, cx => try again }) { v => part }` for those you know of. `v.on_crash { s, cx => ... }` runs after any other: the event was undone, so only say so.
+- **Unsaved work.** `v.unsaved("Leave without saving?", "Stay", "Leave") { s, r => r.changed(s.name) }` inside the page. After a save, `cx.reset(mut s.name, text)` before `cx.go`.
+- **Show at once, undo if refused.** `cx.attempt(mut s.items, address, method, url, body, changed)`, and `v.on_attempt("items") { s, cx => let _ = cx.attempted(mut s.items, changed) }` beside `on_data`. `changed` is `fn(mut all: Vec<Item>, sent: platelix.Request)`.
 - **On a server**, `platelix.render_page` gives the HTML and the addresses the app is waiting for. Send the page at once, then a `platelix.answer_script` for each. The app itself does not change.
 - **Whole-app parts** (`on_route`, `on_data`, `on_reply` and `derive`) go at the top of `v.main`, outside every page.
 

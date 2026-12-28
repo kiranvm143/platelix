@@ -1,0 +1,291 @@
+namespace platelix
+
+// The same app before and after an edit. `EDIT` says which edit; a view may not change its shape
+// while it runs, and here it does not.
+struct RState {
+    at: Route
+    list: Signal<Vec<u64>>
+    next: Signal<u64>
+    count: Signal<u64>
+    draft: Signal<str>
+    news: Signal<str>
+    asking: Signal<bool>
+    edit: str
+}
+
+fn r_init(mut cx: Cx) -> RState {
+    let edit = cx.input().split("|")[0].clone()
+    RState { at: cx.route("/"), list: cx.signal([]), next: cx.signal(1), count: cx.signal(0), draft: cx.signal(""), news: cx.signal("none"), asking: cx.signal(false), edit: move edit }
+}
+
+fn r_up(mut v: View<RState>, label: str, by: u64) {
+    v.button { v =>
+        v.on_click { s, cx => cx.update(mut s.count) { n => n += by } }
+        v.text(label)
+    }
+}
+
+fn r_app(mut v: View<RState>) {
+    let edit = v.state().edit.clone()
+    v.main { v =>
+        v.on_route { s, cx => cx.arrive(mut s.at) }
+        // platelix: fixed
+        if edit != "deaf" { v.on_reply("news") { s, cx => cx.set(mut s.news, "${cx.status()} ${cx.input()}") } }
+        v.on_reply("soon") { s, cx => cx.set(mut s.news, "time is up") }
+        // platelix: fixed
+        if edit == "swapped" {
+            r_up(mut v, "Down", 100)
+            r_up(mut v, "Up", 1)
+        } else if edit == "renamed" { r_up(mut v, "Up", 1) } else {
+            r_up(mut v, "Up", if edit == "tens" { 10 } else { 1 })
+            r_up(mut v, "Down", 100)
+        }
+        v.h1 { v => v.show { s, r => "Count ${r.get(s.count)}" } }
+        v.form { v =>
+            v.attr("aria-label", if edit == "form" { "Add" } else { "New" })
+            v.on_submit { s, cx =>
+                let id = cx.peek(s.next)
+                cx.set(mut s.next, id + 1)
+                cx.update(mut s.list) { l => l.push(id) }
+                cx.set(mut s.draft, "")
+            }
+            v.input { v =>
+                v.attr("aria-label", "Thing")
+                v.value { s, r => r.get(s.draft) }
+                v.on_input { s, cx => cx.set(mut s.draft, cx.input()) }
+            }
+        }
+        v.ul { v =>
+            v.each({ s, r => r.get(s.list) }) { v, id =>
+                v.li { v =>
+                    v.text("Thing $id")
+                    v.button { v =>
+                        v.on_click { s, cx => cx.update(mut s.list) { l => l = l.filter { x => x != id } } }
+                        v.text(if edit == "word" { "Delete" } else { "Remove" })
+                    }
+                    // platelix: fixed
+                    if edit == "two" {
+                        v.button { v =>
+                            v.on_click { s, cx => cx.set(mut s.count, 0) }
+                            v.text("Remove")
+                        }
+                    }
+                }
+            }
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.fetch("news", if edit == "url" { "/api/new" } else { "/api/old" }) }
+            // platelix: fixed
+            if edit == "disabled" { v.attr("disabled", "") }
+            v.text("Fetch")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.request("news", "POST", "/api/save", "{}") }
+            v.text("Save")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.after("soon", 500) }
+            v.text("Wait")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.go(if edit == "way" { "/there" } else { "/here" }) }
+            v.text("Go")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.set(mut s.asking, true) }
+            v.text("Ask")
+        }
+        v.dialog("Sure?", { s, r => r.get(s.asking) }) { v =>
+            v.on_dismiss { s, cx => cx.set(mut s.asking, false) }
+            v.button { v =>
+                v.on_click { s, cx => cx.set(mut s.asking, false) }
+                v.text("No")
+            }
+        }
+        v.p { v => v.show { s, r => r.get(s.news) } }
+    }
+}
+
+fn r_names(s: RState, mut n: Names) { n.add("count", s.count) }
+
+fn r_start(edit: str, past: str) -> Watched<RState> { Watched.open(r_init, r_app, r_names, edit, past) }
+
+/// Use the first element with this handler and name, as the browser's half does.
+fn r_do(mut x: Watched<RState>, event: str, name: str, input: str, status: u32) {
+    for t in targets(x.dom, event) {
+        if t.name != name && t.tag != name { continue }
+        x.begin(t.scope, t.slot)
+        x.event(t.scope, t.slot, status, input, r_app)
+        x.ask("note", r_app, r_names)
+        return
+    }
+    assert false
+}
+
+fn r_press(mut x: Watched<RState>, name: str) { r_do(mut x, "click", name, "", 0) }
+
+fn r_past(mut x: Watched<RState>) -> str {
+    x.ask("past", r_app, r_names)
+    x.answer().clone()
+}
+
+/// The page and its state after everything in `x` has been done again in the app as `edit` left it.
+fn r_edited(mut x: Watched<RState>, edit: str) -> Watched<RState> {
+    // Data is part of the past; here it also holds the edit, so make them the same.
+    let past = r_past(mut x).replace("\"data\":\"${x.past.data}\"", "\"data\":\"$edit\"")
+    r_start(edit, past)
+}
+
+/// What a browser would show after only the first frame of `x`.
+fn r_page(x: Watched<RState>) -> str {
+    let dom = Dom.new()
+    dom.apply(x.frame().view_of())
+    dom_html(dom)
+}
+
+fn r_asks(x: Watched<RState>) -> Vec<str> {
+    let dom = Dom.new()
+    dom.apply(x.frame().view_of())
+    let out: Vec<str> = []
+    for a in dom.asks {
+        match a {
+            .Fetch { method, url, .. } => out.push("$method $url"),
+            .Timer { tag, ms } => out.push("after $ms $tag"),
+            .Go { path, .. } => out.push("go $path"),
+            .Say { .. } => out.push("say"),
+            .Focus { .. } => out.push("focus"),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn r_busy() -> Watched<RState> {
+    let x = r_start("", "")
+    r_do(mut x, "address", "1 of 1", "/\n", 0)
+    r_press(mut x, "Up")
+    r_press(mut x, "Up")
+    r_do(mut x, "input", "Thing", "a", 0)
+    r_do(mut x, "submit", "New", "", 0)
+    r_do(mut x, "submit", "New", "", 0)
+    r_press(mut x, "Remove")
+    r_do(mut x, "input", "Thing", "half", 0)
+    x
+}
+
+test "the same events on the same code give the same page, in one frame" {
+    let x = r_busy()
+    let y = r_edited(mut x, "")
+    assert y.again.state == "kept" && y.again.steps == 7
+    assert y.v.state().count.value == 2 && y.v.state().draft.value == "half"
+    assert y.v.state().list.value == [2]
+    assert r_page(y) == dom_html(x.dom)
+    // And once more, as the next edit will ask.
+    let z = r_edited(mut y, "")
+    assert z.again.state == "kept" && r_page(z) == dom_html(x.dom)
+}
+
+test "new code gets its own state, not the old one" {
+    let x = r_busy()
+    let y = r_edited(mut x, "tens")
+    assert y.again.state == "kept" && y.v.state().count.value == 20
+}
+
+test "things are found by what they are called, not by where they are" {
+    let x = r_busy()
+    let y = r_edited(mut x, "swapped")
+    assert y.again.state == "kept" && y.v.state().count.value == 2
+}
+
+test "a new name is taken for the same thing only if it is the only one, and is told" {
+    let x = r_busy()
+    let y = r_edited(mut x, "word")
+    assert y.again.state == "kept" && y.v.state().list.value == [2]
+    assert y.again.renamed == ["\"Remove\" is now \"Delete\""]
+    let z = r_edited(mut x, "form")
+    assert z.again.renamed == ["\"New\" is now \"Add\""]
+}
+
+test "what has gone, or could be one of two, ends it with a reason" {
+    let x = r_start("", "")
+    r_press(mut x, "Down")
+    let y = r_edited(mut x, "renamed")
+    assert y.again.state == "lost"
+    assert y.again.why == "step 1 of 1, click on <button> \"Down\" has no place in the new page"
+    let w = r_busy()
+    let z = r_edited(mut w, "two")
+    assert z.again.state == "lost" && z.again.why.contains("could be any of several")
+}
+
+test "an answer is given again only to the same question" {
+    let x = r_start("", "")
+    r_press(mut x, "Fetch")
+    r_do(mut x, "answer", "news", "hello", 200)
+    let y = r_edited(mut x, "")
+    assert y.again.state == "kept" && y.v.state().news.value == "200 hello"
+    // It is not asked for twice.
+    assert r_asks(y).is_empty()
+    assert r_edited(mut x, "url").again.why.contains("answers something the app no longer asks")
+    assert r_edited(mut x, "deaf").again.why.contains("has no place")
+    assert r_edited(mut x, "disabled").again.why.contains("is now disabled")
+}
+
+test "what was waited for is waited for again, but nothing is sent twice" {
+    let x = r_start("", "")
+    r_press(mut x, "Fetch")
+    r_press(mut x, "Wait")
+    let y = r_edited(mut x, "")
+    assert y.again.state == "kept" && r_asks(y) == ["GET /api/old", "after 500 soon"]
+    r_do(mut x, "answer", "soon", "", 0)
+    assert r_asks(r_edited(mut x, "")) == ["GET /api/old"]
+    // A newer request takes the place of the older one.
+    r_press(mut x, "Save")
+    assert r_edited(mut x, "").again.why == "a POST to /api/save was on its way"
+    r_do(mut x, "answer", "news", "saved", 201)
+    let z = r_edited(mut x, "")
+    assert z.again.state == "kept" && z.v.state().news.value == "201 saved" && r_asks(z).is_empty()
+}
+
+test "the address is not gone to again" {
+    let x = r_start("", "")
+    r_do(mut x, "address", "1 of 1", "/\n", 0)
+    r_press(mut x, "Go")
+    r_do(mut x, "address", "1 of 1", "/here\n", 0)
+    let y = r_edited(mut x, "")
+    assert y.again.state == "kept" && y.v.state().at.path.value == "/here" && r_asks(y).is_empty()
+    // The browser says where it is when the page starts. That is no new step.
+    let steps = y.past.steps.len()
+    r_do(mut y, "address", "1 of 1", "/here\n", 0)
+    assert y.past.steps.len() == steps
+    r_do(mut y, "address", "1 of 1", "/here\n", 0)
+    assert y.past.steps.len() == steps + 1
+    assert r_edited(mut x, "way").again.why.contains("now leads to another address")
+}
+
+test "a dialog that is open stays open, and one that has closed does not come back" {
+    let x = r_start("", "")
+    r_press(mut x, "Ask")
+    let y = r_edited(mut x, "")
+    assert r_page(y).contains("Sure?")
+    let ops = Dom.new()
+    ops.apply(y.frame().view_of())
+    assert ops.nodes.filter({ n => n.modal }).len() == 1
+    r_press(mut x, "No")
+    r_press(mut x, "Up")
+    let z = r_edited(mut x, "")
+    let after = Dom.new()
+    after.apply(z.frame().view_of())
+    assert after.nodes.filter({ n => n.modal }).len() == 0 && !r_page(z).contains("Sure?")
+}
+
+test "a past that cannot be read, is too long or began with other data is not used" {
+    assert r_start("", "nonsense").again.why.contains("could not be read")
+    let x = r_start("", "")
+    r_press(mut x, "Up")
+    assert r_start("tens", r_past(mut x)).again.why.contains("other data")
+    for _ in 0..STEPS_MAX { r_press(mut x, "Up") }
+    assert r_edited(mut x, "").again.why.contains("more than 3000")
+    let never = r_start("", "")
+    r_do(mut never, "address", "1 of 1", "/\n", 0)
+    assert r_edited(mut never, "").again.state == "kept" && r_edited(mut never, "").again.steps == 0
+}

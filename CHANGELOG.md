@@ -1,5 +1,45 @@
 # Release notes
 
+## 0.13.0
+
+What an app needs in earnest: the browser and JavaScript libraries, failures that stay small, and a way to see why something ran.
+
+**Connect**
+
+- **`v.widget`** gives a JavaScript library, such as a chart or a map, an element of its own. It gets a text that follows signals, and `api.send` runs a handler in Blood. It may load late, moves with its row, and is taken down with its element.
+- **`cx.header`** sends a header such as `Authorization` with every request to your own server, and never to another origin. `cx.header_for` names one that may have its own.
+- **`v.on_saved`, `cx.save` and `cx.forget`** keep things in the browser and follow other tabs.
+- **`cx.copy_text`** copies, and says whether it worked.
+- **`cx.connect` and `cx.send`** use a WebSocket, which is opened again when it is lost.
+- `platelix.Page` can test all of it without a browser.
+- `platelix.Page` can test all of it without a browser.
+
+**Resilience**
+
+- **An app that fails goes on.** The event that failed is undone as a whole and the rest of the page keeps working. `v.on_crash` lets the app say so. In `tests/stress.mjs`, 804 events stop halfway with a real trap among 5,000 random changes, and the page matches the model after every one.
+- **`v.guard`** shows a message and a button in place of a part that could not do its work.
+- **`v.unsaved`** asks before the person leaves, also with Back. `r.changed` says whether a field was edited.
+- **`cx.attempt`** shows a change at once and takes it back if the server refuses, with any number under way and answers in any order.
+- **`v.meta`** sets the description, the canonical link and social tags. `render_page` gives a server the whole head.
+
+**Tools**, none of which are in a production build
+
+- **An inspector in `platelix dev`** (Alt+Shift+P): what each event changed, everything that ran because of it and why, and how long it took. Pick an element to see what it follows.
+- **The same as text**: `p.watch` and `p.why()` in a test, and `/__platelix/why` as JSON from the dev server.
+- **Edits keep the state.** After a save, everything that was done runs again on the new code. If that cannot be done with certainty, the app starts afresh and says why.
+
+**Size.** The browser half grew by 1.4 KB, to 7.9 KB, for every app. The benchmark app is 37.5 KB, against 36.3 before and 60.0 for Blood Web. Loading such parts only when they are used is on the roadmap.
+
+Tested in Chromium only. Chart.js and Leaflet were tried by hand, under a strict content policy: they draw, follow changes, move with their row and are taken down.
+
+Changed:
+
+- After a save, `platelix dev` used to start the app afresh. It now keeps the state where it can; reload the page to start afresh.
+- `platelix.Request`, which `p.waiting()` answers, has a new field, `headers`.
+- `cx.put` needs a type that can be cloned.
+
+The limits are in the guide, next to each feature. The main ones: an endless loop still freezes the page, an app that fails while it starts does not start, and uploads, server-sent events and WebSockets carry no headers.
+
 ## 0.12.0
 
 Streaming: a server sends the page at once, and slow answers as they are ready.

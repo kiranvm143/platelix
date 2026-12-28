@@ -136,12 +136,12 @@ try {
   const page = await browser.newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`http://localhost:${port}/some/page`);
-  const button = page.getByRole("button"), alert = page.getByRole("alert");
+  const button = page.locator("#app").getByRole("button"), alert = page.getByRole("alert");
   await button.click();
   assert.equal(await button.textContent(), "Clicked 1 times");
 
   writeFileSync(app, first.replace("Clicked", "Pressed"));
-  await page.getByText("Pressed 0 times").waitFor();
+  await page.getByText("Pressed 1 times").waitFor();
   assert.equal(await alert.count(), 0);
 
   writeFileSync(app, first.replace('v.text("hello")', 'v.text(<img src=x onerror=alert(1)>)'));
@@ -149,7 +149,7 @@ try {
   assert.match(await alert.textContent(), /hello\.blood:\d+/);
   assert.equal(await alert.locator("*").count(), 0);
   await button.click();
-  assert.equal(await button.textContent(), "Pressed 1 times", "the last good version keeps running");
+  assert.equal(await button.textContent(), "Pressed 2 times", "the last good version keeps running");
   await page.reload();
   await alert.waitFor();
   await page.getByText("Pressed 0 times").waitFor();

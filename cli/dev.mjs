@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, watch } from "node:fs";
 import { readFile, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
-import { check, compile, findApp, runtime, sheet } from "./project.mjs";
+import { PAGE_SCRIPT, inspected, notebook, openRuntime, watchable } from "./inspect.mjs";
+import { check, findApp, sheet } from "./project.mjs";
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -25,7 +26,7 @@ function client(shown) {
   inside.append(pre);
   new EventSource("/__platelix/events").onmessage = (e) => {
     const { id, error } = JSON.parse(e.data);
-    if (id !== shown) { location.reload(); return; }
+    if (id !== shown) { if (window.__platelix) __platelix.reload(); else location.reload(); return; }
     pre.textContent = error;
     if (error) document.documentElement.append(box); else box.remove();
   };
@@ -35,7 +36,7 @@ export async function dev(root, port, log = console.log) {
   const entry = findApp(root), pub = await realpath(join(root, "public"));
   const wasm = join(root, ".platelix", "app.wasm");
   await rm(wasm, { force: true });
-  const boot = randomUUID(), open = new Set();
+  const boot = randomUUID(), open = new Set(), key = randomUUID(), book = notebook(key);
   let version = 0, error = "", good = false;
   const state = () => `data: ${JSON.stringify({ id: `${boot}-${version}`, error })}\n\n`;
   const tell = () => { for (const res of open) res.write(state()); };
@@ -53,7 +54,7 @@ export async function dev(root, port, log = console.log) {
         again = null;
         if (code) {
           const t = performance.now();
-          try { error = await check(root) || await compile(root, entry, wasm); } catch (e) { error = e.message; }
+          try { error = await check(root) || await inspected(root, entry, wasm, log); } catch (e) { error = e.message; }
           if (error) { log(`\n${error}\n\n${good ? "Still showing the last version that worked." : "Waiting for a fix."}`); tell(); continue; }
           good = true;
           log(`Built in ${((performance.now() - t) / 1000).toFixed(1)} s`);
@@ -67,7 +68,7 @@ export async function dev(root, port, log = console.log) {
 
   async function find(path) {
     if (path === "/app.wasm") return wasm;
-    if (path === "/platelix.js") return runtime(root);
+    if (path === "/__platelix/inspector.js") return PAGE_SCRIPT;
     const file = resolve(pub, "." + path);
     if (file !== pub && !file.startsWith(pub + sep)) return null;
     // A link may not lead out of public/ either.
@@ -82,6 +83,7 @@ export async function dev(root, port, log = console.log) {
     try {
       // Another site can point its own name at this machine; only answer to the local ones.
       if (!LOCAL.has((req.headers.host ?? "").replace(/:\d+$/, ""))) return send(403, "text/plain", "Open this server as localhost.");
+      if (req.method === "POST" && req.url === "/__platelix/why") return book.take(req, res, server.address().port);
       if (req.method !== "GET" && req.method !== "HEAD") return send(405, "text/plain", "Only GET works here.");
       const path = decodeURIComponent(req.url.split(/[?#]/)[0]);
       if (path === "/__platelix/events") {
@@ -91,6 +93,8 @@ export async function dev(root, port, log = console.log) {
         return;
       }
       if (!path.startsWith("/") || path.includes("\0") || path.includes("\\") || path.split("/").includes("..")) return send(400, "text/plain", "Bad path.");
+      if (path === "/__platelix/why") return send(200, TYPES[".json"], book.give());
+      if (path === "/platelix.js") return send(200, TYPES[".js"], await openRuntime(root));
       if (path === "/app.css") return send(200, TYPES[".css"], await sheet(root));
       const file = await find(path);
       if (!file) return send(404, "text/plain", "Not found");
@@ -98,7 +102,7 @@ export async function dev(root, port, log = console.log) {
       if (extname(file) !== ".html") return send(200, type, await readFile(file));
       const shown = `${boot}-${version}`;
       const script = `<script>(${client})(${JSON.stringify(shown)})</script>`;
-      const page = await readFile(file, "utf8"), at = page.search(/<\/body>/i);
+      const page = watchable(await readFile(file, "utf8"), key), at = page.search(/<\/body>/i);
       send(200, type, at < 0 ? page + script : page.slice(0, at) + script + page.slice(at));
     } catch (e) {
       if (e instanceof URIError) return send(400, "text/plain", "Bad path.");
@@ -107,6 +111,7 @@ export async function dev(root, port, log = console.log) {
   });
   await new Promise((ok, fail) => server.once("error", fail).listen(port, "127.0.0.1", ok));
   log(`http://localhost:${server.address().port}/`);
+  log("Alt+Shift+P on the page opens the inspector. /__platelix/why has the same as JSON.");
 
   let timer, code = false;
   const watchers = [["app", true], ["vendor", true], ["public", false]].filter(([d]) => existsSync(join(root, d))).map(([dir, isCode]) =>

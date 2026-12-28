@@ -51,3 +51,11 @@ What this does not do: an endless loop is not a trap and still freezes the page.
 ## Server rendering
 
 `render_html` runs the first render natively and turns the same bytes into HTML, escaping text and refusing the same unsafe attributes as the browser side.
+
+## The inspector
+
+`platelix dev` compiles a copy of the project with one more file, which exports a watched version of the app. `platelix build` compiles the project itself, so nothing of the inspector can be in it.
+
+- **Notes are taken around the passes, not in them.** Before each pass the watcher works out from the slots what is due, and afterwards what came of it. Derived values get a pass each, so that it is known which of them set what.
+- **A slot does not say what it is.** For new parts of the page, the watcher runs their bindings once more and reads what they write. Then it puts everything back.
+- **State survives an edit by doing the events again.** Blood code in a page has no clock and no other way to see the outside, so the same events on the same code always give the same state. After an edit they run on the new code, each at the element of the same kind and name.

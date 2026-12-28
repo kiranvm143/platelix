@@ -1,0 +1,78 @@
+namespace platelix
+
+// What an edit in `platelix dev` does with the features of connect.blood: nothing is sent, saved or
+// copied twice, and what the new page needs from the browser is set up again.
+struct NState { theme: Signal<str>, line: Signal<str>, points: Signal<u64> }
+
+fn n_init(mut cx: Cx) -> NState { NState { theme: cx.signal(""), line: cx.signal("none"), points: cx.signal(1) } }
+
+fn n_button(mut v: View<NState>, name: str, run: (mut NState, mut Cx) -> ()) {
+    let up = v.open_el("button")
+    v.on("click", run)
+    v.text(name)
+    v.close_el(up)
+}
+
+fn n_app(mut v: View<NState>) {
+    v.main { v =>
+        v.on_saved("theme") { s, cx => cx.set(mut s.theme, cx.saved() ?? "light") }
+        v.on_reply("chat") { s, cx =>
+            match cx.socket() {
+                .Open => cx.set(mut s.line, "open"),
+                .Message(t) => cx.set(mut s.line, t),
+                .Closed => cx.set(mut s.line, "closed"),
+                .Unsent(t) => cx.set(mut s.line, "unsent $t"),
+            }
+        }
+        v.meta("description") { s, r => r.get(s.line) }
+        n_button(mut v, "Sign in") { _, cx => cx.header("Authorization", "Bearer x") }
+        n_button(mut v, "Join") { _, cx => cx.connect("chat", "/chat") }
+        n_button(mut v, "Say") { _, cx => cx.send("chat", "hi") }
+        n_button(mut v, "Keep") { s, cx =>
+            cx.save("theme", "dark")
+            cx.copy_text("copied", "x")
+            cx.update(mut s.points) { n => n += 1 }
+        }
+        v.widget("chart", { s, r => "${r.get(s.points)}" }) { _ => {} }
+    }
+}
+
+fn n_names(_s: NState, mut _n: Names) {}
+
+fn n_do(mut x: Watched<NState>, event: str, name: str, input: str, status: u32) {
+    for t in targets(x.dom, event) {
+        if t.name != name && t.tag != name { continue }
+        x.begin(t.scope, t.slot)
+        x.event(t.scope, t.slot, status, input, n_app)
+        x.ask("note", n_app, n_names)
+        return
+    }
+    assert false
+}
+
+test "after an edit the socket and the headers are back, and nothing is done twice" {
+    let x = Watched.open(n_init, n_app, n_names, "", "")
+    n_do(mut x, "answer", "saved theme", "dark", 200)
+    n_do(mut x, "click", "Sign in", "", 0)
+    n_do(mut x, "click", "Join", "", 0)
+    n_do(mut x, "answer", "chat", "", 101)
+    n_do(mut x, "click", "Say", "", 0)
+    n_do(mut x, "answer", "chat", "hello", 200)
+    // Lost, and opened again by the browser: it is still the same connection to the app.
+    n_do(mut x, "answer", "chat", "", 0)
+    n_do(mut x, "answer", "chat", "", 101)
+    n_do(mut x, "click", "Keep", "", 0)
+    x.ask("past", n_app, n_names)
+    let y = Watched.open(n_init, n_app, n_names, "", x.answer().clone())
+    assert y.again.why == ""
+    assert y.again.state == "kept"
+    assert y.v.state().theme.value == "dark" && y.v.state().line.value == "open"
+
+    let dom = Dom.new()
+    dom.apply(y.frame().view_of())
+    let asked: Vec<str> = []
+    for a in dom.asks { if a is .Browser { op, all } { asked.push("$op ${std.text.join(all, " ")}") } }
+    assert asked == ["$OP_HEADER  authorization Bearer x", "$OP_SOCKET chat /chat"]
+    assert dom_html(dom) == dom_html(x.dom)
+    assert dom.nodes.any({ n => if n.widget is .Some(w) { w.text == "2" } else { false } })
+}

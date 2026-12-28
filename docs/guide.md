@@ -47,7 +47,7 @@ v.button { v =>
 | `v.value { s, r => str }` | yes | A field's current value |
 | `v.flag(name) { s, r => bool }` | yes | `checked`, `disabled` and other on/off properties |
 
-Attributes, bindings and handlers belong inside an element. Placed directly in a row or a `when`, they stop the app: a failed assertion in a native test, `unreachable` in the browser console.
+Attributes, bindings and handlers belong inside an element. Placed directly in a row or a `when`, they fail: an assertion in a native test, and in the browser the app does not start, or the event is undone with a message in the console.
 
 Text is always inserted as text, never as HTML. `on...` attributes, `srcdoc` and `javascript:` links are refused.
 
@@ -214,7 +214,7 @@ This decides what is shown, not what is allowed: anyone can read the app's code,
 | `r.current(s.at, pattern)` | For `aria-current` on a link |
 | `v.title { s, r => str }` | The browser tab's title |
 
-A new page opens at the top or at its `#part`. Back, Forward and a reload return to where the person was, even when the page fills in late, unless they scroll first. `examples/pages` has all of this. There is no way yet to hold someone back from leaving unsaved work.
+A new page opens at the top or at its `#part`. Back, Forward and a reload return to where the person was, even when the page fills in late, unless they scroll first. `examples/pages` has all of this. To hold someone back from leaving unsaved work, see [Unsaved work](#unsaved-work).
 
 ## Loading data
 
@@ -280,6 +280,149 @@ v.input { v =>
 `cx.listen("live", "/api/live")` stays connected for server-sent events, and each one runs `on_reply("live")`. The browser reconnects by itself. The connection closes with `cx.stop("live")`, or when the element with `on_reply` leaves the page.
 
 `examples/files` uses all of this, and `tests/files.mjs` has a server for it.
+
+## Charts, maps and other JavaScript libraries
+
+```blood
+v.widget("chart", { s, r => std.json.encode(r.get(s.points)) }) { v =>
+    v.attr("class", "chart")
+    v.on_widget { s, cx => cx.set(mut s.picked, cx.input()) }
+}
+```
+
+```js
+// start.js
+await mount(root, "/app.wasm", { widgets: {
+  async chart(element, api) {
+    const { Chart } = await import("./chart.js");       // or a plain function, without async
+    const chart = new Chart(element, { onPick: (name) => api.send(name) });
+    return { update(text) { chart.data(JSON.parse(text)); }, destroy() { chart.remove(); } };
+  },
+} });
+```
+
+`v.widget` makes a `<div>` that belongs to the library: Platelix never looks inside it, so put only attributes and handlers in the last closure. Give it a size in CSS, and an `aria-label` where the drawing says something.
+
+- `update` gets the text once at the start and again when it changes. While a library is still loading, only the newest text waits for it.
+- `destroy` runs when the element leaves the page, also if the library had not finished loading. Moving a row of a list keeps the element and what is drawn in it.
+- `api.send(text)` runs `on_widget`. After the element has gone it does nothing.
+- An error in the library is reported in the console, and the app goes on.
+- A server prints the element empty, and the browser fills it.
+- The text comes from your app and may hold what a person typed. A library that treats it as HTML undoes the protection you have elsewhere.
+
+## Request headers
+
+```blood
+cx.header("Authorization", "Bearer $token")     // with every later request to your own server
+cx.header("Authorization", "")                  // no longer
+cx.header_for("https://api.example.com", "X-Key", key)
+```
+
+They go with `cx.fetch`, `cx.request` and every `Cache`. A request takes the headers as they are when it is made. What `cx.header` sets goes to the page's own origin only, and `cx.header_for` names the one other origin that gets its header. If a server redirects such a request to another origin, the request fails with status 0 and the headers are not sent there. (With `cx.header_for`, any redirect fails.)
+
+`cx.upload`, `cx.listen` and `cx.connect` do not carry them. Use a cookie for those.
+
+## Remembering things in the browser
+
+```blood
+v.on_saved("theme") { s, cx => cx.set(mut s.theme, cx.saved() ?? "light") }
+
+cx.save("theme", "dark")
+cx.forget("theme")
+```
+
+`on_saved` runs straight after the first page, before it is painted unless a server printed it, and again when another tab changes the value. `cx.saved()` is `.None` when there is nothing. Put it above an `on_route` that needs the value, and make a first request that needs it inside `on_saved`. Where storage is full or not allowed, nothing is kept, the console says so and the app goes on. Any script on your site can read what is saved, so an `HttpOnly` cookie is safer for a session.
+
+## Copying
+
+```blood
+v.on_click { s, cx => cx.copy_text("copied", link) }
+v.on_reply("copied") { s, cx => cx.set(mut s.note, if cx.ok() { "Copied." } else { "Copy it by hand." }) }
+```
+
+## WebSockets
+
+```blood
+cx.connect("chat", "/api/chat")
+cx.send("chat", text)
+cx.stop("chat")
+
+v.on_reply("chat") { s, cx =>
+    match cx.socket() {
+        .Open => cx.set(mut s.online, true),
+        .Message(text) => add(mut s, mut cx, text),
+        .Closed => cx.set(mut s.online, false),
+        .Unsent(text) => cx.reset(mut s.line, text),
+    }
+}
+```
+
+A lost connection is opened again after about half a second, then one, two and so on up to 30 to 45, and `.Closed` runs at every failed try. After `.Open`, ask for what you may have missed. The connection closes when the element with `on_reply` leaves the page; without such an element `cx.connect` does nothing. Text only. `.Unsent` is what you sent while there was no connection; what was on its way when it broke is lost without a word.
+
+## When things go wrong
+
+**A failure the app knows of** stays in its part of the page. While the first closure answers a message, `v.guard` shows it in place of the part, with a button to try again:
+
+```blood
+v.guard("Try again",
+    { s, r => if r.failed(s.tasks, TASKS) { "Could not load the tasks." } else { "" } },
+    { s, cx => cx.refresh(mut s.tasks, TASKS) },
+) { v => list(mut v) }
+```
+
+For a failure in the app's own work, keep the message in a signal, and clear it in the second closure.
+
+**A failure it did not foresee**, such as a failed `assert` or a division by zero, undoes the event it happened in. State, page and address are as they were before the click, and nothing was sent. The rest of the page goes on. The browser console has the error, and so has anything that listens for `error` events. Tell the person:
+
+```blood
+v.on_crash { s, cx => cx.toast(mut s.toasts, "That did not work. Nothing has changed.") }
+```
+
+A page that fails while it opens leaves the person on the page before. [How it works](how-it-works.md#when-the-app-fails) says why this is safe and what it cannot do. In a test, `p.crash()` runs `on_crash`; a real failure ends a test, so try those in a browser.
+
+## Unsaved work
+
+```blood
+v.unsaved("Leave without saving?", "Stay", "Leave") { s, r => r.changed(s.name) }
+```
+
+Put it in the page it is about. While the closure answers true, links, `cx.go`, Back and Forward open this dialog if they lead to another path, and the address stays if the person does. Before a reload, a closed tab or another site, the browser asks in words of its own; no page can change those. `cx.redirect` and a change of the query do not ask.
+
+`r.changed(field)` compares a field with what `cx.field` or `cx.reset` last put in it. After a save, call `cx.reset(mut s.name, saved_text)`, before `cx.go`. Any other signal will do as well, and so will `r.saving(...)` below. The state outlives the page, so reset the field in `on_route` if left text should not come back.
+
+In a test: `p.press("Leave")`, `p.key("Escape")`, and `p.unsaved()` for whether the browser would ask.
+
+## Changes that show at once
+
+`cx.attempt` sends a change and shows it without waiting. Write what the change does as a plain function, which gets the request:
+
+```blood
+fn changed(mut all: Vec<Task>, sent: platelix.Request) {
+    let id = id_in(sent.url)      // platelix.match_path("/api/tasks/:id", url)
+    if sent.method == "DELETE" { let kept = all.filter { t => t.id != id }; all = move kept }
+}
+
+cx.attempt(mut s.tasks, "/api/tasks", "DELETE", "/api/tasks/$id", "", changed)
+
+// Once, on an element that is always there:
+v.on_attempt("tasks") { s, cx =>
+    if cx.attempted(mut s.tasks, changed) is .Some(sent) && !cx.ok() { cx.toast(mut s.toasts, "Could not save that.") }
+}
+```
+
+Give both calls the same function. If the server refuses, that change goes and the others stay, whatever order the answers come in. A GET of the same address that is on its way is called off and made again afterwards, so an old answer cannot undo a new change. After no answer or a 5xx, the address is asked for again, as nobody knows what the server did. `r.saving(cache, address)` says whether anything is still open.
+
+For a new item let the app pick the id, or call `cx.refresh` once the server has agreed.
+
+## What link previews read
+
+```blood
+v.meta("description") { s, r => about(s, mut r) }
+v.meta("canonical") { s, r => "https://example.com${path(s, mut r)}" }
+v.meta("og:title") { s, r => title(s, mut r) }
+```
+
+Put them beside `v.title` at the top of the app and have them follow the address. `""` takes a tag away. On a server, `platelix.render_page(...)` has them and the title as `head`; put that in `<head>`, with no other `<title>`. Preview robots rarely run WebAssembly, so without a server they see only what `index.html` says. `examples/steady` uses everything on this page.
 
 ## Styles
 
@@ -452,6 +595,51 @@ The app does not change: it uses `cx.want` or `cx.fetch` as ever, and shows its 
 - Browsers add a `<tbody>` to tables that lack one, which does not match, so write it yourself.
 - Requests and timers started in `init` do not run on the server.
 
+## Seeing why something ran
+
+While `platelix dev` runs, press **Alt+Shift+P** on the page. The inspector lists each event, newest first. For each one it shows:
+
+- which signals the handler changed,
+- every binding, list and derived value that ran because of it, which signal made it run, and who set that signal,
+- what it changed on the page, or that it came to the same as before,
+- how long it took.
+
+What an event changes is outlined on the page for a moment. **Pick an element** shows what is bound to an element, which signals that follows, and why it last ran. Click the element, or go through them with the arrow keys and press Enter. Everything in the inspector works by keyboard, and Escape closes it.
+
+Signals have numbers, not names. The names you see are the way to them from `State`, such as `books[2].read`, worked out from the types of the fields. A signal that cannot be reached that way shows as `signal 12 (no name)`. That happens inside generic types, and inside a signal that holds other signals. A derived value is called after what it has set. An `each` and a `when` work the same way inside, so the inspector says "each or when".
+
+### The same as text
+
+In a test, `p.watch` starts taking notes and `p.why()` explains the last step. Name the signals you want to read about:
+
+```blood
+p.watch { s, n =>
+    n.add("total", s.total)
+    n.add("title", s.title)     // a Field, a Cache or a Picker names all its signals
+}
+p.press("Add")
+dbg(p.why())
+assert false                    // a passing test prints nothing
+```
+
+```text
+submit on <form>
+  The handler changed order.
+  - derived value of total: it set total. Why: order, set by the handler
+  - text of <p> "400 pages": "0 pages" became "400 pages". Why: total, set by derived value of total
+  12 others did not run: nothing they follow changed.
+```
+
+`p.notes()` has the same as data. While `platelix dev` runs, `http://localhost:4173/__platelix/why` has the last 50 events of the page as JSON, each with this text in `text`. What is typed in a password field is left out.
+
+### Edits keep the state
+
+When you save, the page reloads with the new code and does everything again that was done since it started: the same presses, the same typing, the same answers from the server. Nothing that was sent is sent again; only a GET still on its way is asked for once more. So the state is always one that the new code made itself. The address, the scroll position, the cursor and what is typed in fields stay too.
+
+It is all or nothing. The app starts afresh, and says why, if one of those events no longer has a place, if it could be any of several, if the new code asks the server something else, or if a file was chosen. Text that was typed is then typed again. The page always says which of the two happened. **Start afresh**, or a reload, drops the state.
+
+An element is found again by its kind, its name and the row it is in. If its name has changed, it is taken for the same one only when it is the only one of its kind there, and the message names both.
+
 ## Testing without a browser
 
 `platelix.Page` opens an app and uses it the way a person does, by the names they see. It runs natively, so a whole file of tests takes about a second.
@@ -481,5 +669,16 @@ test "a click counts" {
 | `p.heading()`, `p.items()`, `p.value("Email")`, `p.disabled("Save")`, `p.ticked("Done")` | One thing |
 | `p.focused()`, `p.address()`, `p.title()`, `p.said()` | The cursor, the address, the tab, and what a screen reader was told |
 | `p.outline()` | The whole page as text. Print it with `dbg`. |
+
+| What the browser offers | |
+| --- | --- |
+| `p.widgets("chart")`, `p.widget_sends("chart", 0, "Monday")` | The texts the widgets have, and an event from one |
+| `p.waiting()[0].headers` | Such as `["authorization: Bearer x"]` |
+| `platelix.Page.open_saved(init, [("theme", "dark")], app, "/")`, `p.saved("theme")` | Storage at the start, and now |
+| `p.save_elsewhere("theme", "dark")`, `p.forget_elsewhere("theme")` | Another tab |
+| `p.copied()`, `p.deny_copy()` | The clipboard |
+| `p.accept(url)`, `p.message(url, text)`, `p.disconnect(url)`, `p.sent(url)`, `p.connections()` | WebSockets |
+
+`examples/connect` uses all of this, and `tests/connect.mjs` has a server for it.
 
 It reads the same instructions the browser gets, but it is not a browser: there is no layout, no CSS and no native form validation. Every example has such tests, and browser tests as well.

@@ -13,9 +13,6 @@ struct PageHeader { origin: str, name: str, value: str }
 
 struct PageSocket { tag: str, url: str, open: bool, sent: Vec<str> }
 
-/// What an element made with [[View.widget]] was told last.
-struct DomWidget { name: str, text: str }
-
 fn PageLinks.new() -> PageLinks {
     PageLinks { headers: [], saved: Map.new(), copied: "", copy_denied: false, sockets: [] }
 }

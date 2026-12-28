@@ -22,21 +22,13 @@ pub struct Page<S> {
     /// Where the person was going when a [[View.unsaved]] dialog came up, and what had the cursor.
     priv held: Option<Held>
     priv links: PageLinks
+    /// One, after [[Page.watch]].
+    priv noted: Vec<Noted<S>>
 }
 
 struct Held { to: Going, cursor: u32 }
 
 enum Going { Address { path: str }, Step { at: u64 } }
-
-/// A request the app has made: one from [[Cx.attempt]], or in a test one that waits for [[Page.answer]].
-pub struct Request {
-    pub tag: str
-    pub method: str
-    pub url: str
-    pub body: str
-    /// Those set with [[Cx.header]] and [[Cx.header_for]], such as `authorization: Bearer x`.
-    pub headers: Vec<str>
-}
 
 struct Timer { tag: str, left: u32 }
 
@@ -53,7 +45,7 @@ pub fn Page.open_with<S: std.Storable>(init: (mut Cx) -> S, data: str, app: fn(m
 fn Page.start<S: std.Storable>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), address: str, move links: PageLinks) -> Page<S> needs { std.test.Asserts } {
     let p = Page<S> {
         v: View.with_data(init, data), app: app, dom: Dom.new(), steps: [dom_address(address)], step: 0, title: "", said: [],
-        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0, metas: [], held: .None, links: move links,
+        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0, metas: [], held: .None, links: move links, noted: [],
     }
     p.v.mount { v => app(mut v) }
     p.dom.apply(p.v.frame().view_of())
@@ -772,6 +764,10 @@ priv fn Page.data_value<S: std.Storable>(p: Page<S>, from: u32) -> str {
 }
 
 fn Page.run<S: std.Storable>(mut p: Page<S>, h: DomHook, input: str, status: u32) {
+    if p.noted.len() > 0 {
+        p.noted[0].run(mut p.v, p.app, mut p.dom, h, input, status)
+        return
+    }
     drive(mut p.v, p.app, h.scope, h.slot, status, input)
     p.dom.apply(p.v.frame().view_of())
 }
@@ -820,6 +816,7 @@ fn Page.settle<S: std.Storable>(mut p: Page<S>) {
     let live = p.streams.filter { a => p.dom.replies.any({ h => h.name == a.tag }) }
     p.streams = move live
     p.tidy_sockets()
+    if p.noted.len() > 0 { p.noted[0].end() }
 }
 
 priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {
