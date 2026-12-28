@@ -83,8 +83,9 @@ try {
   await page.mouse.up();
   await until("a line", () => page.locator("path").count().then((n) => n === 1));
   const d = await page.locator("path").getAttribute("d");
-  assert.match(d, /^M20 20 L20 20/);
-  assert.match(d, / L170 80$/, "the last place is never left out");
+  // The list above it is a part of a pixel higher in other browsers.
+  assert.match(d, /^M20 (19|20) L20 (19|20)/);
+  assert.match(d, / L170 (79|80)$/, "the last place is never left out");
   const scroll = await page.evaluate(() => scrollY);
   await page.mouse.wheel(0, -500);
   await until("zoom", () => page.locator("g").getAttribute("transform").then((t) => t === "scale(2.00)"));

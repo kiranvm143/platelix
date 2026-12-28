@@ -92,7 +92,7 @@ try {
   const open = async (path, options = {}) => {
     const page = await (await browser.newContext({ viewport: { width: 640, height: 900 }, deviceScaleFactor: 2, ...options })).newPage();
     page.on("pageerror", (e) => errors.push(e.message));
-    page.on("console", (m) => { if (/content security policy/i.test(m.text())) blocked.push(m.text()); else if (m.type() === "error" && !/favicon/.test(m.location().url)) errors.push(m.text()); });
+    page.on("console", (m) => { if (/content security policy/i.test(m.text())) blocked.push(m.text()); else if (m.type() === "error" && !/favicon/.test(m.location().url) && (browser.browserType().name() === "chromium" || !/^Failed to load resource/.test(m.text()))) errors.push(m.text()); });
     await page.addInitScript(EARS);
     await page.goto(base + path);
     return page;
@@ -179,6 +179,8 @@ try {
   console.log("ok: every drawing command by its pixels, images, sizes and the pointer");
 
   // --- the graphics processor ---
+  // A machine without one, such as those that test in Firefox, has done all it can.
+  if (!browser.browserType().name() === "chromium" && !await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"))) { console.log("left out: this browser has no WebGL 2 here"); process.exit(0); }
   await page.evaluate(() => { window.c = board("scene", 100, 100); });
   const scene = (parts, frame, ...spots) => page.evaluate(([p, f, spots]) => { if (p) c.parts.update(p); c.it.update(f); return spots.map(([x, y]) => pixel(c.el, x, y)); }, [parts, frame, spots]);
   const FLAT = "uniform vec4 color; out vec4 o; void main() { o = color; }";

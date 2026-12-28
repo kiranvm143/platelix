@@ -148,7 +148,7 @@ try {
   // A library that throws is reported and stops nothing.
   await page.evaluate(() => { window.spoil = "spark2"; gates[2](); });
   await until(() => errors.length, "the error was not reported");
-  assert.deepEqual(errors.splice(0), ["spoiled update"]);
+  assert.deepEqual(errors.splice(0).map((e) => e.replace(/^Error: /, "")), ["spoiled update"]);
   await press(page, "Reverse");
   await press(page, "Remove shop 3");
   await until(async () => (await log("spark2")).at(-1)[0] === "destroy", "not taken down after an error");

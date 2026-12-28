@@ -283,7 +283,7 @@ export async function mount(root, source, { data = document.getElementById("plat
 
   // Storage and the clipboard may be missing, full or not allowed.
   function storage(run) {
-    try { return run(localStorage); } catch (e) { console.warn(e); }
+    try { return run(localStorage); } catch (e) { console.warn(`Platelix: ${e}`); }
   }
   // `tag` is "saved " and the key.
   function read(tag) {
