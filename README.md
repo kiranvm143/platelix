@@ -131,11 +131,13 @@ Both apps show the same table, are built with `--opt z --lto full`, and are chec
 | Changing state | In the event handler | Handlers send messages to one update function |
 | View code | Must keep a fixed shape | Ordinary `if` and `for` |
 | Takes over server HTML | Yes, with no markers in it | Yes, with markers |
-| Static sites and islands | No | Yes |
-| Canvas, WebGL and audio | No | Yes |
+| Static sites | Yes | Yes |
+| Several small apps on one page | Not yet | Yes |
+| Canvas, WebGL and audio | Yes | Yes, and sound made live in a worklet |
+| Offline apps, languages, and a component kit with dates, trees and grids | Yes | No |
 | Page addresses | Built in, with nesting and scroll position | Matching helper; apps handle history |
 
-Choose Blood Web for sites that are mostly content. Platelix is for apps that live in the browser and change often.
+Choose Blood Web for sites that are mostly content with a few live parts. Platelix is for apps that live in the browser and change often.
 
 ## Learn more
 

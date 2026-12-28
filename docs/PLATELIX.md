@@ -12,7 +12,7 @@ The rules, what the helpers do, and complete apps to copy from. The apps are com
 4. `v.text` and `v.attr` never change. `v.show` and `v.bind` follow signals.
 5. Bindings, attributes and handlers go inside an element, not directly in a `when`, a row or a page. Give an element its attributes before its children.
 6. `on_route`, `on_data` and `on_reply` go on an element that is always there. An answer that arrives after its element has gone is dropped.
-7. Text is never HTML, and there is no way to insert HTML.
+7. Text is never HTML. The one way to insert HTML is `v.trusted_html`; use it with `platelix.clean_html` for anything that a person wrote.
 
 ## How to work
 
