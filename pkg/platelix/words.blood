@@ -4,6 +4,7 @@ namespace platelix
 // there, so an app carries only that of its own languages.
 
 /// How a language writes whole numbers.
+@derive(Eq)
 pub struct Numerals {
     /// The character for nought; the other digits follow it.
     pub zero: u32
@@ -18,6 +19,7 @@ pub struct Numerals {
 }
 
 /// How a language writes a date: `{d}`, `{dd}`, `{m}`, `{mm}`, `{name}`, `{y}` and `{yy}` in a text.
+@derive(Eq)
 pub struct DateStyle {
     pub pattern: str
     pub months: Vec<str>

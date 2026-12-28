@@ -1,0 +1,61 @@
+namespace platelix
+
+/// What a page starts from when a server or a static build has made it: its address, the app's own
+/// data, and what was in a form that was sent without JavaScript. Read it with [[Cx.start]].
+@derive(std.Json)
+pub struct Start {
+    /// The address that was asked for, with its query, or "/".
+    pub address: str
+    /// The text the server or [[Site.page]] gave.
+    pub data: str
+    /// What was wrong with the form as a whole, or "".
+    pub problem: str
+    pub form: Vec<StartField>
+}
+
+/// One field of a form that came back. A password is never in here.
+@derive(std.Json)
+pub struct StartField {
+    pub name: str
+    pub text: str
+    pub error: str
+}
+
+/// What to give [[render_page]] and [[data_script]], for an app that reads it with [[Cx.start]].
+pub fn start_data(address: str, data: str) -> str {
+    std.json.encode(Start { address: address.clone(), data: data.clone(), problem: "", form: [] })
+}
+
+/// In `init`: what the page starts from. Without a server this is the address "/" and the data that
+/// `mount` was given.
+pub fn Cx.start(cx: Cx) -> Start { start_of(cx.input()) }
+
+fn start_of(text: str) -> Start {
+    if (try std.json.decode<Start>(text)) is .Ok(s) { return s }
+    Start { address: "/", data: text.clone(), problem: "", form: [] }
+}
+
+/// What was in the control called `name`, or `missing`: `cx.signal(start.value("size", "M"))`.
+pub fn Start.value(s: Start, name: str, missing: str) -> str {
+    for f in s.form { if f.name == name { return f.text.clone() } }
+    missing.clone()
+}
+
+/// A field that starts with what was sent as `name`, and with what was wrong with it. The input
+/// needs `v.attr("name", name)`. See [[Visit]].
+pub fn Cx.field_from(mut cx: Cx, start: Start, name: str) -> Field {
+    for f in start.form {
+        if f.name != name { continue }
+        let made = cx.field(f.text)
+        cx.fault(mut made, f.error)
+        return made
+    }
+    cx.field("")
+}
+
+/// A form that starts with what went wrong with it as a whole.
+pub fn Cx.form_from(mut cx: Cx, start: Start) -> Form {
+    let made = cx.form()
+    cx.finish(mut made, start.problem)
+    made
+}

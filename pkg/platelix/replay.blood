@@ -177,7 +177,7 @@ fn Watched.hears<S>(mut x: Watched<S>, scope: u32, slot: u32, status: u32, input
     }
     let .Some(s) = x.step else { return }
     let step = s.clone()
-    if step.tag == "input:file" { x.spoil("a file was chosen, and the browser lets no page keep a file") }
+    if step.tag == "input:file" || step.event == "+drop" { x.spoil("a file was chosen, and the browser lets no page keep a file") }
     step.status = status
     step.input = input.clone()
     step.asked = move asked
@@ -198,7 +198,8 @@ fn Watched.answered<S>(mut x: Watched<S>, name: str, status: u32, input: str) ->
     let .Some(i) = found else { return "" }
     let asked = x.pending[i].asked.clone()
     // A WebSocket opens again by itself.
-    if !(x.pending[i].ask is .Browser { .. }) && (!(x.pending[i].ask is .Listen { .. }) || status == 0) {
+    let socket = x.pending[i].ask is .Browser { op, .. } && op == OP_SOCKET
+    if !socket && (!(x.pending[i].ask is .Listen { .. }) || status == 0) {
         let rest: Vec<Pending> = []
         for j in 0..x.pending.len() { if j != i { rest.push(x.pending[j].clone()) } }
         x.pending = move rest
@@ -224,7 +225,10 @@ fn Watched.follow_up<S>(mut x: Watched<S>) -> Vec<str> {
             }
             .Upload { .. } => x.spoil("a file was sent, and the browser lets no page keep a file"),
             .Go { path, replace } => went.push(if replace { "replace $path" } else { "go $path" }),
-            .Browser { op, all } => if op == OP_SOCKET { x.wait_for(all[0], "SOCKET ${all[1]}", a) },
+            .Browser { op, all } => {
+                if op == OP_SOCKET { x.wait_for(all[0], "SOCKET ${all[1]}", a) }
+                if op == OP_KEPT { x.wait_for(all[0], "GET ${all[1]}\n", a) }
+            }
             .Focus { .. } | .Title { .. } | .Say { .. } | .Route { .. } | .Meta { .. } => {}
         }
     }
@@ -441,7 +445,7 @@ fn page_part(b: [u8], mut out: std.bytes.Bytes) -> bool {
             OP_TEXT | OP_NAME | OP_TITLE | OP_GO | OP_REPLACE | OP_FOCUS | OP_STOP | OP_SAY => (0, 0, 1),
             OP_REF | OP_ANCHOR | OP_FRAG | OP_INSERT | OP_REMOVE | OP_FREE | OP_MODAL => (1, 0, 0),
             OP_BEFORE => (2, 0, 0),
-            OP_LIVE_TEXT | OP_SET_TEXT | OP_VALUE | OP_TIMER => (1, 0, 1),
+            OP_LIVE_TEXT | OP_SET_TEXT | OP_VALUE | OP_TIMER | OP_HTML => (1, 0, 1),
             OP_SET_ATTR => (1, 1, 1),
             OP_FLAG | OP_UNSET_ATTR => (1, 1, 0),
             OP_LISTEN => (3, 1, 0),
@@ -453,8 +457,13 @@ fn page_part(b: [u8], mut out: std.bytes.Bytes) -> bool {
             OP_WIDGET => (1, 1, 1),
             OP_META => (0, 0, 5),
             OP_HEADER => (0, 0, 3),
+            OP_BROWSER => (0, 0, 5),
             OP_READ => (0, 0, 1),
             OP_SAVE | OP_COPY | OP_SOCKET | OP_SEND => (0, 0, 2),
+            OP_OUTBOX | OP_CLEAR => (0, 0, 0),
+            OP_LATER => (0, 0, 5),
+            OP_KEPT => (0, 0, 2),
+            OP_OWNER => (0, 0, 1),
             _ => return false,
         }
         for _ in 0..nums { let _ = dom_u32(b, mut c) }
@@ -462,8 +471,8 @@ fn page_part(b: [u8], mut out: std.bytes.Bytes) -> bool {
         for _ in 0..strings { let _ = dom_str(b, mut c) }
         if op == OP_FLAG { c.at += 1 }
         let asks = op == OP_GO || op == OP_REPLACE || op == OP_FOCUS || op == OP_STOP || op == OP_SAY || op == OP_TIMER || op == OP_FETCH || op == OP_STREAM || op == OP_UPLOAD
-            // Request headers are not among these: the page needs them again.
-            || op == OP_READ || op == OP_SAVE || op == OP_COPY || op == OP_SOCKET || op == OP_SEND
+            // Request headers, the outbox and whose it is are not among these: the page needs them again.
+            || op == OP_READ || op == OP_SAVE || op == OP_COPY || op == OP_SOCKET || op == OP_SEND || op == OP_BROWSER || op == OP_LATER || op == OP_KEPT || op == OP_CLEAR
         // A dialog may have closed since. Those that are open are opened at the end.
         if !asks && op != OP_MODAL { out.push_bytes(b[from..c.at]) }
     }

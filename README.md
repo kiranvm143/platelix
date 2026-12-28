@@ -76,6 +76,12 @@ Most Platelix apps will be written by agents and reviewed by people. So a new pr
 - [A warning about unsaved work](docs/guide.md#unsaved-work), and [changes that show at once](docs/guide.md#changes-that-show-at-once) and undo themselves if refused
 - [An inspector](docs/guide.md#seeing-why-something-ran) that says why each thing ran, and edits that keep the app's state
 - [Several languages](docs/guide.md#languages): plurals, numbers, dates and right-to-left, where a missing or misspelt text fails the build
+- [Apps that work offline](docs/guide.md#offline) and can be installed, with changes sent when the connection is back
+- [Static sites](docs/guide.md#static-sites), with pages that send no code at all, and [forms that work without JavaScript](docs/guide.md#forms-without-javascript)
+- A date picker, a tree and a grid for the keyboard, in any language
+- [2D drawing, WebGL and sound](docs/guide.md#graphics-and-sound) from Blood
+- [Dragging, gestures, shortcuts and what the screen is like](docs/guide.md#pointers-keys-and-sizes)
+- [Cleaned HTML](docs/guide.md#html-from-text) from other people
 - SVG
 - Pages rendered on a server and taken over by the browser as they stand, with [slow answers following the page](docs/guide.md#slow-answers-later)
 - Components with their own state, and derived values
@@ -88,7 +94,8 @@ Views only read state, and event handlers change it. The compiler enforces that.
 ## What does not work yet
 
 - **A published package.** `platelix new` copies the framework into your project.
-- **Date pickers, trees and grids** are not in the component kit yet.
+- **Several apps on one page**, each loaded when it is needed.
+- **Phones, Safari and Firefox** have not been tried. Tests run in Chromium.
 - **macOS and Windows** have not been tried. Tests run on Linux.
 
 What comes next is in the [roadmap](docs/roadmap.md).
@@ -99,18 +106,18 @@ The view function must also keep a fixed shape. If an app breaks the rule, `plat
 
 | Script time, ms (lower is better) | Platelix | Blood Web |
 | --- | ---: | ---: |
-| Create 1,000 rows | 9.83 | 17 |
-| Replace 1,000 rows | 18 | 17 |
-| Create 10,000 rows | 97 | 120 |
-| Change every 10th of 1,000 | 0.69 | 1.21 |
-| Change every 10th of 10,000 | 3.62 | 8.35 |
-| Swap two rows | 0.58 | 0.55 |
-| Select a row | 0.35 | 0.38 |
-| Remove a row | 0.44 | 0.42 |
-| Clear 1,000 rows | 6.58 | 5.87 |
-| **Download, gzip** | **37.6 KB** | **60.0 KB** |
+| Create 1,000 rows | 8.54 | 11 |
+| Replace 1,000 rows | 14 | 13 |
+| Create 10,000 rows | 67 | 89 |
+| Change every 10th of 1,000 | 0.68 | 1.01 |
+| Change every 10th of 10,000 | 3.60 | 7.34 |
+| Swap two rows | 0.54 | 0.55 |
+| Select a row | 0.33 | 0.35 |
+| Remove a row | 0.43 | 0.43 |
+| Clear 1,000 rows | 4.17 | 4.45 |
+| **Download, gzip** | **37.9 KB** | **60.0 KB** |
 
-Swapping rows is a tie. Replacing and clearing 1,000 rows are a little slower than in Blood Web, in most of the seven runs we made that day. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 62 ms against 73 ms with layout.
+Swapping and removing rows are ties. Replacing 1,000 rows was a little slower than in Blood Web in all three runs of this version, and clearing them in two of three. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 49 ms against 53 ms with layout.
 
 Both apps show the same table, are built with `--opt z --lto full`, and are checked to give the same rows before timing. Medians of 15 runs in headless Chromium 159 on a shared 2-core cloud machine, 28 December 2026. Times moved by a third or more between runs there, so rerun it on yours: `BLOOD_WEB=path/to/blood-web sh bench/run.sh`. We wrote both apps, and corrections to the Blood Web one are welcome.
 

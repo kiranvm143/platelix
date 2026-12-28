@@ -1,0 +1,134 @@
+namespace platelix
+
+// Working without a connection: answers that are kept, and changes that wait. The browser's half is
+// `js/offline.js`, which only the apps that use this load.
+
+const OP_OUTBOX: u8 = 60    //                                  say how things stand, and send what waits
+const OP_LATER: u8 = 61     // tag, address, method, url, body  keep it, and send it when that can be done
+const OP_KEPT: u8 = 62      // tag, url                         GET, or what the last one answered
+const OP_OWNER: u8 = 63     // text                             whose the kept things are from now on
+const OP_CLEAR: u8 = 64     //                                  drop all of it, whoever's it is
+
+fn offline_strings(op: u8) -> u64 {
+    if op == OP_LATER { 5 } else if op == OP_KEPT { 2 } else if op == OP_OWNER { 1 } else { 0 }
+}
+
+/// Whether there is a connection, and how many changes wait for one. Made with [[Cx.outbox]].
+pub struct Outbox {
+    priv online: Signal<bool>
+    priv unsent: Signal<u64>
+    priv held: Signal<u32>
+    priv newer: Signal<bool>
+    priv next: u64
+}
+
+/// For `init`. Needs [[View.on_outbox]], and `mount` needs the option `offline`.
+pub fn Cx.outbox(mut cx: Cx) -> Outbox {
+    Outbox { online: cx.signal(true), unsent: cx.signal(0), held: cx.signal(0), newer: cx.signal(false), next: 0 }
+}
+
+/// A [[Cx.cache]] that works without a connection. The last answer of each address is kept in the
+/// browser and shown when there is no newer one. A [[Cx.attempt]] waits in the browser, also after
+/// the page has been closed, and is sent when there is a connection. So do not use it for what a
+/// shared computer should not keep.
+pub fn Cx.offline_cache<T>(mut cx: Cx, name: str) -> Cache<T> {
+    let c = cx.cache<T>(name)
+    c.offline = true
+    c
+}
+
+/// Runs at the start, and when the connection, the changes that wait or the version of the app
+/// change. Put it on an element that is always there, with a line for each [[Cx.offline_cache]]:
+///
+/// `v.on_outbox { s, cx => cx.outbox_news(mut s.out); cx.resume(mut s.items, changed) }`
+pub fn View.on_outbox<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) {
+    v.on_reply("!outbox", run)
+    if v.mode is .Build { v.ops.op(OP_OUTBOX) }
+}
+
+/// In [[View.on_outbox]]: take in how things stand.
+pub fn Cx.outbox_news(mut cx: Cx, mut o: Outbox) {
+    let now = news_of(cx.input)
+    cx.set(mut o.online, now[0] == 1)
+    cx.set(mut o.held, now[1].to_u32())
+    cx.set(mut o.unsent, now[2])
+    cx.set(mut o.newer, now[3] == 1)
+    if o.next == 0 { o.next = now[4] }
+}
+
+/// Online, the status that holds the first change, how many wait, a newer version, a random number.
+priv fn news_of(text: str) -> Vec<u64> {
+    let all: Vec<u64> = [std.num.parse_u64(x) ?? 0 for x in text.split("\n")[0].split(" ")]
+    assert all.len() == 5
+    all
+}
+
+/// In [[View.on_outbox]]: show the changes from before the page was loaded, and those made in other
+/// tabs. `change` is the same as for [[Cx.attempt]].
+pub fn Cx.resume<T: std.Clone + std.Storable>(mut cx: Cx, mut c: Cache<T>, change: (mut T, Request) -> ()) {
+    // From here on no two changes have the same tag, in this tab or another.
+    if c.sent == 0 { c.sent = news_of(cx.input)[4] }
+    let lines = cx.input.split("\n")
+    for i in 1..lines.len() {
+        let p: Vec<str> = []
+        for part in lines[i].split("\t") {
+            let text = ""
+            if (try std.url.decode_segment(part, mut text)).is_ok() { p.push(move text) }
+        }
+        if p.len() != 6 || !p[0].starts_with("${c.name}!:") { continue }
+        if !c.places.contains(p[1]) { cx.entry(mut c, p[1], .None, false) }
+        let at = c.places.lookup(p[1]) ?? 0
+        if c.all[at].tries.value.any({ t => t.sent.tag == p[0] }) { continue }
+        if c.all[at].tries.value.is_empty() { c.all[at].base = c.all[at].value.value.clone() }
+        let sent = Request { tag: p[0].clone(), method: p[2].clone(), url: p[3].clone(), body: p[4].clone(), headers: [] }
+        c.all[at].tries.value.push(Try { sent: move sent, agreed: p[5] == "1" })
+        c.all[at].again = true
+        cx.replay(mut c.all[at], change)
+        // Sent already, but what is kept is from before that.
+        cx.ask_again(mut c, at)
+    }
+}
+
+/// Is there a connection, as far as the browser can tell? It finds out by asking, so it can be a
+/// moment late.
+pub fn Reader.online(mut r: Reader, o: Outbox) -> bool { r.get(o.online) }
+
+/// How many changes have not been sent, of all caches together.
+pub fn Reader.unsent(mut r: Reader, o: Outbox) -> u64 { r.get(o.unsent) }
+
+/// Why changes wait although there is a connection: 401 when the server wants the person to sign in
+/// again, or 429, 502, 503 or 504 when it is busy. 0 if it is neither.
+pub fn Reader.held(mut r: Reader, o: Outbox) -> u32 { r.get(o.held) }
+
+/// A newer version of the app is ready. It starts when the page is loaded again with no other tab
+/// open, or once all of them have been closed.
+pub fn Reader.new_version(mut r: Reader, o: Outbox) -> bool { r.get(o.newer) }
+
+/// Like [[Cx.request]], for what may wait: it is kept in the browser and sent in its turn. `url` must
+/// be on the page's own origin. `on_reply(tag)` hears the answer if the app is open then.
+pub fn Cx.request_later(mut cx: Cx, tag: str, method: str, url: str, body: str) { cx.later(tag, "", method, url, body) }
+
+fn Cx.later(mut cx: Cx, tag: str, address: str, method: str, url: str, body: str) {
+    assert origin_of(url).is_empty()
+    cx.browser(OP_LATER, [tag.clone(), address.clone(), method.clone(), url.clone(), body.clone()])
+}
+
+/// Try now to send what waits, such as after the person has signed in again.
+pub fn Cx.send_outbox(mut cx: Cx) { cx.browser(OP_OUTBOX, []) }
+
+/// Say who is using the app, before anything is asked for. What another person left behind in this
+/// browser is then neither shown nor sent. Any text that tells people apart will do, such as an
+/// account number. It is no protection from someone who opens the browser's own tools.
+pub fn Cx.offline_owner(mut cx: Cx, who: str) { cx.browser(OP_OWNER, [who.clone()]) }
+
+/// Remove every kept answer and every change that waits, whoever's they are. Call it when a person
+/// signs out. What was waiting is lost, so ask first if [[Reader.unsent]] is not 0.
+pub fn Cx.clear_offline(mut cx: Cx) { cx.browser(OP_CLEAR, []) }
+
+/// A number for something made without a connection, that nobody else will pick. It is random and
+/// fits in a JavaScript number. For handlers, as [[View.on_outbox]] has to run first.
+pub fn Cx.new_id(_cx: Cx, mut o: Outbox) -> u64 {
+    assert o.next > 0
+    o.next += 1
+    o.next
+}

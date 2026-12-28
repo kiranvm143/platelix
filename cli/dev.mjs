@@ -5,13 +5,15 @@ import { existsSync, watch } from "node:fs";
 import { readFile, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { PAGE_SCRIPT, inspected, notebook, openRuntime, watchable } from "./inspect.mjs";
-import { check, findApp, sheet } from "./project.mjs";
+import { REMOVER } from "./offline.mjs";
+import { BROWSER, PARTS, check, findApp, offlineRuntime, pages, runtime, sheet } from "./project.mjs";
+import { fileOf } from "./site.mjs";
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
   ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml",
-  ".woff": "font/woff", ".woff2": "font/woff2", ".mp3": "audio/mpeg", ".mp4": "video/mp4", ".webm": "video/webm", ".pdf": "application/pdf", ".webmanifest": "application/manifest+json",
+  ".woff": "font/woff", ".woff2": "font/woff2", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".mp4": "video/mp4", ".webm": "video/webm", ".pdf": "application/pdf", ".webmanifest": "application/manifest+json",
 };
 const LOCAL = new Set(["localhost", "127.0.0.1"]);
 
@@ -37,7 +39,7 @@ export async function dev(root, port, log = console.log) {
   const wasm = join(root, ".platelix", "app.wasm");
   await rm(wasm, { force: true });
   const boot = randomUUID(), open = new Set(), key = randomUUID(), book = notebook(key);
-  let version = 0, error = "", good = false;
+  let version = 0, error = "", good = false, site = null;
   const state = () => `data: ${JSON.stringify({ id: `${boot}-${version}`, error })}\n\n`;
   const tell = () => { for (const res of open) res.write(state()); };
 
@@ -54,9 +56,11 @@ export async function dev(root, port, log = console.log) {
         again = null;
         if (code) {
           const t = performance.now();
-          try { error = await check(root) || await inspected(root, entry, wasm, log); } catch (e) { error = e.message; }
+          try { error = await check(root) || await inspected(root, entry, wasm, log);
+            if (!error) site = await pages(root, entry, pub); } catch (e) { error = e.message; }
           if (error) { log(`\n${error}\n\n${good ? "Still showing the last version that worked." : "Waiting for a fix."}`); tell(); continue; }
           good = true;
+          for (const note of site?.notes ?? []) log(note);
           log(`Built in ${((performance.now() - t) / 1000).toFixed(1)} s`);
         }
         version++;
@@ -77,9 +81,23 @@ export async function dev(root, port, log = console.log) {
     return real === pub || !extname(path) ? join(pub, "index.html") : null;
   }
 
+  /** The page that a build would write for this address. */
+  async function ready(path) {
+    if (!site) return null;
+    let name = "";
+    try { name = fileOf(path); } catch {}
+    if (site.files.has(name)) return { code: 200, text: site.files.get(name) };
+    return site.files.has("404.html") && !extname(path) && await find(decodeURIComponent(path)) === join(pub, "index.html") ? { code: 404, text: site.files.get("404.html") } : null;
+  }
+
   const server = http.createServer(async (req, res) => {
     const send = (code, type, body) => res.writeHead(code, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" })
       .end(req.method === "HEAD" ? undefined : body);
+    const give = (code, html) => {
+      const script = `<script>(${client})(${JSON.stringify(`${boot}-${version}`)})</script>`;
+      const page = watchable(html, key), at = page.search(/<\/body>/i);
+      send(code, TYPES[".html"], at < 0 ? page + script : page.slice(0, at) + script + page.slice(at));
+    };
     try {
       // Another site can point its own name at this machine; only answer to the local ones.
       if (!LOCAL.has((req.headers.host ?? "").replace(/:\d+$/, ""))) return send(403, "text/plain", "Open this server as localhost.");
@@ -95,15 +113,18 @@ export async function dev(root, port, log = console.log) {
       if (!path.startsWith("/") || path.includes("\0") || path.includes("\\") || path.split("/").includes("..")) return send(400, "text/plain", "Bad path.");
       if (path === "/__platelix/why") return send(200, TYPES[".json"], book.give());
       if (path === "/platelix.js") return send(200, TYPES[".js"], await openRuntime(root));
+      if ([...BROWSER.slice(1), ...PARTS].includes(path.slice(1))) return send(200, TYPES[".js"], await readFile(runtime(root, path.slice(1))));
+      if (path === "/offline.js") return send(200, TYPES[".js"], await readFile(offlineRuntime(root)));
+      if (path === "/sw.js") return send(200, TYPES[".js"], REMOVER);
       if (path === "/app.css") return send(200, TYPES[".css"], await sheet(root));
-      const file = await find(path);
+      if (path === "/sitemap.xml" && site?.files.has("sitemap.xml")) return send(200, TYPES[".xml"], site.files.get("sitemap.xml"));
+      const made = await ready(req.url.split(/[?#]/)[0]);
+      const file = made ? null : await find(path);
+      if (made) return give(made.code, made.text);
       if (!file) return send(404, "text/plain", "Not found");
       const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
       if (extname(file) !== ".html") return send(200, type, await readFile(file));
-      const shown = `${boot}-${version}`;
-      const script = `<script>(${client})(${JSON.stringify(shown)})</script>`;
-      const page = watchable(await readFile(file, "utf8"), key), at = page.search(/<\/body>/i);
-      send(200, type, at < 0 ? page + script : page.slice(0, at) + script + page.slice(at));
+      give(200, await readFile(file, "utf8"));
     } catch (e) {
       if (e instanceof URIError) return send(400, "text/plain", "Bad path.");
       if (!res.headersSent) send(e.code === "ENOENT" ? 404 : 500, "text/plain", e.code === "ENOENT" ? "Not found" : "Could not read that file.");

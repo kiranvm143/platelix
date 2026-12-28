@@ -313,7 +313,7 @@ priv fn step_to(key: str, at: u64, n: u64) -> Option<u64> {
 }
 
 /// The next item after `at` that starts with the letter typed.
-priv fn starting_with(items: Vec<str>, key: str, at: u64) -> Option<u64> {
+fn starting_with(items: Vec<str>, key: str, at: u64) -> Option<u64> {
     if key.is_empty() || key == " " || key == "Tab" || key == "Enter" || key == "Shift" { return .None }
     let low = std.text.lower(key)
     for k in 0..items.len() {

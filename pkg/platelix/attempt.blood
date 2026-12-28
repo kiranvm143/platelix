@@ -21,9 +21,9 @@ pub fn Cx.attempt<T: std.Clone + std.Storable>(
     let at = c.places.lookup(address) ?? 0
     c.sent += 1
     let sent = Request { tag: "${c.name}!:${c.sent}", method: method.clone(), url: url.clone(), body: body.clone(), headers: [] }
-    cx.request(sent.tag, method, url, body)
+    if c.offline { cx.browser(OP_LATER, [sent.tag.clone(), address.clone(), method.clone(), url.clone(), body.clone()]) } else { cx.request(sent.tag, method, url, body) }
     // An answer that was asked for before may or may not have this change in it. Ask again later.
-    if cx.peek(c.all[at].busy) || c.all[at].value.value.is_none() {
+    if c.offline || cx.peek(c.all[at].busy) || c.all[at].value.value.is_none() {
         cx.stop("${c.name}:$address")
         c.all[at].again = true
     }
@@ -82,15 +82,19 @@ pub fn Cx.attempted<T: std.Clone + std.Storable>(mut cx: Cx, mut c: Cache<T>, ch
             }
             if cx.status == 0 || cx.status >= 500 { c.all[i].again = true }
             cx.replay(mut c.all[i], change)
-            if c.all[i].tries.value.is_empty() && c.all[i].again {
-                c.all[i].again = false
-                cx.set(mut c.all[i].busy, true)
-                cx.ask(c, c.all[i].url)
-            }
+            cx.ask_again(mut c, i)
             return .Some(move sent)
         }
     }
     .None
+}
+
+/// Once no change is open, ask for what the server has now, if that is wanted.
+fn Cx.ask_again<T>(mut cx: Cx, mut c: Cache<T>, i: u64) {
+    if !c.all[i].tries.value.is_empty() || !c.all[i].again { return }
+    c.all[i].again = false
+    cx.set(mut c.all[i].busy, true)
+    cx.ask(c, c.all[i].url)
 }
 
 /// Has the server yet to agree to a change of this address? For a "Saving" note, or for

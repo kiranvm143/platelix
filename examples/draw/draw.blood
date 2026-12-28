@@ -1,0 +1,202 @@
+namespace draw
+
+/// The game is 320 by 200 units, whatever size it has on the page.
+const WIDE: f64 = 320.0
+const HIGH: f64 = 200.0
+const BASKET: f64 = 44.0
+
+@derive(Eq)
+pub struct Star {
+    pub x: f64
+    pub y: f64
+    /// Which of the two in the picture.
+    pub kind: f64
+}
+
+pub struct State {
+    pub playing: platelix.Signal<bool>
+    pub basket: platelix.Signal<f64>
+    pub stars: platelix.Signal<Vec<Star>>
+    pub caught: platelix.Signal<u64>
+    pub missed: platelix.Signal<u64>
+    pub seed: platelix.Signal<u64>
+    pub angle: platelix.Signal<f64>
+    pub still: platelix.Signal<bool>
+    pub trouble: platelix.Signal<str>
+    pub sounds: platelix.Sounds
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State {
+        playing: cx.signal(false), basket: cx.signal(160.0), stars: cx.signal([]), caught: cx.signal(0), missed: cx.signal(0), seed: cx.signal(7),
+        angle: cx.signal(0.6), still: cx.signal(false), trouble: cx.signal(""), sounds: cx.sounds(),
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.sounds({ s, r => r.sounds(s.sounds) }) { s, cx => cx.sounded(mut s.sounds) }
+        v.h1 { v => v.text("Catch the stars") }
+        game(mut v)
+        v.p { v =>
+            v.attr("role", "status")
+            v.show { s, r => "Caught ${r.get(s.caught)}, missed ${r.get(s.missed)}" }
+        }
+        buttons(mut v)
+        v.h2 { v => v.text("So far") }
+        chart(mut v)
+        v.h2 { v => v.text("A cube") }
+        cube(mut v)
+        v.p { v => v.show { s, r => r.get(s.trouble) } }
+    }
+}
+
+// --- the game ---
+
+fn game(mut v: platelix.View<State>) {
+    v.canvas("Stars fall towards a basket. Move it with the buttons below, or drag.", WIDE, HIGH, { s, r, p =>
+        p.fill_linear(0.0, 0.0, 0.0, HIGH, [(0.0, "#10162a"), (1.0, "#33406e")])
+        p.fill_rect(0.0, 0.0, WIDE, HIGH)
+        for star in r.get(s.stars) { p.draw_image_part("/examples/draw/public/stars.png", (star.kind * 16.0, 0.0, 16.0, 16.0), (star.x - 8.0, star.y - 8.0, 16.0, 16.0)) }
+        p.fill_style("#ffb44a")
+        p.begin_path()
+        p.round_rect(r.get(s.basket) - BASKET / 2.0, HIGH - 16.0, BASKET, 12.0, 6.0)
+        p.fill()
+    }) { v =>
+        v.attr("class", "game")
+        v.on_still { s, cx => cx.set(mut s.still, cx.still()) }
+        v.on_frame({ s, r => r.get(s.playing) }) { s, cx => step(mut s, mut cx) }
+        v.on_point { s, cx =>
+            let at = cx.point()
+            if at.held { cx.set(mut s.basket, within(at.x)) }
+        }
+    }
+}
+
+fn within(x: f64) -> f64 { std.num.max(BASKET / 2.0, std.num.min(WIDE - BASKET / 2.0, x)) }
+
+/// One frame: stars fall, and are caught or missed at the bottom.
+fn step(mut s: State, mut cx: platelix.Cx) {
+    let took = cx.frame()
+    let basket = cx.peek(s.basket)
+    let left: Vec<Star> = []
+    for star in cx.peek(s.stars).clone() {
+        let y = star.y + 90.0 * took
+        if y < HIGH - 18.0 {
+            left.push(Star { x: star.x, y: y, kind: star.kind })
+        } else if std.f64.abs(star.x - basket) < BASKET / 2.0 + 6.0 {
+            cx.update(mut s.caught) { n => n += 1 }
+            cx.play(mut s.sounds, platelix.Sound.file("/examples/draw/public/bell.wav").pan(star.x / WIDE * 2.0 - 1.0))
+        } else {
+            cx.update(mut s.missed) { n => n += 1 }
+            cx.play(mut s.sounds, platelix.Sound.tone(220.0, 160).wave("triangle").slide_to(110.0).volume(0.4))
+        }
+    }
+    let last = HIGH
+    for star in left { last = std.num.min(last, star.y) }
+    if last > 70.0 {
+        let seed = (cx.peek(s.seed) * 1103 + 12_345) % 65_536
+        cx.set(mut s.seed, seed)
+        left.push(Star { x: 20.0 + (seed % 280).to_f64(), y: 0.0, kind: (seed / 280 % 2).to_f64() })
+    }
+    cx.set(mut s.stars, move left)
+}
+
+fn buttons(mut v: platelix.View<State>) {
+    v.p { v =>
+        v.button { v =>
+            v.on_click { s, cx =>
+                let now = !cx.peek(s.playing)
+                cx.set(mut s.playing, now)
+                if now { cx.load_sound(mut s.sounds, "/examples/draw/public/bell.wav") }
+            }
+            v.show { s, r => if r.get(s.playing) { "Pause" } else { "Play" } }
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.update(mut s.basket) { x => x = within(x - 30.0) } }
+            v.text("Left")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.update(mut s.basket) { x => x = within(x + 30.0) } }
+            v.text("Right")
+        }
+        v.button { v =>
+            v.bind("aria-pressed") { s, r => if r.muted(s.sounds) { "true" } else { "false" } }
+            v.on_click { s, cx =>
+                let now = !cx.muted(s.sounds)
+                cx.mute(mut s.sounds, now)
+            }
+            v.text("Mute")
+        }
+    }
+}
+
+// --- a chart ---
+
+fn chart(mut v: platelix.View<State>) {
+    v.canvas("Two bars: stars caught and stars missed. The numbers are above.", 320.0, 90.0, { s, r, p =>
+        let caught = r.get(s.caught).to_f64()
+        let missed = r.get(s.missed).to_f64()
+        let unit = 220.0 / std.num.max(10.0, std.num.max(caught, missed))
+        p.font("14px system-ui")
+        p.text_baseline("middle")
+        bar(mut p, "Caught", 25.0, caught * unit, "#2f8f5b")
+        bar(mut p, "Missed", 65.0, missed * unit, "#c3152d")
+    }) { v => v.attr("class", "chart") }
+}
+
+fn bar(mut p: platelix.Pen, name: str, y: f64, long: f64, color: str) {
+    p.with { p =>
+        p.translate(70.0, y)
+        // Grey can be read on white and on black.
+        p.fill_style("#808080")
+        p.text_align("end")
+        p.fill_text(name, -8.0, 0.0)
+        p.fill_style(color)
+        p.fill_rect(0.0, -12.0, long, 24.0)
+    }
+}
+
+// --- a cube ---
+
+const VERTEX: str = "in vec3 at; in vec3 normal; uniform mat4 view; uniform mat4 turn; out float light;\nvoid main() { light = 0.35 + 0.65 * max(0.0, dot(mat3(turn) * normal, normalize(vec3(0.4, 0.7, 0.6)))); gl_Position = view * turn * vec4(at, 1); }"
+const FRAGMENT: str = "in float light; uniform vec3 color; out vec4 pixel;\nvoid main() { pixel = vec4(color * light, 1); }"
+
+fn cube(mut v: platelix.View<State>) {
+    v.scene("A red cube, seen from a little above. It turns while the game is played.", 200.0, 200.0, { _, _, g =>
+        g.program("lit", VERTEX, FRAGMENT)
+        g.buffer("cube", sides())
+    }, { s, r, g =>
+        g.clear(0.13, 0.1, 0.2, 1.0)
+        g.depth(true)
+        g.use_program("lit")
+        g.uniform_matrix("view", platelix.Matrix.perspective(0.8, 1.0, 0.1, 20.0).translate(0.0, 0.0, -5.0).rotate_x(0.5))
+        g.uniform_matrix("turn", platelix.Matrix.identity().rotate_y(r.get(s.angle)))
+        g.uniform("color", [0.95, 0.25, 0.3])
+        g.attribute("at", "cube", 3, 6, 0)
+        g.attribute("normal", "cube", 3, 6, 3)
+        g.draw("triangles", 0, 36)
+    }) { v =>
+        v.attr("class", "cube")
+        // It turns by itself, so it stands still for those who ask for less motion.
+        v.on_frame({ s, r => r.get(s.playing) && !r.get(s.still) }) { s, cx =>
+            let took = cx.frame()
+            cx.update(mut s.angle) { a => a += took }
+        }
+        v.on_trouble { s, cx => cx.set(mut s.trouble, "The cube cannot be shown in this browser.") }
+    }
+}
+
+/// Six sides of two triangles: where each point is, and which way its side faces.
+fn sides() -> Vec<f64> {
+    let out: Vec<f64> = []
+    for axis in 0..3 {
+        for way in [-1.0f64, 1.0] {
+            for (a, b) in [(-1.0f64, -1.0f64), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                for k in 0..3 { out.push(if k == axis { way } else if k == (axis + 1) % 3 { a } else { b }) }
+                for k in 0..3 { out.push(if k == axis { way } else { 0.0 }) }
+            }
+        }
+    }
+    out
+}

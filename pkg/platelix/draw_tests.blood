@@ -1,0 +1,135 @@
+namespace platelix
+
+struct Art { wide: Signal<f64>, sounds: Sounds }
+
+fn art_init(mut cx: Cx) -> Art { Art { wide: cx.signal(10.0), sounds: cx.sounds() } }
+
+fn art(mut v: View<Art>) {
+    v.sounds({ s, r => r.sounds(s.sounds) }) { s, cx => cx.sounded(mut s.sounds) }
+    v.canvas("Everything", 100.0, 50.0, { s, r, p => everything(mut p, r.get(s.wide)) }) { _ => {} }
+    v.scene("All of it", 100.0, 50.0, { _, _, g => things(mut g) }, { _, _, g => frame(mut g) }) { _ => {} }
+    v.button { v =>
+        v.on_click { s, cx => noises(mut s, mut cx) }
+        v.text("Play")
+    }
+}
+
+fn everything(mut p: Pen, wide: f64) {
+    p.size(200.0, 100.0)
+    p.clear_rect(0.0, 0.0, 1.5, -2.25)
+    p.stroke_rect(0.0, 0.0, wide, 1.0)
+    p.fill_rects([1.0, 2.0, 3.0, 4.0])
+    p.fill_circle(5.0, 5.0, 2.0)
+    p.move_to(0.0, 0.0)
+    p.line_to(1.0, 1.0)
+    p.quadratic_curve_to(1.0, 2.0, 3.0, 4.0)
+    p.bezier_curve_to(1.0, 2.0, 3.0, 4.0, 5.0, 6.0)
+    p.ellipse(1.0, 2.0, 3.0, 4.0, 0.0, 0.0, 1.0)
+    p.rect(1.0, 1.0, 1.0, 1.0)
+    p.arc(1.0, 1.0, 1.0, 0.0, -1.0)
+    p.close_path()
+    p.clip()
+    p.stroke()
+    p.stroke_style("red")
+    p.line_width(3.0)
+    p.line_cap("round")
+    p.line_join("bevel")
+    p.line_dash([4.0, 2.0])
+    p.alpha(0.5)
+    p.blend("multiply")
+    p.shadow("#000", 2.0, 1.0, 1.0)
+    p.fill_radial(0.0, 0.0, 9.0, [(0.0, "red"), (1.0, "blue")])
+    // Letters of one, two, three and four bytes.
+    p.fill_text("a é नमस्कार 😀", 1.0, 2.0)
+    p.stroke_text("b", 1.0, 2.0)
+    p.draw_image("/a.png", 0.0, 0.0, 1.0, 1.0)
+    p.pixels(0.0, 0.0, 2.0, 1.0, 2, 1, [255u8, 0, 0, 255, 0, 255, 0, 128])
+    p.layer("map", 10.0, 10.0) { p => p.fill_rect(0.0, 0.0, 1.0, 1.0) }
+    p.use_layer("map", 0.0, 0.0, 10.0, 10.0)
+    p.with { p =>
+        p.rotate(1.0)
+        p.scale(2.0, 2.0)
+        p.transform(1.0, 0.0, 0.0, 1.0, 5.0, 6.0)
+    }
+    p.reset_transform()
+}
+
+fn things(mut g: Gpu) {
+    g.screen_program("sky", "void main() {}")
+    g.buffer("b", [0.0, 1.0])
+    g.indices("i", [0u32, 1, 2])
+    g.texture("t", 1, 1, [1u8, 2, 3, 4], "smooth")
+    g.picture("p", "/p.png", "repeat")
+    g.volume("v", 1, 1, 2, [1u8, 2], "")
+    g.target("into", 8, 8, "")
+}
+
+fn frame(mut g: Gpu) {
+    g.draw_to("into")
+    g.viewport(0.0, 0.0, 0.5, 1.0)
+    g.use_program("sky")
+    g.uniform_int("n", -3)
+    g.uniform_array("a", 2, [1.0, 2.0, 3.0, 4.0])
+    g.sampler("s", "t")
+    g.attribute_each("at", "b", 1, 2, 0)
+    g.blend("add")
+    g.draw_indices("triangles", "i", 2)
+    g.draw_many("points", 0, 1, 5)
+    g.draw_to("")
+    g.draw_screen()
+}
+
+fn noises(mut s: Art, mut cx: Cx) {
+    cx.set_volume(mut s.sounds, 0.5)
+    cx.make_sound(mut s.sounds, "click", 44_100, [0.0, 1.0, 0.0])
+    cx.play(mut s.sounds, Sound.made("click").rate(2.0).after(50))
+    cx.play(mut s.sounds, Sound.noise(80).repeat().called("wind"))
+    cx.change_sound(mut s.sounds, "wind", 0.2, 1.0, 300)
+    cx.stop_sound(mut s.sounds, "wind", 100)
+}
+
+test "every drawing command arrives as it was given" {
+    let p = Page.open(art_init, art, "/")
+    let want = [
+        "size 200 100", "clear_rect 0 0 1.5 -2.25", "stroke_rect 0 0 10 1", "fill_rects [1 2 3 4]", "begin_path", "arc 5 5 2 0 6.283", "fill", "move_to 0 0", "line_to 1 1",
+        "quadratic_curve_to 1 2 3 4", "bezier_curve_to 1 2 3 4 5 6", "ellipse 1 2 3 4 0 0 1", "rect 1 1 1 1", "arc 1 1 1 0 -1", "close_path", "clip", "stroke", "stroke_style \"red\"",
+        "line_width 3", "line_cap \"round\"", "line_join \"bevel\"", "line_dash [4 2]", "alpha 0.5", "blend \"multiply\"", "shadow \"#000\" 2 1 1",
+        "fill_radial 0 0 9 0 red 1 blue", "fill_text \"a é नमस्कार 😀\" 1 2", "stroke_text \"b\" 1 2", "draw_image \"/a.png\" 0 0 1 1", "pixels 0 0 2 1 2 1 (8 bytes)",
+        "layer \"map\" 10 10 { fill_rect 0 0 1 1 }", "use_layer \"map\" 0 0 10 10", "save", "rotate 1", "scale 2 2", "transform 1 0 0 1 5 6", "restore", "reset_transform",
+    ]
+    let got = p.drawn("Everything")
+    for i in 0..want.len() { assert got[i] == want[i] }
+    assert got.len() == want.len()
+}
+
+test "every scene command arrives as it was given" {
+    let p = Page.open(art_init, art, "/")
+    let want = [
+        "screen_program \"sky\" \"void main() {}\"", "buffer \"b\" [0 1]", "indices \"i\" [0 1 2]", "texture \"t\" 1 1 \"smooth\" (4 bytes)", "picture \"p\" \"/p.png\" \"repeat\"",
+        "volume \"v\" 1 1 2 \"\" (2 bytes)", "target \"into\" 8 8 \"\"", "draw_to \"into\"", "viewport 0 0 0.5 1", "use_program \"sky\"", "uniform_int \"n\" -3",
+        "uniform_array \"a\" 2 [1 2 3 4]", "sampler \"s\" \"t\"", "attribute \"at\" \"b\" 1 2 0 1", "blend \"add\"", "draw_indices \"triangles\" \"i\" 2", "draw \"points\" 0 1 5",
+        "draw_to \"\"", "draw_screen",
+    ]
+    let got = p.drawn("All of it")
+    for i in 0..want.len() { assert got[i] == want[i] }
+    assert got.len() == want.len()
+}
+
+test "sounds are asked for in order" {
+    let p = Page.open(art_init, art, "/")
+    p.press("Play")
+    let want = [
+        "volume 0.5", "make \"click\" 44100 [0 1 0]", "play \"\" \"samples\" \"click\" 0 0 0 1 2 0 0 50", "play \"wind\" \"noise\" \"\" 0 0 80 1 1 0 1 0",
+        "change \"wind\" 0.2 1 300", "stop \"wind\" 100",
+    ]
+    let got = p.sounds()
+    for i in 0..want.len() { assert got[i] == want[i] }
+}
+
+test "a turn, then a move" {
+    assert Matrix.identity().scale(2.0, 1.0, 1.0).times(Matrix.identity()).all == Matrix.identity().scale(2.0, 1.0, 1.0).all
+    let m = Matrix.identity().translate(1.0, 2.0, 3.0).rotate_z(1.5707963267948966).rotate_x(0.0).scale(2.0, 1.0, 1.0)
+    // The point 1, 0, 0 is stretched to 2, turned to 0, 2, 0 and moved to 1, 4, 3.
+    let at = [m.all[0] + m.all[12], m.all[1] + m.all[13], m.all[2] + m.all[14]]
+    assert std.f64.abs(at[0] - 1.0) < 0.000_001 && std.f64.abs(at[1] - 4.0) < 0.000_001 && at[2] == 3.0
+}

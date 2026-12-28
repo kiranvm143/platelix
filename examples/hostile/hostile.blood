@@ -4,7 +4,7 @@ pub struct State { pub x: platelix.Signal<str> }
 
 /// The data is the hostile text itself, as a JSON string.
 pub fn init(mut cx: platelix.Cx) -> State {
-    State { x: cx.signal((try std.json.decode<str>(cx.input())).ok() ?? "") }
+    State { x: cx.signal((try std.json.decode<str>(cx.start().data)).ok() ?? "") }
 }
 
 fn hit(mut v: platelix.View<State>, tag: str, attr: str) {
@@ -15,6 +15,7 @@ fn hit(mut v: platelix.View<State>, tag: str, attr: str) {
 pub fn app(mut v: platelix.View<State>) {
     v.div { v =>
         v.title { s, r => r.get(s.x) }
+        v.language { s, r => "${r.get(s.x).replace(" ", "_")} ltr" }
         v.meta("description") { s, r => r.get(s.x) }
         v.meta("canonical") { s, r => r.get(s.x) }
         v.bind("title") { s, r => r.get(s.x) }
@@ -27,6 +28,9 @@ pub fn app(mut v: platelix.View<State>) {
         }
         v.textarea { v => v.value { s, r => r.get(s.x) } }
         v.el("style") { v => v.show { s, r => r.get(s.x) } }
+        v.trusted_html("div") { s, r => platelix.clean_html(r.get(s.x)) }
+        v.trusted_html("div") { s, r => platelix.trust_html_dangerously(r.get(s.x)) }
+        v.p { v => v.css_var("--x") { s, r => r.get(s.x) } }
         hit(mut v, "a", "href")
         hit(mut v, "a", "ping")
         hit(mut v, "img", "src")

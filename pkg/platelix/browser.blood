@@ -1,0 +1,360 @@
+namespace platelix
+
+// Pointers, keys, sizes and other things of the browser that only some apps need. Their JavaScript
+// is in `js/platelix-browser.js`, which is loaded the first time an app uses one of them. Events
+// whose names begin with "+" are made there.
+
+const OP_BROWSER: u8 = 100  // what to do, tag, and three more strings
+
+fn Cx.do_in_browser(mut cx: Cx, what: str, tag: str, a: str, b: str, c: str) {
+    cx.browser(OP_BROWSER, [what.clone(), tag.clone(), a.clone(), b.clone(), c.clone()])
+}
+
+/// A whole number that may be below nought. Anything else counts as 0.
+priv fn whole(s: str) -> i64 {
+    if s.starts_with("-") { 0 - (std.num.parse_u64(s[1..]) ?? 0).to_i64() } else { (std.num.parse_u64(s) ?? 0).to_i64() }
+}
+
+/// The word at `i` of what the browser sent, or "".
+priv fn word(parts: Vec<str>, i: u64) -> str { if i < parts.len() { parts[i].clone() } else { "" } }
+
+priv fn number(parts: Vec<str>, i: u64) -> i64 { whole(word(parts, i)) }
+
+/// The keys held down during an event.
+@derive(Eq)
+pub struct HeldKeys {
+    pub shift: bool
+    pub ctrl: bool
+    pub alt: bool
+    /// Cmd on a Mac, the Windows key elsewhere.
+    pub meta: bool
+}
+
+priv fn held_keys(s: str) -> HeldKeys {
+    HeldKeys { shift: s.contains("s"), ctrl: s.contains("c"), alt: s.contains("a"), meta: s.contains("m") }
+}
+
+// --- pointers ---
+
+@derive(Copy, Eq)
+pub enum Phase {
+    /// Pressed, or for [[View.on_hover]] come over the element.
+    Start
+    Move
+    /// Let go, or gone from the element.
+    End
+    /// The browser took it away, for example for a system gesture. Put things back.
+    Cancel
+}
+
+/// Where a mouse, pen or finger is, in [[View.on_drag]] and [[View.on_hover]]. Lengths are in CSS
+/// pixels.
+@derive(Eq)
+pub struct Pointer {
+    pub phase: Phase
+    /// Differs for each finger that is down.
+    pub id: i64
+    /// From the top left corner of the element, inside its border.
+    pub x: i64
+    pub y: i64
+    /// How far it has come since it was pressed.
+    pub dx: i64
+    pub dy: i64
+    /// The size of the element as it shows now.
+    pub width: i64
+    pub height: i64
+    /// "mouse", "pen" or "touch".
+    pub kind: str
+    /// How hard a pen presses, from 0 to 100. A mouse says 50 while pressed.
+    pub pressure: i64
+    pub keys: HeldKeys
+    /// The name of the [[View.drop_zone]] under it, or "".
+    pub over: str
+}
+
+/// Press, move and let go, with a mouse, a pen or a finger; `cx.pointer()` says which and where. The
+/// element keeps the pointer until it is let go, also outside it, and hears of a move once a
+/// frame at most. A finger on it no longer scrolls the page. Buttons, links and fields inside work as
+/// before. Offer the keyboard another way to do the same.
+pub fn View.on_drag<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+drag", run) }
+
+/// The pointer comes over the element, moves on it, and goes; `cx.pointer()` says where. For looks
+/// alone, use `:hover` in CSS.
+pub fn View.on_hover<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+hover", run) }
+
+/// A place to drop what is dragged with [[View.on_drag]]: `over` is `name` while the pointer is on it.
+pub fn View.drop_zone<S>(mut v: View<S>, name: str) { v.attr("data-drop", name) }
+
+/// In [[View.on_drag]] and [[View.on_hover]].
+pub fn Cx.pointer(cx: Cx) -> Pointer {
+    let p = cx.input.split(" ")
+    let phase: Phase = match word(p, 0) { "start" => .Start, "move" => .Move, "end" => .End, _ => .Cancel }
+    let over = ""
+    if (try std.url.decode_segment(word(p, 11), mut over)).is_err() { over = "" }
+    Pointer {
+        phase: phase, id: number(p, 1), x: number(p, 2), y: number(p, 3), dx: number(p, 4), dy: number(p, 5), width: number(p, 6), height: number(p, 7),
+        kind: word(p, 8), pressure: number(p, 9), keys: held_keys(word(p, 10)), over: move over,
+    }
+}
+
+/// Files from outside are dropped on the element. `cx.files()` has them, as after a file input.
+pub fn View.on_drop_files<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+drop", run) }
+
+/// A turn of the wheel, in [[View.on_wheel]].
+@derive(Eq)
+pub struct Wheel {
+    /// How far, in pixels. Down and right are above nought.
+    pub dx: i64
+    pub dy: i64
+    /// Where the pointer is, from the top left corner of the element.
+    pub x: i64
+    pub y: i64
+    /// `ctrl` is also set for a pinch on a touchpad.
+    pub keys: HeldKeys
+}
+
+/// The wheel or a touchpad, over the element. The page does not scroll there any more, so use it
+/// for something such as zoom. At most once a frame, with what has added up.
+pub fn View.on_wheel<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+wheel", run) }
+
+/// In [[View.on_wheel]].
+pub fn Cx.wheel(cx: Cx) -> Wheel {
+    let p = cx.input.split(" ")
+    Wheel { dx: number(p, 0), dy: number(p, 1), x: number(p, 2), y: number(p, 3), keys: held_keys(word(p, 4)) }
+}
+
+// --- keys ---
+
+/// A key with those held down beside it, in [[View.on_key]].
+@derive(Eq)
+pub struct Key {
+    /// What it writes or is called: "a", "A", "Enter", "ArrowLeft".
+    pub name: str
+    /// Its place on the keyboard, whatever it writes: "KeyA".
+    pub code: str
+    pub keys: HeldKeys
+    /// It is being held down and says so again.
+    pub again: bool
+}
+
+/// Any key while the cursor is in the element. `cx.key()` is the whole of it, where
+/// [[View.on_keydown]] gives the name alone. List in `data-keys` what the browser should not do itself.
+pub fn View.on_key<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+key", run) }
+
+/// In [[View.on_key]].
+pub fn Cx.key(cx: Cx) -> Key {
+    // The name comes last, as it can be a space.
+    let p = cx.input.split(" ")
+    let before = word(p, 0).len() + word(p, 1).len() + word(p, 2).len() + 3
+    let name = if cx.input.len() >= before { cx.input[before..].clone() } else { "" }
+    Key { name: move name, code: word(p, 2), keys: held_keys(word(p, 0)), again: word(p, 1) == "1" }
+}
+
+/// A key combination that works anywhere on the page while the element is there:
+/// `v.shortcut("Mod+K") { s, cx => ... }`. `Mod` is Cmd on a Mac and Ctrl elsewhere; there are also
+/// `Ctrl`, `Alt`, `Shift` and `Meta`. The browser does not act on it. One without Mod, Ctrl, Alt or Meta is not
+/// taken while the person types in a field, or while a dialog is open that the element is not in.
+pub fn View.shortcut<S>(mut v: View<S>, keys: str, run: (mut S, mut Cx) -> ()) { v.on("+keys $keys", run) }
+
+// --- time, places and sizes ---
+
+/// Runs before every picture the screen shows, about 60 times a second, while `on` holds and the
+/// element is in view: for games, drawings that move and clocks. [[Cx.frame]] says how long the last
+/// one took. It rests while the tab is hidden. For moving things from one place to another, CSS is
+/// cheaper.
+pub fn View.on_frame<S>(mut v: View<S>, on: (S, mut Reader) -> bool, run: (mut S, mut Cx) -> ()) {
+    v.bind("data-frames") { s, r => if on(s, mut r) { "on" } else { "" } }
+    v.on("+frame", run)
+}
+
+/// In [[View.on_frame]]: seconds since the frame before, at most 0.1, so that nothing leaps after a
+/// pause. Multiply speeds by it.
+pub fn Cx.frame(cx: Cx) -> f64 { std.num.parse_f64(cx.input()) ?? 0.0 }
+
+/// Where something is and how large, in CSS pixels.
+@derive(Eq)
+pub struct Rect {
+    /// From the top left corner of the window.
+    pub x: i64
+    pub y: i64
+    pub width: i64
+    pub height: i64
+    /// The size of the window.
+    pub window_width: i64
+    pub window_height: i64
+}
+
+/// The element comes into view, or goes out of it; [[Cx.seen]] says which. Also runs at the start.
+pub fn View.on_seen<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+seen", run) }
+
+/// In [[View.on_seen]]: is any of it in view?
+pub fn Cx.seen(cx: Cx) -> bool { cx.input == "true" }
+
+/// The size of the element, at the start and when it changes. [[Cx.rect]] has it. For layout alone, use
+/// container queries in CSS.
+pub fn View.on_size<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+size", run) }
+
+/// The element was scrolled, by its own scroll bar; put it on the element that has one. At most once a
+/// frame. [[Cx.scrolled_to]] says how far.
+pub fn View.on_scroll<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+scroll", run) }
+
+/// How far an element is scrolled, in [[View.on_scroll]].
+@derive(Eq)
+pub struct Scrolled {
+    pub x: i64
+    pub y: i64
+    /// The size of all that is in it.
+    pub width: i64
+    pub height: i64
+    /// The size of the part that shows.
+    pub shown_width: i64
+    pub shown_height: i64
+}
+
+/// In [[View.on_scroll]].
+pub fn Cx.scrolled_to(cx: Cx) -> Scrolled {
+    let p = cx.input.split(" ")
+    Scrolled { x: number(p, 0), y: number(p, 1), width: number(p, 2), height: number(p, 3), shown_width: number(p, 4), shown_height: number(p, 5) }
+}
+
+/// Ask where the element with this `id` is. `on_reply(tag)` runs, where [[Cx.rect]] has the answer, or
+/// `cx.ok()` is false if there is no such element.
+pub fn Cx.measure(mut cx: Cx, tag: str, id: str) { cx.do_in_browser("measure", tag, id, "", "") }
+
+/// The answer to [[Cx.measure]], or the size in [[View.on_size]].
+pub fn Cx.rect(cx: Cx) -> Rect {
+    let p = cx.input.split(" ")
+    Rect { x: number(p, 0), y: number(p, 1), width: number(p, 2), height: number(p, 3), window_width: number(p, 4), window_height: number(p, 5) }
+}
+
+/// Bring the element with this `id` into view, or the top of the page for "". It glides, unless the
+/// person has asked for less motion. It does not move the cursor; `cx.focus(id)` does.
+pub fn Cx.scroll_to(mut cx: Cx, id: str) { cx.do_in_browser("scroll", "", id, "", "") }
+
+// --- the screen and what the person prefers ---
+
+/// The window and the person's settings, from [[Reader.screen]].
+@derive(Eq)
+pub struct ScreenView {
+    /// In CSS pixels. 0 before the browser has said, and on a server.
+    pub width: i64
+    pub height: i64
+    /// The person uses dark colours.
+    pub dark: bool
+    /// The person has asked for less motion.
+    pub still: bool
+    /// The main pointer is a finger.
+    pub touch: bool
+    /// The tab is behind another, or the window is minimised.
+    pub hidden: bool
+}
+
+/// State for [[View.follow_screen]]; `cx.screen()` makes one.
+pub struct Screen { priv now: Signal<ScreenView> }
+
+/// State for `init` that follows the window and the person's settings. See [[View.follow_screen]].
+pub fn Cx.screen(mut cx: Cx) -> Screen {
+    Screen { now: cx.signal(ScreenView { width: 0, height: 0, dark: false, still: false, touch: false, hidden: false }) }
+}
+
+/// Keep a [[Screen]] up to date: `v.follow_screen { s, cx => cx.screened(mut s.screen) }`, once, on `v.main`.
+/// Prefer media queries in CSS where they are enough: they also work before the app has started.
+pub fn View.follow_screen<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+screen", run) }
+
+/// For the handler of [[View.follow_screen]].
+pub fn Cx.screened(mut cx: Cx, mut screen: Screen) {
+    let p = cx.input.split(" ")
+    let on = word(p, 2)
+    cx.set(mut screen.now, ScreenView { width: number(p, 0), height: number(p, 1), dark: on.contains("d"), still: on.contains("s"), touch: on.contains("t"), hidden: on.contains("h") })
+}
+
+/// `r.screen(s.screen).dark`
+pub fn Reader.screen(mut r: Reader, screen: Screen) -> ScreenView { r.get(screen.now) }
+
+/// The same in a handler.
+pub fn Cx.peek_screen(cx: Cx, screen: Screen) -> ScreenView { cx.peek(screen.now) }
+
+/// Any other media query, at the start and when its answer changes: `v.on_media("(orientation: landscape)")`.
+/// [[Cx.matches]] is the answer.
+pub fn View.on_media<S>(mut v: View<S>, query: str, run: (mut S, mut Cx) -> ()) { v.on("+media $query", run) }
+
+/// In [[View.on_media]].
+pub fn Cx.matches(cx: Cx) -> bool { cx.input == "true" }
+
+// --- what the browser can do ---
+
+/// Put the cursor in the field with this `id` and select its text.
+pub fn Cx.select_text(mut cx: Cx, id: str) { cx.do_in_browser("select", "", id, "", "") }
+
+/// Show the element with this `id` on the whole screen; "" leaves that. Then `on_reply(tag)` runs, and
+/// `cx.ok()` says whether it worked. Call it in the handler of a click, as browsers refuse it otherwise.
+pub fn Cx.fullscreen(mut cx: Cx, tag: str, id: str) { cx.do_in_browser("fullscreen", tag, id, "", "") }
+
+/// Open the system's share sheet, from a click. `on_reply(tag)` runs, and `cx.ok()` is false if the person
+/// closed it or the browser has none, as many on desktops; then offer `cx.copy_text`. `url` may be a path.
+pub fn Cx.share(mut cx: Cx, tag: str, title: str, text: str, url: str) { cx.do_in_browser("share", tag, title, text, url) }
+
+/// `on_reply(tag)` runs once the page's fonts have loaded, for sizes that depend on them.
+pub fn Cx.await_fonts(mut cx: Cx, tag: str) { cx.do_in_browser("fonts", tag, "", "", "") }
+
+/// Tell the app's other open tabs something, which [[View.on_broadcast]] hears there. Nothing is kept;
+/// for what should be, use `cx.save`.
+pub fn Cx.broadcast(mut cx: Cx, topic: str, text: str) { cx.do_in_browser("broadcast", "", topic, text, "") }
+
+/// Another tab called [[Cx.broadcast]] with this topic. `cx.input()` is the text.
+pub fn View.on_broadcast<S>(mut v: View<S>, topic: str, run: (mut S, mut Cx) -> ()) { v.on("+tabs $topic", run) }
+
+// --- parts that open ---
+
+/// A button that opens something small over the page, such as filters. The Escape key and a press
+/// elsewhere close it, and the browser does all of that itself. `id` names it for [[Cx.hide_popover]].
+/// For a list of commands use `v.menu`, and for something that must be answered `v.dialog`.
+pub fn View.popover<S>(mut v: View<S>, id: str, label: str, body: (mut View<S>) -> ()) {
+    let button = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("popovertarget", id)
+    v.text(label)
+    v.close_el(button)
+    let outer = v.open_el("div")
+    v.attr("id", id)
+    v.attr("class", "popover")
+    v.attr("popover", "")
+    body(mut v)
+    v.close_el(outer)
+}
+
+/// Open the [[View.popover]] with this `id`, as its button does.
+pub fn Cx.show_popover(mut cx: Cx, id: str) { cx.do_in_browser("popover", "", id, "show", "") }
+
+/// Close it.
+pub fn Cx.hide_popover(mut cx: Cx, id: str) { cx.do_in_browser("popover", "", id, "hide", "") }
+
+/// A line that shows and hides what is below it. It is a `<details>`, so it works before the app
+/// has started, and the browser's own search opens it.
+pub fn View.disclosure<S>(mut v: View<S>, label: str, body: (mut View<S>) -> ()) {
+    let outer = v.open_el("details")
+    let line = v.open_el("summary")
+    v.text(label)
+    v.close_el(line)
+    body(mut v)
+    v.close_el(outer)
+}
+
+/// Set a CSS variable on the element, for what only the app knows, such as where something was dragged to:
+/// `v.css_var("--x") { s, r => "${r.get(s.x)}px" }`, with `translate: var(--x)` in the CSS. The value may
+/// hold letters, digits, spaces and `# % . , + - ( )`, and not `url`; anything else is left out. A server
+/// does not print it, so give the CSS a fallback.
+pub fn View.css_var<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str) {
+    assert name.starts_with("--")
+    v.bind(name) { s, r => css_value(read(s, mut r)) }
+}
+
+fn css_value(move value: str) -> str {
+    for b in std.bytes.of_str(value) {
+        let fine = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == ' ' || b == '#' || b == '%' || b == '.' || b == ',' || b == '+' || b == '-' || b == '(' || b == ')'
+        if !fine { return "" }
+    }
+    let low = std.text.ascii_lower_str(value)
+    if low.contains("url") || low.contains("image") || low.contains("src") { return "" }
+    value
+}

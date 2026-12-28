@@ -1,0 +1,213 @@
+namespace platelix
+
+struct Desk {
+    due: DatePicker
+    files: Tree
+    grid: Grid
+    ids: Signal<Vec<u64>>
+    cells: Signal<Vec<str>>
+    log: Signal<str>
+}
+
+fn desk(mut cx: Cx) -> Desk {
+    let files = cx.tree([
+        TreeNode { id: 1, parent: 0, text: "Letters", more: false },
+        TreeNode { id: 2, parent: 1, text: "April", more: false },
+        TreeNode { id: 3, parent: 1, text: "May", more: true },
+        TreeNode { id: 4, parent: 0, text: "Bills", more: false },
+    ])
+    Desk { due: cx.date_picker(.None, Date { year: 2026, month: 12, day: 28 }), files: move files, grid: cx.grid(), ids: cx.signal([7u64, 5, 9]), cells: cx.signal(["a", "b", "c"]), log: cx.signal("") }
+}
+
+fn desk_view(mut v: View<Desk>) {
+    v.main { v =>
+        v.derive { s, r, cx => cx.grid_rows(mut s.grid, r.get(s.ids)) }
+        v.date_picker("Due", { s, r => r.date_picker(s.due) }) { s, cx => if cx.pick_date(mut s.due) is .Some(d) { cx.set(mut s.log, "picked ${date_text(d)}") } }
+        v.p { v => v.show { s, r => if r.date(s.due) is .Some(d) { "due ${date_text(d)}" } else { "no date" } } }
+        v.tree("Files", { s, r => r.tree(s.files) }) { s, cx =>
+            match cx.tree_step(mut s.files) {
+                .Some(.Pick { id }) => cx.set(mut s.log, "pick $id"),
+                .Some(.Load { id }) => cx.tree_add(mut s.files, id, if id == 3 { [TreeNode { id: 30, parent: 3, text: "Monday", more: false }] } else { [] }),
+                .None => {}
+            }
+        }
+        v.p { v => v.show { s, r => "chosen ${r.tree_chosen(s.files)}" } }
+        v.grid("Stock", ["Name", "Text"], { s, r => r.grid(s.grid) }, { s, cx =>
+            match cx.grid_step(mut s.grid) {
+                .Some(.Edit { row, column }) => if column == 2 { cx.grid_edit(mut s.grid, s.cells.value[(row - 5) / 2]) } else { cx.set(mut s.log, "locked $row") },
+                .Some(.Save { row, column: _, text }) => if text.is_empty() { cx.grid_refuse(mut s.grid, "Write something.") } else { cx.update(mut s.cells) { all => all[(row - 5) / 2] = text.clone() } },
+                .None => {}
+            }
+        }) { v =>
+            v.thead { v => v.tr { v => v.sort_heading("Name", { _, _ => OrderView { by: "", down: false } }) { s, cx => cx.set(mut s.ids, [9u64, 7, 5]) } } }
+            v.tbody { v =>
+                v.each({ s, r => r.get(s.ids) }) { v, id =>
+                    v.tr { v =>
+                        v.grid_cell(id, 1) { _, _ => "row $id" }
+                        v.grid_cell(id, 2) { s, r => r.get(s.cells)[(id - 5) / 2].clone() }
+                    }
+                }
+            }
+        }
+        v.p { v => v.show { s, r => "log ${r.get(s.log)}" } }
+        v.button { v =>
+            v.on_click { s, cx =>
+                cx.date_range(mut s.due, .Some(Date { year: 2026, month: 12, day: 10 }), .Some(Date { year: 2027, month: 1, day: 15 }))
+                cx.choose_in_tree(mut s.files, 2)
+                cx.set(mut s.ids, [5u64])
+            }
+            v.text("Limit")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.set_date(mut s.due, if cx.date(s.due) is .Some(_) { .None } else { .Some(Date { year: 2027, month: 1, day: 2 }) }) }
+            v.text("Swap")
+        }
+    }
+}
+
+test "days are counted through every leap year" {
+    let day = Date { year: 1, month: 1, day: 1 }
+    assert day_number(day) == FIRST_DAY && day_number(Date { year: 9999, month: 12, day: 31 }) == LAST_DAY
+    // Every day of four centuries, one after the other.
+    let at = Date { year: 1799, month: 12, day: 31 }
+    for n in day_number(at) + 1..day_number(at) + 150_000 {
+        let next = numbered_day(n)
+        let same_month = next.month == at.month && next.day == at.day + 1
+        let next_month = next.day == 1 && date_of(date_text(Date { year: at.year, month: at.month, day: at.day + 1 })) is .None && next.month == at.month % 12 + 1
+        assert (same_month || next_month) && next.year == at.year + (if next.month == 1 && next.day == 1 { 1u32 } else { 0u32 })
+        assert day_number(next) == n
+        at = move next
+    }
+    assert weekday(Date { year: 2026, month: 12, day: 28 }) == 1 && weekday(Date { year: 2000, month: 2, day: 29 }) == 2
+    assert days_after(Date { year: 2024, month: 3, day: 1 }, -1) == Date { year: 2024, month: 2, day: 29 }
+    assert days_after(day, -5) == day
+}
+
+test "a date is typed as people write it" {
+    let c = DateWords.english().calendar
+    let want = Date { year: 2026, month: 2, day: 3 }
+    for text in ["02/03/2026", "2/3/2026", "2026-02-03", " 2.3.2026 ", "2 3 2026"] { assert c.parse(text) == .Some(want.clone()) }
+    for text in ["", "x", "2/3", "2/3/26", "13/1/2026", "2/30/2026", "1/2/3/2026", "02/03/20266", "1/1/0000", "٢/٣/٢٠٢٦"] { assert c.parse(text) is .None }
+    c.typed = "{dd}/{mm}/{y}"
+    c.numerals.zero = 0x0966
+    assert c.parse("०३/०२/२०२६") == .Some(want.clone()) && c.parse("3/2/2026") == .Some(want.clone())
+    assert c.typed_text(want) == "०३/०२/२०२६"
+}
+
+test "a date picker by keyboard" {
+    let p = Page.open(desk, desk_view, "/")
+    p.fill("Due", "1/31/2027")
+    p.expect("due 2027-01-31")
+    p.press("Choose a date, 1/31/2027")
+    assert p.focused() == "Sunday, January 31, 2027"
+    p.key("PageDown")
+    assert p.focused() == "Sunday, February 28, 2027"
+    p.key("ArrowRight")
+    assert p.focused() == "Monday, March 1, 2027"
+    p.key("Home")
+    assert p.focused() == "Sunday, February 28, 2027"
+    p.key("End")
+    p.key("ArrowDown")
+    p.key("ArrowUp")
+    p.key("ArrowLeft")
+    p.key("PageUp")
+    assert p.focused() == "Friday, February 5, 2027"
+    p.key("Enter")
+    p.expect("log picked 2027-02-05")
+    assert p.value("Due") == "02/05/2027" && p.focused() == "Choose a date, 02/05/2027"
+    p.key("Enter")
+    p.press("Next month")
+    p.expect("March 2027")
+    p.key("Escape")
+    assert !p.sees("March 2027")
+}
+
+test "a date picker says what is wrong, and keeps to its range" {
+    let p = Page.open(desk, desk_view, "/")
+    p.fill("Due", "soon")
+    p.leave()
+    p.expect("Write a date like 12/28/2026.")
+    p.press("Limit")
+    p.fill("Due", "3/1/2027")
+    p.expect("no date")
+    p.leave()
+    p.expect("The nearest date you can choose is 01/15/2027.")
+    p.press("Choose a date")
+    p.key("PageDown")
+    assert p.focused() == "Friday, January 15, 2027"
+    p.press("Saturday, January 16, 2027")
+    p.expect("no date")
+    p.press("Previous month")
+    p.press("Thursday, December 10, 2026")
+    p.expect("due 2026-12-10")
+    p.press("Swap")
+    assert p.value("Due") == ""
+    p.press("Swap")
+    assert p.value("Due") == "01/02/2027"
+}
+
+test "a tree by keyboard, with a part that comes later" {
+    let p = Page.open(desk, desk_view, "/")
+    assert !p.sees("April")
+    p.press("Letters")
+    p.expect("log pick 1")
+    p.key("ArrowRight")
+    assert p.focused() == "April"
+    p.key("ArrowDown")
+    p.key("ArrowRight")
+    p.expect("Monday")
+    p.key("ArrowRight")
+    p.key("Enter")
+    p.expect("chosen 30")
+    p.key("ArrowLeft")
+    assert p.focused() == "May"
+    p.key("b")
+    assert p.focused() == "Bills"
+    p.key("Home")
+    p.key("ArrowLeft")
+    p.expect_gone("April")
+    p.key("End")
+    assert p.focused() == "Bills"
+    p.press("Limit")
+    p.expect("April")
+    p.expect("chosen 2")
+}
+
+test "a grid by keyboard" {
+    let p = Page.open(desk, desk_view, "/")
+    p.press("row 7")
+    p.key("ArrowRight")
+    p.key("ArrowDown")
+    assert p.focused() == "a"
+    p.key("Enter")
+    assert p.value("Text") == "a"
+    p.fill("Text", "")
+    p.key("Enter")
+    p.expect("Write something.")
+    assert p.focused() == "Text"
+    p.fill("Text", "new")
+    p.key("Enter")
+    assert p.focused() == "new"
+    p.key("F2")
+    p.fill("Text", "x")
+    p.key("Escape")
+    assert p.focused() == "new"
+    p.key("PageDown")
+    p.key("Home")
+    assert p.focused() == "row 9"
+    p.key("Enter")
+    p.expect("log locked 9")
+    // Leaving saves.
+    p.press("b")
+    p.press("b")
+    p.fill("Text", "kept")
+    p.press("row 5")
+    p.expect("kept")
+    // The arrow keys and Enter on a heading are not for the cells.
+    p.press("Name")
+    p.key("ArrowDown")
+    p.key("Enter")
+    assert p.focused() == "Name"
+    p.press("Limit")
+    p.expect_gone("row 7")
+}

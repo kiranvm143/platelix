@@ -1,0 +1,13 @@
+namespace site
+
+test "a page shows the note it was given" {
+    let p = platelix.Page.open_with(init, platelix.start_data("/notes/tea", "[{\"id\":\"tea\",\"title\":\"Tea\",\"lang\":\"en ltr\",\"text\":\"Hot.\"}]"), app, "/notes/tea")
+    assert p.heading() == "Tea" && p.title() == "Tea" && p.sees("Hot.")
+    p.press("Clap (0)")
+    p.expect("Clap (1)")
+}
+
+test "every note gets an address" {
+    let html = platelix.render_site(site("[{\"id\":\"a b\",\"title\":\"A\",\"lang\":\"en ltr\",\"text\":\"\"}]"), init, app)
+    assert html.contains("\"address\":\"/notes/a%20b\"") && html.contains("\"address\":\"/404\"")
+}

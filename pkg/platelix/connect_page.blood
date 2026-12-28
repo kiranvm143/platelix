@@ -7,6 +7,8 @@ struct PageLinks {
     copied: str
     copy_denied: bool
     sockets: Vec<PageSocket>
+    more: PageBrowser
+    net: PageNet
 }
 
 struct PageHeader { origin: str, name: str, value: str }
@@ -14,7 +16,7 @@ struct PageHeader { origin: str, name: str, value: str }
 struct PageSocket { tag: str, url: str, open: bool, sent: Vec<str> }
 
 fn PageLinks.new() -> PageLinks {
-    PageLinks { headers: [], saved: Map.new(), copied: "", copy_denied: false, sockets: [] }
+    PageLinks { headers: [], saved: Map.new(), copied: "", copy_denied: false, sockets: [], more: PageBrowser.new(), net: PageNet.new() }
 }
 
 /// The headers that a request to `url` carries, as `name: value`.
@@ -63,7 +65,8 @@ fn Page.grant_browser<S: std.Storable>(mut p: Page<S>, op: u8, all: Vec<str>) {
             }
             p.reply(all[0], all[1], 503)
         }
-        _ => assert false,
+        OP_BROWSER => p.grant_more(all),
+        _ => p.grant_offline(op, all),
     }
 }
 

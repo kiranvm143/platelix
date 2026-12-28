@@ -13,7 +13,7 @@ const OP_SOCKET: u8 = 45    // tag, url
 const OP_SEND: u8 = 46      // tag, text
 
 fn connect_strings(op: u8) -> u64 {
-    if op == OP_READ { 1 } else if op == OP_HEADER { 3 } else { 2 }
+    if op == OP_READ { 1 } else if op == OP_HEADER { 3 } else if op == OP_BROWSER { 5 } else { 2 }
 }
 
 fn Cx.browser(mut cx: Cx, op: u8, move all: Vec<str>) { cx.commands.push(.Browser { op: op, all: move all }) }
@@ -27,6 +27,13 @@ fn Cx.browser(mut cx: Cx, op: u8, move all: Vec<str>) { cx.commands.push(.Browse
 pub fn View.widget<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str, body: (mut View<S>) -> ()) {
     let outer = v.open_el("div")
     body(mut v)
+    v.hand(name, read)
+    v.close_el(outer)
+}
+
+/// Keep what is called `name` in the `widgets` given to `mount` told what `read` says, for the
+/// element that is open.
+fn View.hand<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str) {
     let node = if v.mode is .Build { v.named_element() } else { 0 }
     let at = v.slot(node)
     if v.refresh(at, read) {
@@ -35,7 +42,6 @@ pub fn View.widget<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str, b
         v.ops.named(n, name)
         v.push_last(at)
     }
-    v.close_el(outer)
 }
 
 /// Runs when the library calls `api.send(text)`; `cx.input()` is the text. Goes in the last closure

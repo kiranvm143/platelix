@@ -3,7 +3,7 @@
 # Playwright and axe-core: npm install.
 set -eu
 cd "$(dirname "$0")/.."
-node --check --input-type=module < js/platelix.js
+for f in js/*.js; do node --check --input-type=module < "$f"; done
 blood test pkg/platelix/*_tests.blood examples/*/*_tests.blood
 node scripts/reference.mjs --check
 sh scripts/build.sh
@@ -19,6 +19,11 @@ node tests/files.mjs
 node tests/connect.mjs
 node tests/steady.mjs
 node tests/languages.mjs
+node tests/draw.mjs
+node tests/components.mjs
+node tests/browser.mjs
+node tests/static.mjs
+node tests/offline.mjs
 node tests/access.mjs
 node tests/server.mjs
 node tests/stream.mjs

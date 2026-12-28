@@ -35,6 +35,13 @@ pub fn main() fails { std.sys.IoError } {
             let out = "\${words.tricky(l, "a{b}")}|"
             for n in [${counts.map((n) => `${n}u64`).join(", ")}] { out.push("\${words.count(l, n)}|\${words.format_number(l, 0 - n.to_i64())}|") }
             for d in [${days.map(([y, m, d]) => `platelix.Date { year: ${y}, month: ${m}, day: ${d} }`).join(", ")}] { out.push("\${words.format_date(l, d)}|\${words.format_short_date(l, d)}|") }
+            // What a date picker shows: the month, the day with its name, and what is typed.
+            let c = words.lang_calendar(l)
+            for d in [${days.map(([y, m, d]) => `platelix.Date { year: ${y}, month: ${m}, day: ${d} }`).join(", ")}] {
+                let full = platelix.DateStyle { pattern: c.full.pattern.replace("{weekday}", c.days[platelix.weekday(d)]), months: c.full.months.clone() }
+                out.push("\${platelix.format_date(d, c.numerals, c.title)}|\${platelix.format_date(d, c.numerals, full)}|\${platelix.format_date(d, c.numerals, platelix.DateStyle { pattern: c.typed.clone(), months: [] })}|")
+            }
+            out.push("\${c.first}|")
             std.sys.Stdio.write_out("$out\\n")?
         }
     }
@@ -49,7 +56,12 @@ order.forEach((code, i) => {
   const number = new Intl.NumberFormat(code), rules = new Intl.PluralRules(code);
   const date = (style) => new Intl.DateTimeFormat(`${code}-u-ca-gregory`, { dateStyle: style, timeZone: "UTC" });
   const want = counts.flatMap((n) => [`${rules.select(n)} ${number.format(n)}`, n ? number.format(-n) : number.format(0)])
-    .concat(days.flatMap(([y, m, d]) => { const t = new Date(Date.UTC(y, m - 1, d)); return [date("long").format(t), date("medium").format(t)]; }));
+    .concat(days.flatMap(([y, m, d]) => { const t = new Date(Date.UTC(y, m - 1, d)); return [date("long").format(t), date("medium").format(t)]; }))
+    .concat(days.flatMap(([y, m, d]) => {
+      const t = new Date(Date.UTC(y, m - 1, d)), as = (o) => new Intl.DateTimeFormat(`${code}-u-ca-gregory`, { ...o, timeZone: "UTC" }).format(t);
+      return [as({ month: "long", year: "numeric" }), as({ dateStyle: "full" }), as({ day: "2-digit", month: "2-digit", year: "numeric" }).replace(/[\u200e\u200f\u061c]/g, "")];
+    }))
+    .concat(String((new Intl.Locale(code).weekInfo ?? new Intl.Locale(code).getWeekInfo()).firstDay % 7));
   const [text, ...got] = lines[i].slice(0, -1).split("|");
   assert.equal(text.replace(/[\u2068\u2069]/g, ""), TRICKY + "a{b}", code);
   assert.equal(got.length, want.length, code);

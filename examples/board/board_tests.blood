@@ -1,0 +1,112 @@
+namespace board
+
+fn opened() -> platelix.Page<State> needs { std.test.Asserts } { platelix.Page.open(init, app, "/") }
+
+test "a card goes where it is dropped, and nowhere else" {
+    let p = opened()
+    p.drag_to("Sharpen pencils", "Done")
+    p.press("Move Sharpen pencils left")
+    assert p.said() == ["Sharpen pencils is now in Done", "Sharpen pencils is now in Doing"]
+    assert p.focused() == "Move Sharpen pencils left"
+    p.drag("Choose a title", 300, 0)
+    assert p.said().len() == 2
+    assert !p.html().contains("held")
+}
+
+test "the wheel zooms, and lines are drawn at that size" {
+    let p = opened()
+    p.drag("A drawing of 0 lines", 40, 20)
+    assert p.html().contains("M0 0 L0 0 L40 20")
+    p.wheel("A drawing of 1 lines", -500)
+    assert p.html().contains("scale(2.00)")
+    p.drag("A drawing of 1 lines", 40, 20)
+    assert p.html().contains("M0 0 L0 0 L20 10")
+    p.shortcut("Mod+Shift+L")
+    assert p.html().contains("A drawing of 0 lines")
+}
+
+test "help opens, also with a key, and closes" {
+    let p = opened()
+    assert !p.has("Got it") && !p.sees("opens this")
+    p.press("Help")
+    p.press("Got it")
+    assert !p.has("Got it")
+    p.shortcut("?")
+    p.expect("opens this")
+    p.press("What is this?")
+    p.expect("An example of what a browser can do")
+    p.press("What is this?")
+    p.expect_gone("An example of what a browser can do")
+}
+
+test "the colours follow the person until they choose" {
+    let p = opened()
+    assert p.has("Dark colours")
+    p.set_screen(platelix.ScreenView { width: 390, height: 700, dark: true, still: true, touch: true, hidden: false })
+    assert p.has("Light colours")
+    p.press("Light colours")
+    assert p.has("Dark colours")
+}
+
+test "what the browser does is asked for, and answered" {
+    let p = opened()
+    p.press("Share")
+    p.press("Full screen")
+    p.press("Measure")
+    p.press("Back to the top")
+    assert p.did() == ["share Board My board /", "fullscreen drawing", "fonts", "scroll top"]
+    p.browser_says("fonts", true)
+    assert p.did()[4] == "measure drawing"
+    p.browser_says("share", false)
+    p.expect("Not shared.")
+    p.measured("drawing", platelix.Rect { x: 0, y: 0, width: 300, height: 256, window_width: 390, window_height: 700 })
+    p.expect("The drawing is 300 by 256.")
+    p.browser_says("fullscreen", false)
+    p.expect("This browser has no full screen.")
+}
+
+test "the clock runs only while it is on" {
+    let p = opened()
+    p.frames(1_000)
+    p.expect("Clock: 0 s")
+    p.press("Start")
+    p.frames(2_500)
+    p.expect("Clock: 2 s")
+    p.press("Stop")
+    p.frames(2_500)
+    p.expect("Clock: 2 s")
+}
+
+test "a comment is cleaned, and the end is seen" {
+    let p = opened()
+    p.expect("Some bold words")
+    p.fill("HTML", "<i>Fine</i><script>bad()</script>")
+    p.expect("Fine")
+    p.expect_gone("bad()")
+    p.see("The end.", true)
+    p.expect("You have seen it all.")
+    p.drop_file("Drop files here", "tea list.txt", 12, "text/plain")
+    p.expect("tea list.txt")
+}
+
+test "an element hears of the pointer, keys, scrolling, its size, and other tabs" {
+    let p = opened()
+    p.hover("Point here", 12, 7, true)
+    p.expect("Point here: 12, 7")
+    p.hover("Point here", 0, 0, false)
+    p.expect_gone("12, 7")
+    p.scroll_in("Long text", 50, 200)
+    p.resize("Long text", 320, 128)
+    p.expect("Read: 50%. The box is 320 wide.")
+    p.fill("Press a key", "")
+    p.key("Enter")
+    p.expect("Key: Enter")
+    p.key(" ")
+    p.expect("Key:")
+    p.set_media("(orientation: landscape)", true)
+    p.expect("The window is wider than it is tall.")
+    p.broadcast("hello", "good morning")
+    p.expect("Another tab says: good morning")
+    p.press("Select the comment")
+    assert p.focused() == "HTML"
+}

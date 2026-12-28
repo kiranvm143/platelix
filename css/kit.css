@@ -39,6 +39,15 @@
   }
 }
 
+.popover {
+  box-sizing: border-box; max-width: min(24rem, calc(100vw - 1rem)); padding: .75rem 1rem; background: Canvas; color: CanvasText;
+  border: 1px solid var(--kit-line); border-radius: var(--kit-radius); box-shadow: var(--kit-shadow);
+}
+/* Beside its button. A browser without this shows it in the middle. */
+@supports (position-area: block-end) {
+  .popover { inset: auto; margin: 4px 0; position-area: block-end span-inline-end; position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline; }
+}
+
 .tabs { display: flex; gap: .25rem; overflow-x: auto; border-bottom: 1px solid var(--kit-line); }
 .tabs [role=tab] {
   padding: .6rem 1rem; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer;
@@ -46,6 +55,68 @@
 }
 .tabs [role=tab][aria-selected=true] { border-bottom-color: var(--kit-accent); font-weight: 600; }
 .tabs [role=tab]:focus-visible { outline: 2px solid var(--kit-accent); outline-offset: -2px; }
+
+.date-picker { position: relative; }
+.date-line { display: flex; gap: .5rem; }
+.date-line input { flex: 1; min-width: 0; }
+.date-line button { display: grid; place-items: center; padding: 0 .6rem; }
+.date-line svg { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.calendar {
+  position: absolute; z-index: 10; inset-inline-start: 0; top: 100%; box-sizing: border-box; padding: .75rem; outline: 0;
+  background: Canvas; color: CanvasText;
+  border: 1px solid var(--kit-line); border-radius: var(--kit-radius); box-shadow: var(--kit-shadow);
+}
+.calendar[hidden], .calendar button[hidden], .calendar tr[hidden], .grid [hidden] { display: none; }
+.calendar-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; font-weight: 600; }
+.calendar button {
+  min-width: 2.5rem; height: 2.5rem; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+  border: 1px solid transparent; border-radius: var(--kit-radius);
+}
+.calendar table { border-collapse: collapse; }
+.calendar th { padding: .25rem 0; font-size: .8em; font-weight: 400; }
+.calendar td { padding: 0; text-align: center; }
+.calendar button:hover { border-color: var(--kit-line); }
+.calendar button:focus-visible, .date-line button:focus-visible { outline: 2px solid var(--kit-accent); outline-offset: 1px; }
+.calendar [aria-current=date] { text-decoration: underline; text-underline-offset: .25em; font-weight: 600; }
+.calendar [aria-selected=true] button { background: var(--kit-accent); color: var(--kit-on-accent); }
+.calendar [aria-disabled=true] { opacity: .45; text-decoration: line-through; cursor: default; }
+@supports (position-area: block-end) {
+  .date-picker { anchor-scope: --kit; }
+  .date-line { anchor-name: --kit; }
+  .calendar {
+    position: fixed; position-anchor: --kit; inset: auto; position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; max-width: calc(100vw - 1rem); margin-block: 4px;
+  }
+}
+
+.tree { margin: 0; padding: 0; list-style: none; }
+.tree [role=treeitem] {
+  --step: 1.5rem;
+  display: flex; align-items: center; width: 100%; box-sizing: border-box; padding: .4rem .5rem; background: none; color: inherit;
+  border: 0; border-radius: var(--kit-radius); font: inherit; text-align: start; cursor: pointer;
+}
+.tree [aria-level="2"] { padding-inline-start: calc(.5rem + var(--step)); }
+.tree [aria-level="3"] { padding-inline-start: calc(.5rem + var(--step) * 2); }
+.tree [aria-level="4"] { padding-inline-start: calc(.5rem + var(--step) * 3); }
+.tree [aria-level="5"] { padding-inline-start: calc(.5rem + var(--step) * 4); }
+.tree [aria-level="6"] { padding-inline-start: calc(.5rem + var(--step) * 5); }
+/* Deeper than eight, entries stop moving in. */
+.tree [aria-level]:is([aria-level="7"], [aria-level="8"], [aria-level="9"], [aria-level^="1"]:not([aria-level="1"])) { padding-inline-start: calc(.5rem + var(--step) * 6); }
+.tree [role=treeitem]::before { content: ""; flex: none; box-sizing: border-box; width: .5em; height: .5em; margin-inline: .25em .75em; }
+.tree [aria-expanded]::before { border: solid currentColor; border-width: 0 2px 2px 0; rotate: -45deg; }
+.tree [aria-expanded=false]:dir(rtl)::before { rotate: 135deg; }
+.tree [aria-expanded=true]::before { rotate: 45deg; }
+.tree [aria-busy=true] { opacity: .6; }
+.tree [role=treeitem]:hover { background: color-mix(in srgb, var(--kit-accent) 12%, transparent); }
+.tree [aria-selected=true] { background: color-mix(in srgb, var(--kit-accent) 20%, transparent); font-weight: 600; }
+.tree [role=treeitem]:focus-visible { outline: 2px solid var(--kit-accent); outline-offset: -2px; }
+
+.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.grid th, .grid [role=gridcell] { padding: .5rem .75rem; border: 1px solid var(--kit-line); text-align: start; }
+.grid [role=gridcell]:focus { outline: 2px solid var(--kit-accent); outline-offset: -2px; }
+.grid-field input { width: 100%; box-sizing: border-box; padding: 0; background: none; color: inherit; border: 0; border-bottom: 2px solid var(--kit-accent); border-radius: 0; outline: 0; font: inherit; }
+.grid-field input[aria-invalid=true] { border-bottom-style: dashed; }
+.grid-field .field-error { margin: 0; min-height: 0; font-size: .85em; }
 
 /* The empty text after the slash keeps the arrow out of the button's name. */
 .sortable button { padding: .25rem 0; background: none; color: inherit; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
@@ -85,5 +156,5 @@
 .long-list { margin: 0; padding: 0; list-style: none; }
 
 @media (forced-colors: active) {
-  .combobox [role=option][aria-selected=true], .menu [role=menuitem]:focus { outline: 2px solid Highlight; outline-offset: -2px; }
+  .combobox [role=option][aria-selected=true], .menu [role=menuitem]:focus, .calendar [aria-selected=true] button, .tree [aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
 }

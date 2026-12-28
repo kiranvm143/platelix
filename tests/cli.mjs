@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { lint, signatures } from "../cli/lint.mjs";
 import { styles } from "../cli/styles.mjs";
 import { words } from "../cli/words.mjs";
+import { fileOf, fill, hasSite, siteFiles } from "../cli/site.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const repo = fileURLToPath(new URL("..", import.meta.url));
 
@@ -49,7 +50,7 @@ const bad = {
 const card = `fn card(mut v: platelix.View<State>, body: (mut platelix.View<State>) -> ()) { v.div(body) }
 fn field(mut v: platelix.View<State>, read: (State, mut platelix.Reader) -> str) { v.show(read) }`;
 const known = signatures([{ text: card }]);
-for (const app of ["todo", "shop", "signup", "pages", "ranking", "kit", "log", "motion", "stream", "files", "connect", "steady", "languages", "stress", "hostile"]) {
+for (const app of ["todo", "shop", "signup", "site", "pages", "ranking", "kit", "log", "motion", "stream", "files", "connect", "steady", "languages", "offline", "board", "office", "draw", "stress", "hostile"]) {
   assert.deepEqual(lint(readFileSync(new URL(`../examples/${app}/${app}.blood`, import.meta.url), "utf8")), [], `examples/${app}`);
 }
 for (const [name, body] of Object.entries(good)) assert.deepEqual(lint(view(body), known), [], name);
@@ -84,6 +85,29 @@ const illSaid = {
 for (const [name, files] of Object.entries(wellSaid)) assert.deepEqual(telling(files), [], name);
 for (const [name, [files, want, more]] of Object.entries(illSaid)) assert.deepEqual(telling(files, more), want, name);
 console.log(`ok: words, ${Object.keys(wellSaid).length} good and ${Object.keys(illSaid).length} bad cases`);
+
+// --- static pages ---
+const files = { "/": "index.html", "/404": "404.html", "/a": "a/index.html", "/a/": "a/index.html", "/a/b.c": "a/b.c/index.html", "/%E0%A4%A8%20x": "न x/index.html" };
+for (const [address, file] of Object.entries(files)) assert.equal(fileOf(address), file);
+const outside = ["", "a", "//", "/a//b", "/..", "/../x", "/%2e%2e/x", "/a/%2E%2E/%2e%2e/b", "/..%2fx", "/a%2fb", "/a%5cb", "/a\\b", "/.git/x", "/%00", "/a%0ab", "/%ff", "/%", "/c:x", "/a?b", "/a#b", "/con", "/nul.txt", "/a.", "/a%20", `/${"a".repeat(201)}`];
+for (const address of outside) assert.throws(() => fileOf(address), undefined, address);
+const shown = (o = {}) => ({ address: "/", plain: false, live: false, html: "<p>$& hi</p>", head: "", attrs: "", script: "<script>D</script>", needs: [], ...o });
+const doc = `<!doctype html><html lang="en" class=x><head><title>All</title><meta name="description" content="old"><meta name=viewport content=w><link rel="modulepreload" href="/platelix.js"></head><body><div id="app"></div><script type="module" src="/start.js"></script></body></html>`;
+assert.equal(fill(doc, shown({ attrs: ` lang="ar" dir="rtl"`, head: `<title>One</title><meta name="description" content="new">` })),
+  `<!doctype html><html class=x lang="ar" dir="rtl"><head><meta name=viewport content=w><link rel="modulepreload" href="/platelix.js"><title>One</title><meta name="description" content="new">\n</head><body><div id="app"><p>$& hi</p></div>\n<script>D</script><script type="module" src="/start.js"></script></body></html>`);
+assert.doesNotMatch(fill(doc, shown({ plain: true })), /<script|preload/);
+assert.match(fill(`<!doctype html><html><title>x</title><div class=y id=app></div>`, shown({ head: "<title>One</title>" })), /^<!doctype html><html><title>One<\/title>\n<div class=y id=app><p>/);
+assert.throws(() => fill("<main id=app></main>", shown()), /needs <div id="app">/);
+const site = (pages, more = {}, taken) => siteFiles({ address: "https://a.com", pages: pages.map(shown), ...more }, doc, taken);
+assert.match(site([{}, { address: "/404" }, { address: "/a%26'%3C" .replace("%3C", "") }]).files.get("sitemap.xml"), /<loc>https:\/\/a\.com\/<\/loc>[^]*<loc>https:\/\/a\.com\/a%26&apos;\/<\/loc><\/url>\n<\/urlset>/);
+assert.equal(site([{}], { address: "" }).files.has("sitemap.xml"), false);
+assert.throws(() => site([{ address: "/A" }, { address: "/a" }]), /same file/);
+assert.throws(() => site([{ address: "/kit.css" }], {}, (p) => p === "kit.css"), /write over public\/kit\.css/);
+for (const address of ["a.com", "javascript:1", "https://a.com/x", "https://u@a.com"]) assert.throws(() => site([{}], { address }), /not the address of a site/, address);
+assert.match(site([{ address: "/a", plain: true, live: true }]).notes[0], /plain page/);
+assert.match(site([{ address: "/a", needs: ["/api/x"] }]).notes[0], /asks for \/api\/x/);
+assert.ok(hasSite(["namespace a\n\npub fn site(content: str) -> platelix.Site {"], "a") && !hasSite(["namespace b\npub fn site(content: str) -> platelix.Site {"], "a") && !hasSite(["namespace a\nfn site() {"], "a"));
+console.log(`ok: static pages, ${Object.keys(files).length} addresses and ${outside.length} refused`);
 
 // --- class names ---
 const styled = (blood, css, { global = "", page = "", card = "", cardCss = "" } = {}) => styles("/p", {
@@ -241,7 +265,13 @@ try {
   }
   assert.deepEqual(say(sound + "\npub fn broken( {\n").map((f) => f.code), ["syntax_error"]);
   writeFileSync(source, sound);
-  assert.equal(run(root, "check", "--json").out.replace(/\s/g, ""), `{"ok":true,"findings":[]}`);
+  assert.equal(run(root, "check", "--json").out.replace(/\s/g, ""), `{"ok":true,"findings":[],"trusted_html":[]}`);
+  // HTML that is taken as it is, for a reviewer to look at.
+  const plainText = readFileSync(source, "utf8");
+  writeFileSync(source, plainText.replace("v.main { v =>", 'v.main { v =>\n        v.trusted_html("p") { _, _ => platelix.trust_html_dangerously("<b>x</b>") }'));
+  const listed = JSON.parse(run(root, "check", "--json").out);
+  assert.deepEqual([listed.ok, listed.trusted_html.length, listed.trusted_html[0]?.file], [true, 1, relative(root, source)]);
+  writeFileSync(source, plainText);
 
   // --- styles ---
   const sheet = source.replace(".blood", ".css"), looks = readFileSync(sheet, "utf8");
@@ -269,7 +299,7 @@ try {
   rmSync(join(root, "public", "leak.txt"));
   assert.ok(run(root, "build").ok);
   assert.ok(run(root, "build").ok, "a second build replaces the first");
-  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.css", "app.wasm", "index.html", "kit.css", "platelix.js", "start.js", "style.css"]);
+  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.css", "app.wasm", "index.html", "kit.css", "platelix-browser.js", "platelix.js", "start.js", "style.css"]);
   dist = http.createServer((q, r) => {
     const name = q.url === "/" ? "index.html" : q.url.slice(1), file = join(root, "dist", name);
     if (!readdirSync(join(root, "dist")).includes(name)) return r.writeHead(404).end();
@@ -279,6 +309,13 @@ try {
   await page.goto(`http://127.0.0.1:${dist.address().port}/`);
   await button.click();
   assert.equal(await button.textContent(), "Tapped 1 times");
+  // The browser half of drawing goes along only when a script names it.
+  const start = join(root, "public", "start.js"), plain = readFileSync(start, "utf8");
+  writeFileSync(start, `import { drawing } from "/platelix-draw.js";\n${plain}`);
+  assert.ok(run(root, "build").ok);
+  const brought = readdirSync(join(root, "dist"));
+  assert.ok(brought.includes("platelix-draw.js") && !brought.includes("platelix-sound.js"));
+  writeFileSync(start, plain);
   mkdirSync(join(place, "other"));
   cpSync(root, join(place, "other"), { recursive: true });
   rmSync(join(place, "other", "dist", "app.wasm"));

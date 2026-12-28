@@ -26,6 +26,8 @@ pub struct ServerPage {
     /// For the page's `<html>` tag, from [[View.language]]: such as ` lang="ar" dir="rtl"`, with the
     /// space before it, or "".
     pub html_attrs: str
+    /// Whether anything on the page waits for an event, such as a click.
+    pub live: bool
 }
 
 /// Like [[render_with]], for a server that sends slow answers later, down the same connection.
@@ -44,7 +46,7 @@ pub fn render_page<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ())
         if a is .Title { text } { title = text.clone() }
         dom_meta(mut metas, a)
     }
-    ServerPage { html_attrs: dom_language_attrs(dom), html: dom_html(dom), head: head_html(title, metas), needs: move needs }
+    ServerPage { live: dom.nodes.any({ n => n.hooks.len() > 0 || n.widget.is_some() }), html_attrs: dom_language_attrs(dom), html: dom_html(dom), head: head_html(title, metas), needs: move needs }
 }
 
 priv fn head_html(title: str, metas: Vec<DomMeta>) -> str {
@@ -153,6 +155,7 @@ priv fn ssr_write(tree: Vec<DomNode>, id: u32, mut chosen: Option<str>, mut out:
     } else {
         let body = ""
         for child in tree[at].children { ssr_write(tree, child, mut chosen, mut body) }
+        if tree[at].html is .Some(h) { body.push(server_html(h)) }
         if tag == "pre" { ssr_push_block(body, mut out) } else { out.push(body) }
     }
     out.push("</")
@@ -206,7 +209,7 @@ fn dom_option_value(tree: Vec<DomNode>, at: u64) -> str {
     std.text.join(words, " ")
 }
 
-priv fn ssr_write_attr(name: str, value: str, mut out: str) {
+fn ssr_write_attr(name: str, value: str, mut out: str) {
     out.push(" ")
     out.push(name)
     if value.is_empty() && dom_is_flag(name) { return }

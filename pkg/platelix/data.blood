@@ -10,6 +10,8 @@ pub struct Cache<T> {
     priv known: Signal<u64>
     /// How many changes [[Cx.attempt]] has sent.
     priv sent: u64
+    /// From [[Cx.offline_cache]].
+    priv offline: bool
 }
 
 struct Entry<T> {
@@ -28,7 +30,7 @@ struct Entry<T> {
 pub fn Cx.cache<T>(mut cx: Cx, name: str) -> Cache<T> {
     // The name and the address share a tag, with this between them.
     assert !name.contains(":")
-    Cache<T> { name: name.clone(), places: Map.new(), all: [], known: cx.signal(0), sent: 0 }
+    Cache<T> { name: name.clone(), places: Map.new(), all: [], known: cx.signal(0), sent: 0, offline: false }
 }
 
 /// Say that `url` is needed. Asks for it unless it is here or on its way. Call it from a
@@ -170,7 +172,9 @@ fn Cx.entry<T>(mut cx: Cx, mut c: Cache<T>, url: str, move value: Option<T>, bus
     cx.update(mut c.known) { n => n += 1 }
 }
 
-fn Cx.ask<T>(mut cx: Cx, c: Cache<T>, url: str) { cx.fetch("${c.name}:$url", url) }
+fn Cx.ask<T>(mut cx: Cx, c: Cache<T>, url: str) {
+    if c.offline { cx.browser(OP_KEPT, ["${c.name}:$url", url.clone()]) } else { cx.fetch("${c.name}:$url", url) }
+}
 
 /// A file the person has chosen. The browser keeps its contents; the app has only this.
 @derive(Eq)

@@ -28,6 +28,8 @@ struct DomNode {
     /// A dialog open over the page.
     modal: bool
     widget: Option<DomWidget>
+    /// From [[View.trusted_html]], with the mark before it.
+    html: Option<str>
 }
 
 struct DomAttr { name: str, value: str }
@@ -67,7 +69,7 @@ fn dom_meta(mut all: Vec<DomMeta>, ask: DomAsk) {
 }
 
 fn dom_node(kind: DomKind, move text: str) -> DomNode {
-    DomNode { kind: kind, text: move text, parent: 0, children: [], attrs: [], value: .None, hooks: [], modal: false, widget: .None }
+    DomNode { kind: kind, text: move text, parent: 0, children: [], attrs: [], value: .None, hooks: [], modal: false, widget: .None, html: .None }
 }
 
 /// Later writes win but keep the first one's place, as in the browser.
@@ -306,9 +308,18 @@ fn Dom.apply(mut d: Dom, b: [u8]) {
                 let name = d.name(b, mut c)
                 d.nodes[at].widget = .Some(DomWidget { name: move name, text: dom_str(b, mut c) })
             }
-            OP_HEADER | OP_READ | OP_SAVE | OP_COPY | OP_SOCKET | OP_SEND => {
+            OP_HTML => {
+                let at = d.node(b, mut c)
+                d.nodes[at].html = .Some(dom_str(b, mut c))
+            }
+            OP_HEADER | OP_READ | OP_SAVE | OP_COPY | OP_SOCKET | OP_SEND | OP_BROWSER => {
                 let all: Vec<str> = []
                 for _ in 0..connect_strings(op) { all.push(dom_str(b, mut c)) }
+                d.asks.push(.Browser { op: op, all: move all })
+            }
+            OP_OUTBOX | OP_LATER | OP_KEPT | OP_OWNER | OP_CLEAR => {
+                let all: Vec<str> = []
+                for _ in 0..offline_strings(op) { all.push(dom_str(b, mut c)) }
                 d.asks.push(.Browser { op: op, all: move all })
             }
             // Skipping would misread everything after it, so stop: ops.blood has an op this file lacks.

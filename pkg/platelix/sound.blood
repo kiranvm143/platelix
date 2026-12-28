@@ -1,0 +1,217 @@
+namespace platelix
+
+// Sounds. The page holds a list of what is still to be done, and says when it has been.
+
+const SOUND_LEVEL: u8 = 1
+const SOUND_LOAD: u8 = 2
+const SOUND_PLAY: u8 = 3
+const SOUND_SAMPLES: u8 = 4
+const SOUND_STOP: u8 = 5
+const SOUND_CHANGE: u8 = 6
+
+/// What an app plays, and how loud. Make it with [[Cx.sounds]], and put one [[View.sounds]] in the app.
+pub struct Sounds {
+    priv cues: Signal<Vec<Cue>>
+    priv next: Signal<u64>
+    priv volume: Signal<f64>
+    priv muted: Signal<bool>
+}
+
+/// One thing to do, already written down.
+@derive(Eq)
+struct Cue { id: u64, text: str }
+
+/// What a [[View.sounds]] plays.
+pub struct SoundsView { priv text: str }
+
+/// Nothing yet, at full volume.
+pub fn Cx.sounds(mut cx: Cx) -> Sounds { Sounds { cues: cx.signal([]), next: cx.signal(1), volume: cx.signal(1.0), muted: cx.signal(false) } }
+
+/// What `v.sounds` needs to know.
+pub fn Reader.sounds(mut r: Reader, s: Sounds) -> SoundsView {
+    let p = Pack.new()
+    p.op(SOUND_LEVEL, [if r.get(s.muted) { 0.0 } else { r.get(s.volume) }])
+    let text = p.done()
+    for c in r.get(s.cues) { text.push(c.text) }
+    SoundsView { text: move text }
+}
+
+/// Where the sounds come from. It shows nothing; put one in the app, outside every `when` and page.
+///
+/// `v.sounds({ s, r => r.sounds(s.sounds) }) { s, cx => cx.sounded(mut s.sounds) }`
+///
+/// `mount` needs the `widgets` of `platelix-sound.js`.
+pub fn View.sounds<S>(mut v: View<S>, read: (S, mut Reader) -> SoundsView, act: (mut S, mut Cx) -> ()) {
+    let outer = v.open_el("span")
+    v.attr("hidden", "")
+    v.on("sounded", act)
+    v.hand("sounds") { s, r => read(s, mut r).text }
+    v.close_el(outer)
+}
+
+/// The handler of [[View.sounds]]: forget what has been done.
+pub fn Cx.sounded(mut cx: Cx, mut s: Sounds) {
+    let last = std.num.parse_u64(cx.input()) ?? 0
+    cx.update(mut s.cues) { all =>
+        let rest = all.filter { c => c.id > last }
+        all = move rest
+    }
+}
+
+/// A sound, and how to play it: `Sound.file("/hit.mp3").volume(0.5)` or `Sound.tone(440.0, 200)`.
+/// Give it to [[Cx.play]].
+pub struct Sound {
+    /// "file", "samples", or the shape of a tone's wave.
+    priv kind: str
+    priv source: str
+    priv from: f64
+    priv to: f64
+    priv ms: f64
+    priv volume: f64
+    priv rate: f64
+    priv pan: f64
+    priv repeat: bool
+    priv after: f64
+    priv voice: str
+}
+
+fn Sound.any(kind: str, source: str) -> Sound {
+    Sound { kind: kind.clone(), source: source.clone(), from: 0.0, to: 0.0, ms: 0.0, volume: 1.0, rate: 1.0, pan: 0.0, repeat: false, after: 0.0, voice: "" }
+}
+
+/// A sound file, such as MP3, WAV or Ogg. It is loaded once. An address on another origin must allow
+/// it, with CORS.
+pub fn Sound.file(url: str) -> Sound { Sound.any("file", url) }
+
+/// What [[Cx.make_sound]] made under this name.
+pub fn Sound.made(name: str) -> Sound { Sound.any("samples", name) }
+
+/// A plain tone of `pitch` Hertz, for `ms` milliseconds. 440.0 is the A that orchestras tune to.
+pub fn Sound.tone(pitch: f64, ms: u32) -> Sound {
+    let x = Sound.any("sine", "")
+    x.from = pitch
+    x.to = pitch
+    x.ms = ms.to_f64()
+    x
+}
+
+/// A burst of noise, for `ms` milliseconds: a hit, a step, the wind.
+pub fn Sound.noise(ms: u32) -> Sound {
+    let x = Sound.any("noise", "")
+    x.ms = ms.to_f64()
+    x
+}
+
+/// The wave of a tone: `"sine"`, `"square"`, `"sawtooth"` or `"triangle"`.
+pub fn Sound.wave(move x: Sound, shape: str) -> Sound {
+    x.kind = shape.clone()
+    x
+}
+
+/// Let a tone slide to another pitch.
+pub fn Sound.slide_to(move x: Sound, pitch: f64) -> Sound {
+    x.to = pitch
+    x
+}
+
+/// How loud, from 0. More than 1 makes it louder than it was recorded.
+pub fn Sound.volume(move x: Sound, volume: f64) -> Sound {
+    x.volume = volume
+    x
+}
+
+/// How fast: 2.0 is twice as fast, and an octave higher.
+pub fn Sound.rate(move x: Sound, rate: f64) -> Sound {
+    x.rate = rate
+    x
+}
+
+/// From -1.0, all the way left, to 1.0, all the way right.
+pub fn Sound.pan(move x: Sound, pan: f64) -> Sound {
+    x.pan = pan
+    x
+}
+
+/// Play it over and over, until [[Cx.stop_sound]]. Give it a name with [[Sound.called]].
+pub fn Sound.repeat(move x: Sound) -> Sound {
+    x.repeat = true
+    x
+}
+
+/// Begin after so many milliseconds. Notes given together with different waits keep exact time.
+pub fn Sound.after(move x: Sound, ms: u32) -> Sound {
+    x.after = ms.to_f64()
+    x
+}
+
+/// A name, for [[Cx.stop_sound]] and [[Cx.change_sound]]. A new sound of that name ends the old one.
+pub fn Sound.called(move x: Sound, name: str) -> Sound {
+    x.voice = name.clone()
+    x
+}
+
+/// Play a sound. A browser allows none before the person has pressed something on the page: until
+/// then short sounds are skipped, and one that repeats waits for that moment.
+pub fn Cx.play(mut cx: Cx, mut s: Sounds, sound: Sound) {
+    let p = cx.cue(s, SOUND_PLAY, sound.voice)
+    p.str(sound.kind)
+    p.str(sound.source)
+    for n in [sound.from, sound.to, sound.ms, sound.volume, sound.rate, sound.pan, if sound.repeat { 1.0 } else { 0.0 }, sound.after] { p.num(n) }
+    cx.keep_cue(mut s, move p)
+}
+
+/// Load a file now, so that it plays without delay later.
+pub fn Cx.load_sound(mut cx: Cx, mut s: Sounds, url: str) {
+    let p = cx.cue(s, SOUND_LOAD, url)
+    cx.keep_cue(mut s, move p)
+}
+
+/// Make a sound from numbers between -1 and 1, `rate` of them for each second, usually 44100. Play it
+/// with `Sound.made(name)`.
+pub fn Cx.make_sound(mut cx: Cx, mut s: Sounds, name: str, rate: u32, samples: Vec<f64>) {
+    let p = cx.cue(s, SOUND_SAMPLES, name)
+    p.num(rate.to_f64())
+    p.list(samples)
+    cx.keep_cue(mut s, move p)
+}
+
+/// End the sound called `name`, over `fade` milliseconds. `""` ends all of them.
+pub fn Cx.stop_sound(mut cx: Cx, mut s: Sounds, name: str, fade: u32) {
+    let p = cx.cue(s, SOUND_STOP, name)
+    p.num(fade.to_f64())
+    cx.keep_cue(mut s, move p)
+}
+
+/// Change the volume and the speed of a sound that is playing, over `fade` milliseconds.
+pub fn Cx.change_sound(mut cx: Cx, mut s: Sounds, name: str, volume: f64, rate: f64, fade: u32) {
+    let p = cx.cue(s, SOUND_CHANGE, name)
+    for n in [volume, rate, fade.to_f64()] { p.num(n) }
+    cx.keep_cue(mut s, move p)
+}
+
+/// How loud everything is, from 0.0 to 1.0.
+pub fn Cx.set_volume(mut cx: Cx, mut s: Sounds, volume: f64) { cx.set(mut s.volume, volume) }
+
+/// No sound at all, or sound again. Offer it wherever there is more than a click.
+pub fn Cx.mute(mut cx: Cx, mut s: Sounds, muted: bool) { cx.set(mut s.muted, muted) }
+
+/// Whether [[Cx.mute]] is on.
+pub fn Reader.muted(mut r: Reader, s: Sounds) -> bool { r.get(s.muted) }
+
+/// The same in a handler, to turn it round.
+pub fn Cx.muted(cx: Cx, s: Sounds) -> bool { cx.peek(s.muted) }
+
+fn Cx.cue(cx: Cx, s: Sounds, op: u8, name: str) -> Pack {
+    let p = Pack.new()
+    p.op(op, [])
+    p.bits(cx.peek(s.next).to_u32())
+    p.str(name)
+    p
+}
+
+fn Cx.keep_cue(mut cx: Cx, mut s: Sounds, move p: Pack) {
+    let id = cx.peek(s.next)
+    cx.set(mut s.next, id + 1)
+    let text = p.done()
+    cx.update(mut s.cues) { all => all.push(Cue { id: id, text: text.clone() }) }
+}

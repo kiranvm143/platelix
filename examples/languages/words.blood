@@ -103,6 +103,16 @@ priv fn short_style(lang: Lang) -> platelix.DateStyle {
     }
 }
 
+/// For [[platelix.DateWords]]: the names of months and days, and how a date is typed.
+pub fn lang_calendar(lang: Lang) -> platelix.Calendar {
+    let long = long_style(lang)
+    match lang {
+        .En => platelix.Calendar { numerals: numerals(lang), typed: "{mm}/{dd}/{y}", title: platelix.DateStyle { pattern: "{name} {y}", months: long.months.clone() }, full: platelix.DateStyle { pattern: "{weekday}, {name} {d}, {y}", months: long.months.clone() }, days: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], short_days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], first: 0 },
+        .Ar => platelix.Calendar { numerals: numerals(lang), typed: "{dd}/{mm}/{y}", title: platelix.DateStyle { pattern: "{name} {y}", months: long.months.clone() }, full: platelix.DateStyle { pattern: "{weekday}، {d} {name} {y}", months: long.months.clone() }, days: ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"], short_days: ["ح", "ن", "ث", "ر", "خ", "ج", "س"], first: 6 },
+        .Mr => platelix.Calendar { numerals: numerals(lang), typed: "{dd}/{mm}/{y}", title: platelix.DateStyle { pattern: "{name} {y}", months: long.months.clone() }, full: platelix.DateStyle { pattern: "{weekday}, {d} {name}, {y}", months: long.months.clone() }, days: ["रविवार", "सोमवार", "मंगळवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार"], short_days: ["रवि", "सोम", "मंगळ", "बुध", "गुरु", "शुक्र", "शनि"], first: 0 },
+    }
+}
+
 /// "Market list"
 pub fn title(lang: Lang) -> str {
     match lang {

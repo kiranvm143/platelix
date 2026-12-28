@@ -1,0 +1,128 @@
+namespace platelix
+
+struct Wish { name: Field, note: Field, code: Field, size: Signal<str>, gift: Signal<bool>, form: Form, log: Signal<str> }
+
+fn order_init(mut cx: Cx) -> Wish {
+    let start = cx.start()
+    Wish {
+        name: cx.field_from(start, "name"), note: cx.field_from(start, "note"), code: cx.field_from(start, "code"),
+        size: cx.signal(start.value("size", "S")), gift: cx.signal(start.value("gift", "") == "on"), form: cx.form_from(start), log: cx.signal(start.address),
+    }
+}
+
+fn order_app(mut v: View<Wish>) {
+    v.main { v =>
+        v.derive { s, r, cx => cx.check(mut s.name, if r.text(s.name).is_empty() { "Who is it for?" } else { "" }) }
+        v.on_reply("order") { s, cx => if cx.ok() { cx.go(cx.input()) } else { cx.finish(mut s.form, "Sold out.") } }
+        v.form { v =>
+            v.attr("method", "POST")
+            v.attr("action", "/order")
+            v.on_submit { s, cx =>
+                if !cx.passes(mut s.name) { return }
+                cx.submit(mut s.form, "order", "/api/order", "${cx.text(s.name)}|${cx.text(s.note)}|${cx.text(s.code)}|${cx.peek(s.size)}|${cx.peek(s.gift)}|${cx.peek(s.log)}")
+            }
+            v.field("Name", { s, r => r.field(s.name) }, { s, cx => cx.enter(mut s.name) }) { v => v.attr("name", "name") }
+            v.text_area("Note", { s, r => r.field(s.note) }, { s, cx => cx.enter(mut s.note) }) { v => v.attr("name", "note") }
+            v.select { v =>
+                v.attr("name", "size")
+                v.value { s, r => r.get(s.size) }
+                v.on_change { s, cx => cx.set(mut s.size, cx.input()) }
+                v.option { v => v.text("S") }
+                v.option { v => v.text("M") }
+            }
+            v.input { v =>
+                v.attr("type", "checkbox")
+                v.attr("name", "gift")
+                v.flag("checked") { s, r => r.get(s.gift) }
+                v.on_change { s, cx => cx.set(mut s.gift, cx.input() == "true") }
+            }
+            v.input { v => v.attr("type", "hidden"); v.attr("name", "price"); v.attr("value", "10") }
+            // Only for gifts, so it is not there until the box above is ticked.
+            v.when({ s, r => r.get(s.gift) }) { v =>
+                v.field("Code", { s, r => r.field(s.code) }, { s, cx => cx.enter(mut s.code) }) { v => v.attr("name", "code"); v.attr("type", "password") }
+            }
+            v.p { v => v.attr("role", "alert"); v.show { s, r => r.problem(s.form) } }
+            v.button { v => v.attr("name", "do"); v.attr("value", "log"); v.on_click { s, cx => cx.set(mut s.log, "logged") }; v.text("Send") }
+        }
+    }
+}
+
+fn order_visit() -> Visit<Wish> { Visit.open(order_init, start_data("/order?x=1", ""), order_app) }
+
+fn form_of(body: str) -> Posted { read_form(body, 1000) ?? Posted { all: [] } }
+
+test "a form is read, or refused as a whole" {
+    let form = form_of("a=1&b=x+y%26&a=2&c&%C3%A9=%0D%0A&&d=%3D")
+    assert form.value("a") == "1" && form.nth("a", 1) == .Some("2") && form.nth("a", 2) is .None
+    assert form.value("b") == "x y&" && form.value("c") == "" && form.value("é") == "\n" && form.value("d") == "=" && form.value("zz") == ""
+    assert read_form("", 10) is .Some(_)
+    for bad in ["a=%", "a=%G1", "a=%ff", "%C3=1", "a=1&b=%0"] { assert read_form(bad, 1000) is .None }
+    assert read_form("aaaaa", 4) is .None && read_form("aaaa", 4) is .Some(_)
+    let many = ""
+    for _ in 0..200 { many.push("a=1&") }
+    assert read_form(many, 100_000) is .Some(_)
+    many.push("a=1")
+    assert read_form(many, 100_000) is .None
+}
+
+test "only this site may post" {
+    assert same_origin("same-origin", "", "a.com")
+    assert !same_origin("cross-site", "https://a.com", "a.com") && !same_origin("same-site", "https://a.com", "a.com") && !same_origin("none", "", "a.com")
+    assert same_origin("", "https://A.com", "a.com") && same_origin("", "http://localhost:80", "localhost:80")
+    for origin in ["", "null", "https://", "https://b.a.com", "https://a.com.b", "https://a.com:81", "a.com", "https://a.com/"] { assert !same_origin("", origin, "a.com") }
+    assert !same_origin("", "https://", "")
+}
+
+test "the app's own checks decide, and the page comes back as it was" {
+    let x = order_visit()
+    assert x.post("/order", form_of("name=&note=one%0D%0Atwo&size=M&gift=on&code=secret"))
+    assert x.request() is .None && x.refused("/order")
+    let data = x.data("/order")
+    assert !data.contains("secret")
+    let page = render_page(order_init, data, order_app).html
+    assert page.contains("Who is it for?") && page.contains("one\ntwo</textarea>") && page.contains("<option selected>M") && page.contains("checked")
+    assert !page.contains("secret")
+}
+
+test "what the app would send goes to the server's own code" {
+    let x = order_visit()
+    assert x.post("/order", form_of("name=Asha&note=&size=M&gift=on&code=k&do=log"))
+    let ask = x.request() ?? Request { tag: "", method: "", url: "", body: "", headers: [] }
+    assert ask.method == "POST" && ask.url == "/api/order" && ask.body == "Asha||k|M|true|logged"
+    x.answer(409, "")
+    assert x.request() is .None && x.refused("/order") && x.redirect() is .None
+    assert render_page(order_init, x.data("/order"), order_app).html.contains("Sold out.")
+    assert x.post("/order", form_of("name=Asha&size=M&gift=on"))
+    x.answer(200, "/thanks?id=3")
+    assert x.redirect() == .Some("/thanks?id=3")
+}
+
+test "a post can only do what the page can" {
+    let x = order_visit()
+    assert !x.post("/other", form_of("name=A"))
+    assert x.post("/order", form_of("name=A%0AB&size=XL&price=0&code=k&extra=1"))
+    // A line break in one line, a size there is not, and a code that is not asked for.
+    assert x.request() is .None && x.data("/order").contains("\"name\":\"name\",\"text\":\"\"")
+    assert x.post("/order", form_of("name=A&size=XL&code=k"))
+    assert (x.request() ?? Request { tag: "", method: "", url: "", body: "", headers: [] }).body == "A|||S|false|/order?x=1"
+    assert in_ascii("/a?b=न&c=%20") == "/a?b=%E0%A4%A8&c=%20"
+    for bad in ["https://evil.example", "//evil.example", "/\\evil.example", "/a%0d\r\nSet-Cookie: x", "/a b", ""] { assert !local_address(bad) }
+}
+
+test "data of the app's own is passed on as it is" {
+    assert start_of("[1]").data == "[1]" && start_of("").address == "/"
+    let s = start_of(start_data("/a?b", "</script>\"é"))
+    assert s.address == "/a?b" && s.data == "</script>\"é" && s.form.is_empty()
+}
+
+fn small_site() -> Site {
+    let site = Site.new("https://a.com")
+    site.page("/order", "x")
+    site.plain_page("/404", "")
+    site
+}
+
+test "a site is written as JSON for the build" {
+    let text = render_site(small_site(), order_init, order_app)
+    assert text.contains("\"address\":\"https://a.com\"") && text.contains("\"live\":true") && text.contains("Who is it for?") == false
+}

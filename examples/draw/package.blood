@@ -1,0 +1,10 @@
+/// A game, a chart, a turning cube and sounds, all drawn and played from Blood.
+Package {
+    name: "draw"
+    src: "."
+    entry: "draw.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

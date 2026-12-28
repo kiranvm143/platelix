@@ -1,0 +1,72 @@
+namespace platelix
+
+struct Notebook { out: Outbox, notes: Cache<Vec<str>>, said: Signal<str> }
+
+fn kept_init(mut cx: Cx) -> Notebook { Notebook { out: cx.outbox(), notes: cx.offline_cache("notes"), said: cx.signal("") } }
+
+fn kept_app(mut v: View<Notebook>) {
+    v.main { v =>
+        v.on_saved("who") { s, cx =>
+            cx.offline_owner(cx.saved() ?? "")
+            cx.header("authorization", "Bearer ${cx.saved() ?? ""}")
+            cx.want(mut s.notes, "/n")
+        }
+        v.on_outbox { s, cx =>
+            cx.outbox_news(mut s.out)
+            cx.resume(mut s.notes, kept_changed)
+        }
+        v.on_data("notes") { s, cx => cx.received(mut s.notes) { move t => .Some(t.split(",")) } }
+        v.on_attempt("notes") { s, cx => let _ = cx.attempted(mut s.notes, kept_changed) }
+        v.on_reply("ping") { s, cx => cx.set(mut s.said, "ping ${cx.status()}") }
+        v.p { v => v.show { s, r => "${r.data(s.notes, "/n", "none", { all => std.text.join(all, " ") })}. ${r.get(s.said)}. ${r.unsent(s.out)}. ${r.held(s.out)}." } }
+        v.button { v =>
+            v.on_click { s, cx => cx.attempt(mut s.notes, "/n", "POST", "/n", "a\tb\n${cx.new_id(mut s.out)}", kept_changed) }
+            v.text("Note")
+        }
+        v.button { v =>
+            v.on_click { _, cx => cx.request_later("ping", "POST", "/ping", "") }
+            v.text("Ping")
+        }
+        v.button { v =>
+            v.on_click { _, cx => cx.send_outbox() }
+            v.text("Now")
+        }
+    }
+}
+
+fn kept_changed(mut all: Vec<str>, sent: Request) { all.push(sent.body.clone()) }
+
+fn page_of(who: str) -> Page<Notebook> needs { std.test.Asserts } { Page.open_saved(kept_init, [("who", who.clone())], kept_app, "/") }
+
+test "what one person left is neither shown to the next nor sent for them" {
+    let p = page_of("ann")
+    p.answer("/n", 200, "x")
+    p.go_offline()
+    p.press("Note")
+    p.expect("x a b 1000001. . 1. 0.")
+    p.save_elsewhere("who", "bob")
+    p.reopen(kept_init)
+    p.expect("none. . 0. 0.")
+    p.go_online()
+    assert p.waiting().is_empty() || p.waiting().all({ a => a.method == "GET" })
+    p.go_offline()
+    p.save_elsewhere("who", "ann")
+    p.reopen(kept_init)
+    p.expect("x a b 1000001. . 1. 0.")
+}
+
+test "a change is sent with today's headers and always the same key" {
+    let p = page_of("ann")
+    p.answer("/n", 200, "x")
+    p.go_offline()
+    p.press("Ping")
+    p.go_online()
+    let first = p.waiting()[0].headers.clone()
+    assert first == ["authorization: Bearer ann", "idempotency-key: 1"]
+    p.answer("/ping", 0, "")
+    assert p.waiting()[0].headers == first
+    p.press("Now")
+    assert p.waiting().len() == 1
+    p.answer("/ping", 200, "")
+    p.expect("ping 200. 0. 0.")
+}

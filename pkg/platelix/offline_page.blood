@@ -1,0 +1,225 @@
+namespace platelix
+
+/// The [[Page]] driver's side of `offline.blood`: a connection that can be lost, and what the browser
+/// keeps meanwhile. It follows `js/offline.js`, without the waits between tries.
+struct PageNet {
+    away: bool
+    listening: bool
+    owner: str
+    all: Vec<PageLater>
+    kept: Vec<PageKept>
+    /// The number of the change that is being sent, and the tags of kept answers being asked for.
+    sending: u64
+    gets: Vec<str>
+    /// Shown from what was kept, so to be asked for again.
+    stale: Vec<PageKept>
+    /// The app has these addresses, and has heard of these changes.
+    answered: Vec<str>
+    told: Vec<str>
+    held: u32
+    last: u64
+    seed: u64
+}
+
+struct PageLater { id: u64, owner: str, tag: str, address: str, method: str, url: str, body: str, done: bool }
+
+struct PageKept { owner: str, tag: str, url: str, text: str }
+
+fn PageNet.new() -> PageNet {
+    PageNet { away: false, listening: false, owner: "", all: [], kept: [], sending: 0, gets: [], stale: [], answered: [], told: [], held: 0, last: 0, seed: 1_000_000 }
+}
+
+fn PageNet.waiting(n: PageNet) -> Vec<PageLater> { n.all.filter { e => e.owner == n.owner && !e.done } }
+
+fn PageNet.copy_of(n: PageNet, url: str) -> Option<str> {
+    for k in n.kept { if k.owner == n.owner && k.url == url { return .Some(k.text.clone()) } }
+    .None
+}
+
+fn Page.grant_offline<S: std.Storable>(mut p: Page<S>, op: u8, all: Vec<str>) {
+    match op {
+        OP_OUTBOX => {
+            p.links.net.listening = true
+            p.send_next()
+            p.net_news()
+        }
+        OP_LATER => {
+            p.links.net.last += 1
+            p.links.net.all.push(PageLater {
+                id: p.links.net.last, owner: p.links.net.owner.clone(), tag: all[0].clone(), address: all[1].clone(),
+                method: all[2].clone(), url: all[3].clone(), body: all[4].clone(), done: false,
+            })
+            p.links.net.told.push(all[0].clone())
+            p.send_next()
+            p.net_news()
+        }
+        OP_KEPT => p.get_kept(all[0], all[1]),
+        OP_OWNER => p.links.net.owner = all[0].clone(),
+        OP_CLEAR => {
+            let lost = p.links.net.waiting()
+            p.links.net.all = []
+            p.links.net.kept = []
+            p.links.net.stale = []
+            p.stop_sending()
+            for e in lost { p.reply(e.tag, "", 0) }
+            p.net_news()
+        }
+        _ => assert false,
+    }
+}
+
+fn Page.get_kept<S: std.Storable>(mut p: Page<S>, tag: str, url: str) {
+    p.forget(tag)
+    let copy = p.links.net.copy_of(url)
+    let open = p.links.net.waiting().any({ e => e.address == url })
+    if p.links.net.away || (open && copy.is_some()) {
+        p.show_kept(tag, url, 0)
+        return
+    }
+    p.links.net.gets.push(tag.clone())
+    p.asked.push(Request { tag: tag.clone(), method: "GET", url: url.clone(), body: "", headers: p.links.headers_to(url) })
+}
+
+fn Page.show_kept<S: std.Storable>(mut p: Page<S>, tag: str, url: str, status: u32) {
+    match p.links.net.copy_of(url) {
+        .Some(text) => {
+            p.links.net.stale.push(PageKept { owner: "", tag: tag.clone(), url: url.clone(), text: "" })
+            p.links.net.answered.push(url.clone())
+            p.reply(tag, text, 200)
+            p.net_news()
+        }
+        .None => p.reply(tag, "", status),
+    }
+}
+
+fn is_busy(status: u32) -> bool { status == 429 || status == 502 || status == 503 || status == 504 }
+
+/// Was this the answer to something of ours? Then it has been dealt with.
+fn Page.net_answer<S: std.Storable>(mut p: Page<S>, ask: Request, status: u32, body: str) -> bool {
+    let good = status >= 200 && status < 300
+    if p.links.net.gets.contains(ask.tag) {
+        let gets = p.links.net.gets.filter { t => t != ask.tag }
+        p.links.net.gets = move gets
+        if status == 0 || is_busy(status) {
+            p.show_kept(ask.tag, ask.url, status)
+            return true
+        }
+        if good {
+            let who = p.links.net.owner.clone()
+            let kept = p.links.net.kept.filter { k => k.owner != who || k.url != ask.url }
+            kept.push(PageKept { owner: who.clone(), tag: "", url: ask.url.clone(), text: body.clone() })
+            p.links.net.kept = move kept
+            let all = p.links.net.all.filter { e => !(e.done && e.owner == who && e.address == ask.url) }
+            p.links.net.all = move all
+            p.links.net.answered.push(ask.url.clone())
+        }
+        p.reply(ask.tag, body, status)
+        p.net_news()
+        return true
+    }
+    let id = p.links.net.sending
+    let mine = p.links.net.all.filter { e => e.id == id && e.tag == ask.tag }
+    if id == 0 || mine.is_empty() { return false }
+    p.links.net.sending = 0
+    p.links.net.held = if status == 401 || is_busy(status) { status } else { 0 }
+    if status != 0 && status != 401 && !is_busy(status) {
+        if good && !ask_address(mine).is_empty() {
+            for i in 0..p.links.net.all.len() { if p.links.net.all[i].id == id { p.links.net.all[i].done = true } }
+        } else {
+            let rest = p.links.net.all.filter { e => e.id != id }
+            p.links.net.all = move rest
+        }
+        p.reply(ask.tag, body, status)
+    }
+    p.send_next()
+    p.net_news()
+    true
+}
+
+priv fn ask_address(all: Vec<PageLater>) -> str { all[0].address.clone() }
+
+/// One at a time, in order.
+fn Page.send_next<S: std.Storable>(mut p: Page<S>) {
+    if p.links.net.away || !p.links.net.listening || p.links.net.sending != 0 { return }
+    let all = p.links.net.waiting()
+    if all.is_empty() { return }
+    let e = all[0].clone()
+    p.links.net.sending = e.id
+    let headers = p.links.headers_to(e.url)
+    headers.push("idempotency-key: ${e.id}")
+    p.asked.push(Request { tag: e.tag.clone(), method: e.method.clone(), url: e.url.clone(), body: e.body.clone(), headers: move headers })
+}
+
+fn Page.stop_sending<S: std.Storable>(mut p: Page<S>) {
+    let id = p.links.net.sending
+    p.links.net.sending = 0
+    if id == 0 { return }
+    let key = "idempotency-key: $id"
+    let rest = p.asked.filter { a => !a.headers.contains(key) }
+    p.asked = move rest
+}
+
+fn url_part(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out, text)
+    out
+}
+
+fn Page.net_news<S: std.Storable>(mut p: Page<S>) {
+    if !p.links.net.listening { return }
+    let n = p.links.net.waiting().len()
+    let text = "${if p.links.net.away { "0" } else { "1" }} ${p.links.net.held} $n 0 ${p.links.net.seed}"
+    for e in p.links.net.all.clone() {
+        if e.owner != p.links.net.owner || e.address.is_empty() || p.links.net.told.contains(e.tag) || !p.links.net.answered.contains(e.address) { continue }
+        p.links.net.told.push(e.tag.clone())
+        text.push("\n${url_part(e.tag)}\t${url_part(e.address)}\t${url_part(e.method)}\t${url_part(e.url)}\t${url_part(e.body)}\t${if e.done { "1" } else { "0" }}")
+    }
+    p.reply("!outbox", text, 200)
+}
+
+/// Lose the connection. Every request that waits for an answer fails, and so does each new one. What
+/// is in an outbox waits.
+pub fn Page.go_offline<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
+    p.links.net.away = true
+    p.stop_sending()
+    let gets = std.mem.take(mut p.links.net.gets)
+    for a in std.mem.take(mut p.asked) { if gets.contains(a.tag) { p.show_kept(a.tag, a.url, 0) } else { p.reply(a.tag, "", 0) } }
+    p.net_news()
+    p.settle()
+}
+
+/// The connection is back. What waited is sent, one at a time: answer each with [[Page.answer]].
+/// Status 0, 401, 429, 502, 503 or 504 leaves it waiting, and it is sent again.
+pub fn Page.go_online<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
+    p.links.net.away = false
+    p.send_next()
+    p.net_news()
+    let stale = std.mem.take(mut p.links.net.stale)
+    if p.links.net.waiting().is_empty() { for k in stale { p.get_kept(k.tag, k.url) } }
+    p.settle()
+}
+
+/// Close the app and open it again at the same address, in the same browser: with what it has saved
+/// there, and with the changes that wait.
+pub fn Page.reopen<S: std.Storable>(mut p: Page<S>, init: (mut Cx) -> S) needs { std.test.Asserts } {
+    p.stop_sending()
+    let links = std.mem.replace(mut p.links, PageLinks.new())
+    links.headers = []
+    links.sockets = []
+    links.net.listening = false
+    links.net.owner = ""
+    links.net.gets = []
+    links.net.stale = []
+    links.net.answered = []
+    links.net.told = []
+    links.net.held = 0
+    links.net.seed += 1_000_000
+    let address = p.address()
+    let app = p.app
+    p = Page.start(init, "", app, address, move links)
+}
+
+/// The changes in the outbox that have not been sent, or not been answered, oldest first.
+pub fn Page.unsent<S: std.Storable>(p: Page<S>) -> Vec<Request> {
+    [Request { tag: e.tag.clone(), method: e.method.clone(), url: e.url.clone(), body: e.body.clone(), headers: [] } for e in p.links.net.waiting()]
+}

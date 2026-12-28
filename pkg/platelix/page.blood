@@ -143,6 +143,7 @@ pub fn Page.key<S: std.Storable>(mut p: Page<S>, name: str) needs { std.test.Ass
         up = p.dom.nodes[up.to_u64()].parent
     }
     p.fire(at, "keydown", name)
+    p.fire(at, "+key", "- 0 - $name")
     if taken {
         p.settle()
         return
@@ -223,7 +224,7 @@ pub fn Page.answer<S: std.Storable>(mut p: Page<S>, url: str, status: u32, body:
         let rest: Vec<Request> = []
         for j in 0..p.asked.len() { if j != i { rest.push(p.asked[j].clone()) } }
         p.asked = move rest
-        p.reply(ask.tag, body, status)
+        if !p.net_answer(ask, status, body) { p.reply(ask.tag, body, status) }
         p.settle()
         return
     }
@@ -402,7 +403,7 @@ fn Page.fail<S: std.Storable>(p: Page<S>, why: str) needs { std.test.Asserts } {
     std.test.fail_msg("$why\n\nThe page:\n${p.outline()}")
 }
 
-priv fn Page.is_element<S: std.Storable>(p: Page<S>, at: u32) -> bool { p.dom.nodes[at.to_u64()].kind == .Element }
+fn Page.is_element<S: std.Storable>(p: Page<S>, at: u32) -> bool { p.dom.nodes[at.to_u64()].kind == .Element }
 
 /// Everything below `at` that is not hidden, in page order.
 fn Page.under<S: std.Storable>(p: Page<S>, at: u32) -> Vec<u32> {
@@ -411,25 +412,26 @@ fn Page.under<S: std.Storable>(p: Page<S>, at: u32) -> Vec<u32> {
     out
 }
 
-priv fn Page.gather<S: std.Storable>(p: Page<S>, at: u32, mut out: Vec<u32>) {
+fn Page.gather<S: std.Storable>(p: Page<S>, at: u32, mut out: Vec<u32>) {
     for c in p.dom.nodes[at.to_u64()].children {
         if p.dom.has(c, "hidden") { continue }
         // A dialog that is not open does not show.
         if p.dom.nodes[c.to_u64()].text == "dialog" && p.is_element(c) && !p.dom.nodes[c.to_u64()].modal { continue }
+        if p.is_shut(c) { continue }
         out.push(c)
         p.gather(c, mut out)
     }
 }
 
 /// The dialog open over the page, or 0.
-priv fn Page.over<S: std.Storable>(p: Page<S>) -> u32 {
+fn Page.over<S: std.Storable>(p: Page<S>) -> u32 {
     let top: u32 = 0
     for at in p.under(0) { if p.dom.nodes[at.to_u64()].modal { top = at } }
     top
 }
 
 /// The text shown inside `at`, with a space wherever a box begins or ends.
-priv fn Page.text_in<S: std.Storable>(p: Page<S>, at: u32) -> str {
+fn Page.text_in<S: std.Storable>(p: Page<S>, at: u32) -> str {
     let all = ""
     p.text_part(at, mut all)
     clean(all)
@@ -440,7 +442,9 @@ priv fn Page.text_part<S: std.Storable>(p: Page<S>, at: u32, mut all: str) {
     if p.dom.nodes[n].kind == .Text { all.push(p.dom.nodes[n].text) }
     if at != 0 && (!p.is_element(at) || p.dom.has(at, "hidden") || (p.dom.nodes[n].text == "dialog" && !p.dom.nodes[n].modal)) { return }
     let box = !is_inline(p.dom.nodes[n].text)
+    if at != 0 && p.is_shut(at) { return }
     if box { all.push(" ") }
+    if p.dom.nodes[n].html is .Some(h) { all.push(html_words(h)) }
     for c in p.dom.nodes[n].children { p.text_part(c, mut all) }
     if box { all.push(" ") }
 }
@@ -473,7 +477,7 @@ priv fn Page.role<S: std.Storable>(p: Page<S>, at: u32) -> str {
 }
 
 /// What a screen reader would call it.
-priv fn Page.name_of<S: std.Storable>(p: Page<S>, at: u32) -> str {
+fn Page.name_of<S: std.Storable>(p: Page<S>, at: u32) -> str {
     if p.dom.get(at, "aria-labelledby") is .Some(ids) {
         let parts: Vec<str> = []
         for id in ids.split(" ") { if p.by_id(id) is .Some(n) { parts.push(clean(dom_text_of(p.dom.nodes, n))) } }
@@ -520,7 +524,7 @@ priv fn Page.label_part<S: std.Storable>(p: Page<S>, at: u32, mut all: str) {
 }
 
 /// Still part of the page?
-priv fn Page.is_shown<S: std.Storable>(p: Page<S>, at: u32) -> bool {
+fn Page.is_shown<S: std.Storable>(p: Page<S>, at: u32) -> bool {
     let n = at
     while n != 0 {
         let up = p.dom.nodes[n.to_u64()].parent
@@ -530,7 +534,7 @@ priv fn Page.is_shown<S: std.Storable>(p: Page<S>, at: u32) -> bool {
     true
 }
 
-priv fn Page.by_id<S: std.Storable>(p: Page<S>, id: str) -> Option<u32> {
+fn Page.by_id<S: std.Storable>(p: Page<S>, id: str) -> Option<u32> {
     for at in p.under(0) { if p.dom.get(at, "id") is .Some(x) && x == id { return .Some(at) } }
     .None
 }
@@ -542,7 +546,7 @@ priv fn Page.find<S: std.Storable>(p: Page<S>, name: str, press: bool) -> Vec<u3
 
 priv fn Page.usable<S: std.Storable>(p: Page<S>, at: u32, press: bool) -> bool {
     let role = p.role(at)
-    if role == "button" || role == "link" || role == "checkbox" || role == "radio" || role == "tab" || role == "menuitem" || role == "option" || role == "switch" { return true }
+    if role == "button" || role == "link" || role == "checkbox" || role == "radio" || role == "tab" || role == "menuitem" || role == "option" || role == "switch" || role == "treeitem" || role == "gridcell" { return true }
     !press && (role == "textbox" || role == "combobox")
 }
 
@@ -601,6 +605,7 @@ priv fn Page.draw<S: std.Storable>(p: Page<S>, at: u32, depth: u64, mut out: str
     let n = at.to_u64()
     let pad = ""
     for _ in 0..depth { pad.push("  ") }
+    if p.is_shut(at) { return }
     if p.dom.nodes[n].kind == .Text {
         let t = clean(p.dom.nodes[n].text)
         if t.len() > 0 { out.push("$pad\"$t\"\n") }
@@ -622,7 +627,7 @@ priv fn Page.draw<S: std.Storable>(p: Page<S>, at: u32, depth: u64, mut out: str
         out.push("$pad$role \"$name\" = \"${p.value_of(at)}\"$state$bad\n")
     } else if role == "checkbox" || role == "radio" {
         out.push("$pad$role \"$name\"${if p.dom.has(at, "checked") { " (ticked)" } else { "" }}$state\n")
-    } else if role == "button" || role == "link" || role == "heading" || role == "tab" || role == "menuitem" || role == "option" {
+    } else if role == "button" || role == "link" || role == "heading" || role == "tab" || role == "menuitem" || role == "option" || role == "treeitem" {
         out.push("$pad$role \"$name\"$state\n")
     } else {
         let mark = if role.len() > 0 { role } else { p.dom.nodes[n].text.clone() }
@@ -632,6 +637,7 @@ priv fn Page.draw<S: std.Storable>(p: Page<S>, at: u32, depth: u64, mut out: str
             return
         }
         let inner = ""
+        if p.dom.nodes[n].html is .Some(h) { inner.push("$pad  html \"${clean(html_words(h))}\"\n") }
         for c in p.dom.nodes[n].children { p.draw(c, depth + 1, mut inner) }
         if inner.is_empty() { return }
         out.push("$pad$mark${if role == "dialog" { " \"$name\"" } else { "" }}\n$inner")
@@ -653,6 +659,7 @@ priv fn Page.press_node<S: std.Storable>(mut p: Page<S>, at: u32, name: str) nee
     }
     let role = p.role(at)
     p.fire(at, "click", "")
+    p.toggle(at)
     if role == "checkbox" || role == "radio" {
         let n = at.to_u64()
         if role == "radio" {
@@ -710,20 +717,21 @@ priv fn Page.submit<S: std.Storable>(mut p: Page<S>, from: u32) needs { std.test
 }
 
 /// Put the cursor somewhere else. Leaving a field runs its `on_change` and `focusout`.
-priv fn Page.move_to<S: std.Storable>(mut p: Page<S>, at: u32) {
+fn Page.move_to<S: std.Storable>(mut p: Page<S>, at: u32) {
     let old = p.cursor ?? 0
     if old == at { return }
     let changed = p.edited
     p.edited = false
     p.cursor = if at == 0 { .None } else { .Some(at) }
-    if old == 0 || !p.is_shown(old) { return }
-    if changed { p.fire(old, "change", "") }
-    p.fire(old, "focusout", "")
+    if old != 0 && p.is_shown(old) {
+        if changed { p.fire(old, "change", "") }
+        p.fire(old, "focusout", "")
+    }
     if at != 0 && p.is_shown(at) { p.fire(at, "focusin", "") }
 }
 
 /// Run the handlers for an event, from the inside out.
-priv fn Page.fire<S: std.Storable>(mut p: Page<S>, from: u32, event: str, carried: str) {
+fn Page.fire<S: std.Storable>(mut p: Page<S>, from: u32, event: str, carried: str) {
     let hooks: Vec<(u32, DomHook)> = []
     let at = from
     loop {
@@ -738,7 +746,7 @@ priv fn Page.fire<S: std.Storable>(mut p: Page<S>, from: u32, event: str, carrie
         let input = if carried.len() > 0 { carried.clone() }
             else if kind == "checkbox" { if p.dom.has(n, "checked") { "true" } else { "false" } }
             else if event == "focusout" && !has_value(p.dom.nodes[n.to_u64()].text) { if p.within(p.cursor ?? 0, n) { "inside" } else { "" } }
-            else if !has_value(p.dom.nodes[n.to_u64()].text) { p.data_value(from) }
+            else if !has_value(p.dom.nodes[n.to_u64()].text) { if event == "input" { p.value_of(from) } else { p.data_value(from) } }
             else { p.value_of(n) }
         p.run(h, input, 0)
     }
@@ -826,6 +834,10 @@ priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {
     match a {
         .Fetch { tag, method, url, body } => {
             p.forget(tag)
+            if p.links.net.away {
+                p.reply(tag, "", 0)
+                return
+            }
             p.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: p.links.headers_to(url) })
         }
         .Upload { file, tag, url, field } => {

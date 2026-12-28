@@ -1,0 +1,10 @@
+/// Answers one request for the sign-up page: `signup_server PATH`, or for a form that was sent
+/// without JavaScript `signup_server PATH SEC-FETCH-SITE ORIGIN HOST BODY-FILE`.
+Package {
+    name: "signup_server"
+    src: "."
+    entry: "signup_server.main"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "signup", caps: [], allow_ffi: true }]
+    caps: [.Stdio, .Env, .Fs]
+    test_caps: []
+}

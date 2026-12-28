@@ -21,7 +21,14 @@ struct Refusal {
 }
 
 pub fn init(mut cx: platelix.Cx) -> State {
-    State { email: cx.field(""), password: cx.field(""), form: cx.form(), done: cx.signal(false) }
+    // On its own this is empty. After a post without JavaScript it has what was typed, and why not.
+    let start = cx.start()
+    State {
+        email: cx.field_from(start, "email"),
+        password: cx.field_from(start, "password"),
+        form: cx.form_from(start),
+        done: cx.signal(start.address == "/welcome"),
+    }
 }
 
 fn email_error(s: str) -> str {
@@ -68,12 +75,17 @@ pub fn app(mut v: platelix.View<State>) {
         v.when({ s, r => !r.get(s.done) }) { v =>
             v.form { v =>
                 v.attr("novalidate", "")
+                // For a browser without JavaScript, or before it has arrived.
+                v.attr("method", "post")
+                v.attr("action", "/signup")
                 v.on_submit { s, cx => send(mut s, mut cx) }
                 v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v =>
+                    v.attr("name", "email")
                     v.attr("type", "email")
                     v.attr("autocomplete", "email")
                 }
                 v.field("Password", { s, r => r.field(s.password) }, { s, cx => cx.enter(mut s.password) }) { v =>
+                    v.attr("name", "password")
                     v.attr("type", "password")
                     v.attr("autocomplete", "new-password")
                 }
@@ -91,7 +103,7 @@ pub fn app(mut v: platelix.View<State>) {
         v.when({ s, r => r.get(s.done) }) { v =>
             v.p { v =>
                 v.attr("role", "status")
-                v.show { s, r => "Welcome, ${r.text(s.email)}." }
+                v.show { s, r => if r.text(s.email).is_empty() { "Welcome." } else { "Welcome, ${r.text(s.email)}." } }
             }
         }
     }

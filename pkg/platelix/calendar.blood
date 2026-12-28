@@ -1,0 +1,563 @@
+namespace platelix
+
+// A field for a date, with a calendar beside it, after the date picker of the ARIA Authoring
+// Practices Guide. It has no clock: the app says what day it is today.
+
+const PART_DATE_TEXT: u32 = 21
+const PART_DATE_LEFT: u32 = 22
+const PART_DATE_BUTTON: u32 = 23
+const PART_DATE_PRESS: u32 = 24
+const PART_DATE_KEY: u32 = 25
+const PART_DATE_AWAY: u32 = 26
+
+/// The first and the last day there can be.
+const FIRST_DAY: u64 = 306
+const LAST_DAY: u64 = 3_652_364
+
+// --- days as numbers ---
+
+/// Days since the first of March of the year 0, so that a leap day is the last of its year.
+fn day_number(day: Date) -> u64 {
+    let y = day.year.to_u64()
+    let m = day.month.to_u64()
+    if m <= 2 { y = if y > 0 { y - 1 } else { 0 } }
+    let of_era = y % 400
+    let of_year = (153 * ((m + 9) % 12) + 2) / 5 + day.day.to_u64() - 1
+    y / 400 * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year
+}
+
+fn numbered_day(n: u64) -> Date {
+    let left = n % 146_097
+    let of_era = (left - left / 1460 + left / 36_524 - left / 146_096) / 365
+    let of_year = left - (365 * of_era + of_era / 4 - of_era / 100)
+    let mp = (5 * of_year + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = n / 146_097 * 400 + of_era + (if month <= 2 { 1u64 } else { 0u64 })
+    Date { year: year.to_u32(), month: month.to_u32(), day: (of_year - (153 * mp + 2) / 5 + 1).to_u32() }
+}
+
+/// The day that is `n` days after `day`, or before it if `n` is less than 0.
+pub fn days_after(day: Date, n: i64) -> Date {
+    let at = day_number(day)
+    let far = if n < 0 { (0 - n).to_u64() } else { n.to_u64() }
+    numbered_day(within(if n >= 0 { at + far } else if at > far { at - far } else { 0 }, FIRST_DAY, LAST_DAY))
+}
+
+/// The day of the week: 0 for Sunday to 6 for Saturday.
+pub fn weekday(day: Date) -> u64 { (day_number(day) + 3) % 7 }
+
+/// The same day `n` months on, or the last of that month if it is shorter.
+priv fn months_after(day: Date, n: u64, back: bool) -> Date {
+    let at = day.year * 12 + day.month - 1
+    let to = if !back { at + n.to_u32() } else if at > n.to_u32() { at - n.to_u32() } else { 12u32 }
+    let year = to / 12
+    if year < 1 || year > 9999 { return day.clone() }
+    let month = to % 12 + 1
+    let last = last_of(year, month)
+    Date { year: year, month: month, day: if day.day > last { last } else { day.day } }
+}
+
+priv fn last_of(year: u32, month: u32) -> u32 {
+    let next = if month == 12 { Date { year: year + 1, month: 1, day: 1 } } else { Date { year: year, month: month + 1, day: 1 } }
+    numbered_day(day_number(next) - 1).day
+}
+
+priv fn within(n: u64, least: u64, most: u64) -> u64 { if n < least { least } else if n > most { most } else { n } }
+
+/// "2026-12-28", which sorts by date and which [[date_of]] reads.
+pub fn date_text(day: Date) -> str {
+    let year = "${day.year}"
+    while year.len() < 4 { year = "0$year" }
+    "$year-${if day.month < 10 { "0" } else { "" }}${day.month}-${if day.day < 10 { "0" } else { "" }}${day.day}"
+}
+
+// --- words ---
+
+/// What a calendar says in one language. `words.lang_calendar(lang)` makes it.
+@derive(Eq)
+pub struct Calendar {
+    pub numerals: Numerals
+    /// How a date is typed: `{dd}`, `{mm}` and `{y}` in a text.
+    pub typed: str
+    /// The heading over a month.
+    pub title: DateStyle
+    /// The name of a day, which also has `{weekday}`.
+    pub full: DateStyle
+    /// Sunday first.
+    pub days: Vec<str>
+    pub short_days: Vec<str>
+    /// The day that a week starts with; 0 is Sunday.
+    pub first: u64
+}
+
+/// All that a [[View.date_picker]] says by itself.
+@derive(Eq)
+pub struct DateWords {
+    pub calendar: Calendar
+    /// The button that opens the calendar, such as "Choose a date".
+    pub choose: str
+    /// The buttons for the month before and after.
+    pub earlier: str
+    pub later: str
+    /// The error for a text that is no date, and for a day before the first or after the last one
+    /// that [[Cx.date_range]] allows. `{date}` in them is an example, and the nearest day allowed.
+    pub wrong: str
+    pub outside: str
+}
+
+/// What a date picker says until it is given other words with [[Cx.date_words]].
+pub fn DateWords.english() -> DateWords {
+    let months: Vec<str> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    DateWords {
+        calendar: Calendar {
+            numerals: Numerals { zero: 48, sep: ",", first: 3, rest: 3, least: 1, minus: "-" }, typed: "{mm}/{dd}/{y}"
+            title: DateStyle { pattern: "{name} {y}", months: months.clone() }
+            full: DateStyle { pattern: "{weekday}, {name} {d}, {y}", months: move months }
+            days: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+            short_days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], first: 0
+        }
+        choose: "Choose a date", earlier: "Previous month", later: "Next month"
+        wrong: "Write a date like {date}.", outside: "The nearest date you can choose is {date}."
+    }
+}
+
+fn Calendar.typed_text(c: Calendar, day: Date) -> str { format_date(day, c.numerals, DateStyle { pattern: c.typed.clone(), months: [] }) }
+
+priv fn Calendar.name(c: Calendar, day: Date) -> str {
+    let pattern = c.full.pattern.replace("{weekday}", c.days[weekday(day)])
+    format_date(day, c.numerals, DateStyle { pattern: move pattern, months: c.full.months.clone() })
+}
+
+/// Read what a person typed: three numbers in the order of the language, or a year first, with
+/// anything between them. Its own digits and 0 to 9 are both fine.
+fn Calendar.parse(c: Calendar, text: str) -> Option<Date> {
+    let parts: Vec<str> = []
+    let open = false
+    for n: u32 in text.chars() {
+        let d = if n >= 48 && n <= 57 { n - 48 } else if n >= c.numerals.zero && n < c.numerals.zero + 10 { n - c.numerals.zero } else { 10 }
+        if d < 10 {
+            if !open { parts.push("") }
+            parts[parts.len() - 1].push("$d")
+        }
+        open = d < 10
+    }
+    if parts.len() != 3 { return .None }
+    let iso = parts[0].len() == 4
+    let y = c.typed.find("{y}") ?? 0
+    let m = c.typed.find("{mm}") ?? 0
+    let d = c.typed.find("{dd}") ?? 0
+    let year = parts[if iso { 0 } else { rank(y, m, d) }].clone()
+    let month = parts[if iso { 1 } else { rank(m, y, d) }].clone()
+    let day = parts[if iso { 2 } else { rank(d, y, m) }].clone()
+    if month.len() > 2 || day.len() > 2 { return .None }
+    if month.len() == 1 { month = "0$month" }
+    if day.len() == 1 { day = "0$day" }
+    // "26" could be 1926 as well, so a year needs its four digits, which `date_of` sees to.
+    let found = date_of("$year-$month-$day")
+    if found is .Some(d) && d.year == 0 { return .None }
+    found
+}
+
+/// How many of the other two come before `x`.
+priv fn rank(x: u64, a: u64, b: u64) -> u64 { (if a < x { 1u64 } else { 0u64 }) + (if b < x { 1u64 } else { 0u64 }) }
+
+// --- state ---
+
+/// The state of a [[View.date_picker]].
+pub struct DatePicker {
+    priv text: Signal<str>
+    priv day: Signal<Option<Date>>
+    priv error: Signal<str>
+    priv open: Signal<bool>
+    /// The day in use in the calendar.
+    priv at: Signal<Date>
+    priv today: Signal<Date>
+    /// The numbers of the first and last day allowed.
+    priv least: Signal<u64>
+    priv most: Signal<u64>
+    priv words: Signal<DateWords>
+}
+
+/// What a [[View.date_picker]] shows.
+pub struct DateView {
+    pub id: str
+    pub text: str
+    pub error: str
+    pub open: bool
+    /// Its words, or for a day of the calendar only that day.
+    priv words: Option<DateWords>
+    priv title: str
+    priv cell: DayCell
+}
+
+/// One of the 42 places of a month.
+priv struct DayCell { there: bool, week: bool, text: str, name: str, value: str, at: bool, chosen: bool, today: bool, off: bool }
+
+/// A field that holds `start`, or nothing. `today` is marked in the calendar, which also opens
+/// there when the field is empty. Give the page the date with the data it starts from, as in
+/// `examples/office`.
+pub fn Cx.date_picker(mut cx: Cx, start: Option<Date>, today: Date) -> DatePicker {
+    let words = DateWords.english()
+    let text = if start is .Some(d) { words.calendar.typed_text(d) } else { "" }
+    DatePicker {
+        text: cx.signal(move text), day: cx.signal(start.clone()), error: cx.signal(""), open: cx.signal(false)
+        at: cx.signal(today.clone()), today: cx.signal(today.clone())
+        least: cx.signal(FIRST_DAY), most: cx.signal(LAST_DAY), words: cx.signal(move words)
+    }
+}
+
+/// Give it other words, in `init` or in a `derive` that follows the language. A date that is in
+/// the field is written anew.
+pub fn Cx.date_words(mut cx: Cx, mut p: DatePicker, move words: DateWords) {
+    if cx.peek(p.day) is .Some(d) { cx.set(mut p.text, words.calendar.typed_text(d)) }
+    cx.set(mut p.words, move words)
+}
+
+/// Allow only days from `least` to `most`, both included; `.None` for no limit.
+pub fn Cx.date_range(mut cx: Cx, mut p: DatePicker, least: Option<Date>, most: Option<Date>) {
+    cx.set(mut p.least, if least is .Some(d) { day_number(d) } else { FIRST_DAY })
+    cx.set(mut p.most, if most is .Some(d) { day_number(d) } else { LAST_DAY })
+}
+
+/// Put a date in the field, or empty it.
+pub fn Cx.set_date(mut cx: Cx, mut p: DatePicker, day: Option<Date>) {
+    cx.set(mut p.text, if day is .Some(d) { cx.peek(p.words).calendar.typed_text(d) } else { "" })
+    cx.set(mut p.day, day.clone())
+    cx.set(mut p.error, "")
+}
+
+/// Show an error under the field, until the person changes it. [[Cx.focus_error]] finds it.
+pub fn Cx.refuse_date(mut cx: Cx, mut p: DatePicker, error: str) { cx.set(mut p.error, error.clone()) }
+
+/// The date in the field, or `.None` if it is empty, is no date or is not allowed.
+pub fn Reader.date(mut r: Reader, p: DatePicker) -> Option<Date> { r.get(p.day) }
+
+/// The same, inside a handler.
+pub fn Cx.date(cx: Cx, p: DatePicker) -> Option<Date> { cx.peek(p.day) }
+
+/// What `v.date_picker` needs to know.
+pub fn Reader.date_picker(mut r: Reader, p: DatePicker) -> DateView {
+    let id = date_id(p)
+    let place = r.asked_about()
+    if place == 0 {
+        let words = r.get(p.words)
+        let at = r.get(p.at)
+        return DateView {
+            id: move id, text: r.get(p.text), error: r.get(p.error), open: r.get(p.open)
+            title: format_date(at, words.calendar.numerals, words.calendar.title), words: .Some(move words), cell: DayCell.none()
+        }
+    }
+    let at = r.get(p.at)
+    let day = r.get(p.day)
+    let today = r.get(p.today)
+    let least = r.get(p.least)
+    let most = r.get(p.most)
+    let cell = r.with(p.words, { w => day_cell(w.calendar, at, place - 1) })
+    if cell.there {
+        cell.at = cell.value == date_text(at)
+        cell.chosen = day is .Some(d) && date_text(d) == cell.value
+        cell.today = date_text(today) == cell.value
+        let n = day_number(date_of(cell.value) ?? at)
+        cell.off = n < least || n > most
+    }
+    DateView { id: move id, text: "", error: "", open: true, title: "", words: .None, cell: move cell }
+}
+
+priv fn DayCell.none() -> DayCell { DayCell { there: false, week: false, text: "", name: "", value: "", at: false, chosen: false, today: false, off: false } }
+
+/// The day at `place`, from 0, on the page of the month that `at` is in.
+priv fn day_cell(c: Calendar, at: Date, place: u64) -> DayCell {
+    let out = DayCell.none()
+    let before = days_before(at, c.first)
+    let last = last_of(at.year, at.month).to_u64()
+    out.week = place / 7 * 7 < before + last
+    if place < before || place >= before + last { return out }
+    let day = Date { year: at.year, month: at.month, day: (place - before + 1).to_u32() }
+    out.there = true
+    out.text = format_date(day, c.numerals, DateStyle { pattern: "{d}", months: [] })
+    out.name = c.name(day)
+    out.value = date_text(day)
+    out
+}
+
+/// How many places are empty before the first of the month.
+priv fn days_before(at: Date, first: u64) -> u64 { (weekday(Date { year: at.year, month: at.month, day: 1 }) + 7 - first) % 7 }
+
+priv fn date_id(p: DatePicker) -> str { "date-${p.open.id}" }
+
+/// The handler of a [[View.date_picker]]. `.Some` with the day when one is picked in the calendar.
+/// For what is typed as well, follow `r.date` in a `derive`.
+pub fn Cx.pick_date(mut cx: Cx, mut p: DatePicker) -> Option<Date> {
+    let input = cx.input()
+    let id = date_id(p)
+    match cx.part {
+        PART_DATE_TEXT => {
+            let day = cx.peek(p.words).calendar.parse(input)
+            if day is .Some(d) && cx.nearest(p, d) != d { day = .None }
+            cx.set(mut p.text, input)
+            cx.set(mut p.day, move day)
+            cx.set(mut p.error, "")
+        }
+        PART_DATE_LEFT => {
+            let text = cx.peek(p.text)
+            if text.trim().is_empty() || !cx.peek(p.error).is_empty() { return .None }
+            let words = cx.peek(p.words)
+            if cx.peek(p.day) is .Some(d) { cx.set(mut p.text, words.calendar.typed_text(d)) }
+            else if words.calendar.parse(text) is .Some(d) { cx.set(mut p.error, words.outside.replace("{date}", words.calendar.typed_text(cx.nearest(p, d)))) }
+            else { cx.set(mut p.error, words.wrong.replace("{date}", words.calendar.typed_text(cx.peek(p.today)))) }
+        }
+        PART_DATE_BUTTON => {
+            if cx.peek(p.open) { cx.set(mut p.open, false) } else {
+                cx.set(mut p.open, true)
+                let start = cx.peek(p.day) ?? cx.peek(p.today)
+                cx.go_to_day(mut p, start)
+            }
+        }
+        PART_DATE_KEY => {
+            let at = cx.peek(p.at)
+            let key = if !cx.rtl { input } else if input == "ArrowLeft" { "ArrowRight" } else if input == "ArrowRight" { "ArrowLeft" } else { input }
+            let from_first = (weekday(at) + 7 - cx.peek(p.words).calendar.first) % 7
+            match key {
+                "Escape" => {
+                    cx.set(mut p.open, false)
+                    cx.focus("$id-button")
+                }
+                "ArrowLeft" => cx.go_to_day(mut p, days_after(at, -1)),
+                "ArrowRight" => cx.go_to_day(mut p, days_after(at, 1)),
+                "ArrowUp" => cx.go_to_day(mut p, days_after(at, -7)),
+                "ArrowDown" => cx.go_to_day(mut p, days_after(at, 7)),
+                "Home" => cx.go_to_day(mut p, days_after(at, 0 - from_first.to_i64())),
+                "End" => cx.go_to_day(mut p, days_after(at, 6 - from_first.to_i64())),
+                "PageUp" => cx.go_to_day(mut p, months_after(at, 1, true)),
+                "PageDown" => cx.go_to_day(mut p, months_after(at, 1, false)),
+                _ => {}
+            }
+        }
+        PART_DATE_PRESS => {
+            let at = cx.peek(p.at)
+            if input == "earlier" || input == "later" {
+                cx.set(mut p.at, cx.nearest(p, months_after(at, 1, input == "earlier")))
+                return .None
+            }
+            let .Some(day) = date_of(input) else { return .None }
+            if cx.nearest(p, day) != day { return .None }
+            cx.set_date(mut p, .Some(day.clone()))
+            cx.set(mut p.open, false)
+            cx.focus("$id-button")
+            return .Some(day)
+        }
+        PART_DATE_AWAY => if input != "inside" { cx.set(mut p.open, false) },
+        _ => {}
+    }
+    .None
+}
+
+/// The nearest day that is allowed.
+priv fn Cx.nearest(cx: Cx, p: DatePicker, day: Date) -> Date { numbered_day(within(day_number(day), cx.peek(p.least), cx.peek(p.most))) }
+
+/// Turn the calendar to this day, or the nearest one allowed, with the cursor on it.
+priv fn Cx.go_to_day(mut cx: Cx, mut p: DatePicker, day: Date) {
+    let to = cx.nearest(p, day)
+    let place = days_before(to, cx.peek(p.words).calendar.first) + to.day.to_u64()
+    cx.set(mut p.at, move to)
+    cx.focus("${date_id(p)}-$place")
+}
+
+// --- view ---
+
+/// A field for a date, which can be typed, and a button that opens a calendar.
+///
+/// `v.date_picker("Due", { s, r => r.date_picker(s.due) }) { s, cx => let _ = cx.pick_date(mut s.due) }`
+///
+/// In the calendar the arrow keys move by a day or a week, Home and End to the ends of the week, and
+/// Page Up and Page Down by a month.
+pub fn View.date_picker<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> DateView, act: (mut S, mut Cx) -> ()) {
+    let id = if v.mode is .Build { v.date_view(read).id } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "field date-picker")
+    v.on_part("focusout", PART_DATE_AWAY, "", [], act)
+
+    let above = v.open_el("label")
+    v.attr("for", "$id-text")
+    v.text(label)
+    v.close_el(above)
+
+    let line = v.open_el("div")
+    v.attr("class", "date-line")
+    let above = v.open_el("input")
+    v.attr("id", "$id-text")
+    v.attr("autocomplete", "off")
+    v.attr("aria-describedby", "$id-error")
+    v.value { s, r => read(s, mut r).text }
+    v.bind("aria-invalid") { s, r => if read(s, mut r).error.is_empty() { "false" } else { "true" } }
+    v.on_part("input", PART_DATE_TEXT, "", [], act)
+    v.on_part("focusout", PART_DATE_LEFT, "", [], act)
+    v.close_el(above)
+
+    let above = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("id", "$id-button")
+    v.attr("aria-haspopup", "dialog")
+    v.attr("aria-controls", "$id-calendar")
+    v.bind("aria-expanded") { s, r => if read(s, mut r).open { "true" } else { "false" } }
+    v.bind("aria-label") { s, r => 
+        let d = read(s, mut r)
+        if d.text.is_empty() || !d.error.is_empty() { said(d.words, .Choose) } else { "${said(d.words, .Choose)}, ${d.text}" }
+    }
+    v.on_part("click", PART_DATE_BUTTON, "", [], act)
+    v.calendar_sign()
+    v.close_el(above)
+    v.close_el(line)
+
+    let above = v.open_el("div")
+    v.attr("id", "$id-calendar")
+    v.attr("class", "calendar")
+    v.attr("role", "dialog")
+    v.bind("aria-label") { s, r => said(read(s, mut r).words, .Choose) }
+    // Pressing between two days must not count as leaving.
+    v.attr("tabindex", "-1")
+    v.attr("data-keys", "ArrowLeft ArrowRight ArrowUp ArrowDown Home End PageUp PageDown Escape")
+    v.flag("hidden") { s, r => !read(s, mut r).open }
+    v.on_part("click", PART_DATE_PRESS, "", [], act)
+    v.on_part("keydown", PART_DATE_KEY, "", [], act)
+    v.want({ s, r => if read(s, mut r).open { [1] } else { [] } })
+    v.rows({ v, _ => v.month(read) })
+    v.close_el(above)
+
+    let above = v.open_el("p")
+    v.attr("id", "$id-error")
+    v.attr("class", "field-error")
+    v.show { s, r => read(s, mut r).error }
+    v.close_el(above)
+    v.close_el(outer)
+}
+
+priv enum Saying { Choose, Earlier, Later }
+
+priv fn said(words: Option<DateWords>, what: Saying) -> str {
+    let .Some(w) = words else { return "" }
+    match what {
+        .Choose => w.choose.clone(),
+        .Earlier => w.earlier.clone(),
+        .Later => w.later.clone(),
+    }
+}
+
+/// A small drawing, so that nothing depends on the fonts there are.
+priv fn View.calendar_sign<S>(mut v: View<S>) {
+    let sign = v.open_el("svg")
+    v.attr("viewBox", "0 0 20 20")
+    v.attr("aria-hidden", "true")
+    let line = v.open_el("path")
+    v.attr("d", "M3 5h14v12H3zM3 9h14M7 3v4M13 3v4")
+    v.close_el(line)
+    v.close_el(sign)
+}
+
+priv fn View.month<S>(mut v: View<S>, read: (S, mut Reader) -> DateView) {
+    let id = if v.mode is .Build { v.date_view(read).id } else { "" }
+    let whole = v.open_el("div")
+    let line = v.open_el("div")
+    v.attr("class", "calendar-top")
+    let above = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("data-value", "earlier")
+    v.bind("aria-label") { s, r => said(read(s, mut r).words, .Earlier) }
+    // These two turn round by themselves in a page that is written from right to left.
+    v.text("‹")
+    v.close_el(above)
+    let above = v.open_el("div")
+    v.attr("id", "$id-title")
+    v.attr("aria-live", "polite")
+    v.show { s, r => read(s, mut r).title }
+    v.close_el(above)
+    let above = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("data-value", "later")
+    v.bind("aria-label") { s, r => said(read(s, mut r).words, .Later) }
+    v.text("›")
+    v.close_el(above)
+    v.close_el(line)
+
+    let table = v.open_el("table")
+    v.attr("role", "grid")
+    v.attr("aria-labelledby", "$id-title")
+    let head = v.open_el("thead")
+    let row = v.open_el("tr")
+    for i in 0..7 { v.weekday_heading(i, read) }
+    v.close_el(row)
+    v.close_el(head)
+    let body = v.open_el("tbody")
+    for week in 0..6 { v.week(week * 7 + 1, read) }
+    v.close_el(body)
+    v.close_el(table)
+    v.close_el(whole)
+}
+
+priv fn View.weekday_heading<S>(mut v: View<S>, i: u64, read: (S, mut Reader) -> DateView) {
+    let cell = v.open_el("th")
+    v.attr("scope", "col")
+    v.bind("aria-label") { s, r => heading(read(s, mut r).words, i, false) }
+    v.show { s, r => heading(read(s, mut r).words, i, true) }
+    v.close_el(cell)
+}
+
+priv fn View.week<S>(mut v: View<S>, first: u64, read: (S, mut Reader) -> DateView) {
+    let id = if v.mode is .Build { v.date_view(read).id } else { "" }
+    let row = v.open_el("tr")
+    v.flag("hidden") { s, r => !day_at(read, s, mut r, first).week }
+    for i in first..first + 7 { v.day(id, i, { s, r => read(s, mut r) }) }
+    v.close_el(row)
+}
+
+priv fn heading(words: Option<DateWords>, i: u64, short: bool) -> str {
+    let .Some(w) = words else { return "" }
+    let at = (w.calendar.first + i) % 7
+    if short { w.calendar.short_days[at].clone() } else { w.calendar.days[at].clone() }
+}
+
+priv fn day_at<S>(read: (S, mut Reader) -> DateView, s: S, mut r: Reader, place: u64) -> DayCell {
+    r.ask_about(place)
+    read(s, mut r).cell
+}
+
+priv fn View.day<S>(mut v: View<S>, id: str, i: u64, read: (S, mut Reader) -> DateView) {
+    let cell = v.open_el("td")
+    v.attr("role", "gridcell")
+    v.bind_opt("aria-selected") { s, r =>
+        let d = day_at(read, s, mut r, i)
+        if !d.there { .None } else if d.chosen { .Some("true") } else { .Some("false") }
+    }
+    let above = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("id", "$id-$i")
+    v.flag("hidden") { s, r => !day_at(read, s, mut r, i).there }
+    v.bind("data-value") { s, r => day_at(read, s, mut r, i).value }
+    v.bind("aria-label") { s, r => day_at(read, s, mut r, i).name }
+    v.bind("tabindex") { s, r => if day_at(read, s, mut r, i).at { "0" } else { "-1" } }
+    v.bind_opt("aria-current") { s, r => if day_at(read, s, mut r, i).today { .Some("date") } else { .None } }
+    v.bind_opt("aria-disabled") { s, r => if day_at(read, s, mut r, i).off { .Some("true") } else { .None } }
+    v.show { s, r => day_at(read, s, mut r, i).text }
+    v.close_el(above)
+    v.close_el(cell)
+}
+
+priv fn View.date_view<S>(v: View<S>, read: (S, mut Reader) -> DateView) -> DateView {
+    let r = Reader { deps: [] }
+    read(v.state, mut r)
+}
+
+// --- asking about one part ---
+
+/// Marks a dependency that is a question and no signal, so nothing ever changes it.
+const ASKING: u64 = 0x4000_0000_0000_0000
+
+/// A component with many parts asks the caller's closure about one of them at a time, so that the
+/// answer need not hold them all. Call this before the closure, and [[Reader.asked_about]] in it.
+fn Reader.ask_about(mut r: Reader, part: u64) { r.track(part | ASKING) }
+
+/// The part that is asked about, or 0 for all of them.
+fn Reader.asked_about(r: Reader) -> u64 {
+    for d in r.deps { if d >> 62 == 1 { return d ^ ASKING } }
+    0
+}

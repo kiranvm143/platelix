@@ -555,7 +555,7 @@ priv fn View.listen<S>(mut v: View<S>, op: u8, name: str, run: (mut S, mut Cx) -
     }
 }
 
-priv fn View.stale<S>(v: View<S>, at: u64) -> bool {
+fn View.stale<S>(v: View<S>, at: u64) -> bool {
     v.mode is .Update && v.changed_now(at)
 }
 

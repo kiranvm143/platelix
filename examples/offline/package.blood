@@ -1,0 +1,10 @@
+/// A to-do list that works without a connection.
+Package {
+    name: "offline"
+    src: "."
+    entry: "offline.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

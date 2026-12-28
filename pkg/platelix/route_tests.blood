@@ -24,11 +24,11 @@ test "one query field changes and the others stay" {
     assert address("/login", "next", "/a?b=c&d") == "/login?next=%2Fa%3Fb%3Dc%26d"
 }
 
-struct Site { at: Route, builds: Signal<u64> }
+struct Trail { at: Route, builds: Signal<u64> }
 
-fn site(mut cx: Cx) -> Site { Site { at: cx.route("/settings/profile?q=x%20y"), builds: cx.signal(0) } }
+fn site(mut cx: Cx) -> Trail { Trail { at: cx.route("/settings/profile?q=x%20y"), builds: cx.signal(0) } }
 
-fn site_page(mut v: View<Site>) {
+fn site_page(mut v: View<Trail>) {
     v.div { v =>
         v.on_route { s, cx =>
             if cx.input() == "/secret" { cx.redirect(address("/login", "next", cx.input())) } else { cx.arrive(mut s.at) }

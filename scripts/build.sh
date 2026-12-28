@@ -3,10 +3,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p dist
-[ $# -gt 0 ] || set -- todo shop signup pages ranking kit log motion stream files connect steady languages stress hostile
+[ $# -gt 0 ] || set -- todo shop signup site pages ranking kit log motion stream files connect steady languages offline board office draw stress hostile
 # `blood build` alone turns code that fails the check into a crash at run time.
 blood check
 case " $* " in *" shop "*) blood build shop_server.main -o dist/shop_server;; esac
+case " $* " in *" signup "*) blood build signup_server.main -o dist/signup_server;; esac
 case " $* " in *" stream "*) blood build stream_server.main -o dist/stream_server;; esac
 case " $* " in *" connect "*) blood build connect_server.main -o dist/connect_server;; esac
 case " $* " in *" languages "*) blood build languages_server.main -o dist/languages_server;; esac

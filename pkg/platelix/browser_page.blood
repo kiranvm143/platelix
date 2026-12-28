@@ -1,0 +1,214 @@
+namespace platelix
+
+/// The [[Page]] driver's side of `browser.blood`.
+struct PageBrowser {
+    /// The popovers that are open.
+    open: Vec<u32>
+    /// What was asked, as [[Page.did]] shows it, and by whom.
+    did: Vec<str>
+    waiting: Vec<PageAsk>
+}
+
+struct PageAsk { what: str, tag: str, about: str }
+
+fn PageBrowser.new() -> PageBrowser { PageBrowser { open: [], did: [], waiting: [] } }
+
+/// Closed popovers, and all but the first line of a closed `<details>`.
+fn Page.is_shut<S: std.Storable>(p: Page<S>, at: u32) -> bool {
+    if p.dom.has(at, "popover") { return !p.links.more.open.contains(at) }
+    let up = p.dom.nodes[at.to_u64()].parent
+    if p.dom.nodes[up.to_u64()].text != "details" || p.dom.has(up, "open") { return false }
+    p.dom.nodes[at.to_u64()].text != "summary"
+}
+
+/// What the browser does by itself when a button is pressed.
+fn Page.toggle<S: std.Storable>(mut p: Page<S>, at: u32) {
+    if p.dom.nodes[at.to_u64()].text == "summary" {
+        let up = p.dom.nodes[at.to_u64()].parent.to_u64()
+        if p.dom.has(up.to_u32(), "open") { dom_unset(mut p.dom.nodes[up].attrs, "open") } else { dom_set(mut p.dom.nodes[up].attrs, "open", "") }
+    }
+    if p.dom.get(at, "popovertarget") is .Some(id) { p.popover(id, "") }
+}
+
+priv fn Page.popover<S: std.Storable>(mut p: Page<S>, id: str, what: str) {
+    let found: Option<u32> = .None
+    for i in 0..p.dom.nodes.len() { if p.dom.has(i.to_u32(), "popover") && (p.dom.get(i.to_u32(), "id") ?? "") == id { found = .Some(i.to_u32()) } }
+    let .Some(at) = found else { return }
+    let was = p.links.more.open.contains(at)
+    // Opening one closes the others.
+    p.links.more.open.clear()
+    if what == "show" || (what == "" && !was) { p.links.more.open.push(at) }
+}
+
+fn Page.grant_more<S: std.Storable>(mut p: Page<S>, all: Vec<str>) {
+    let what = all[0].clone()
+    let words = [a.clone() for a in all.slice(2, 5) if a.len() > 0]
+    p.links.more.did.push(clean("$what ${std.text.join(words, " ")}"))
+    match what {
+        "popover" => p.popover(all[2], all[3]),
+        "select" => { if p.by_id(all[2]) is .Some(at) { p.move_to(at) } }
+        "measure" | "fullscreen" | "share" | "fonts" => p.links.more.waiting.push(PageAsk { what: move what, tag: all[1].clone(), about: all[2].clone() }),
+        _ => {}
+    }
+}
+
+/// What the app has asked with `cx.scroll_to`, `cx.share`, `cx.fullscreen` and the like, oldest first, such as
+/// "scroll results" or "share Tea /tea".
+pub fn Page.did<S: std.Storable>(p: Page<S>) -> Vec<str> { p.links.more.did.clone() }
+
+/// The answer to `cx.share`, `cx.fullscreen` or `cx.await_fonts`: `p.browser_says("share", true)`.
+pub fn Page.browser_says<S: std.Storable>(mut p: Page<S>, what: str, ok: bool) needs { std.test.Asserts } { p.answer_ask(what, "", "", ok) }
+
+/// The answer to `cx.measure`.
+pub fn Page.measured<S: std.Storable>(mut p: Page<S>, id: str, at: Rect) needs { std.test.Asserts } {
+    p.answer_ask("measure", id, "${at.x} ${at.y} ${at.width} ${at.height} ${at.window_width} ${at.window_height}", true)
+}
+
+priv fn Page.answer_ask<S: std.Storable>(mut p: Page<S>, what: str, about: str, text: str, ok: bool) needs { std.test.Asserts } {
+    for i in 0..p.links.more.waiting.len() {
+        let w = p.links.more.waiting[i].clone()
+        if w.what != what || (about.len() > 0 && w.about != about) { continue }
+        let rest: Vec<PageAsk> = []
+        for j in 0..p.links.more.waiting.len() { if j != i { rest.push(p.links.more.waiting[j].clone()) } }
+        p.links.more.waiting = move rest
+        p.reply(w.tag, text, if ok { 200 } else { 0 })
+        p.settle()
+        return
+    }
+    p.fail("The app has not asked the browser for \"$what\"${if about.is_empty() { "" } else { " of \"$about\"" }}.")
+}
+
+/// The element called `name`, or whose text begins with it, that hears `event`.
+priv fn Page.hearer<S: std.Storable>(p: Page<S>, name: str, event: str, made: str) -> Option<u32> needs { std.test.Asserts } {
+    let names: Vec<str> = []
+    let found: Vec<u32> = []
+    for at in p.under(p.over()) {
+        if !p.dom.nodes[at.to_u64()].hooks.any({ h => h.name == event }) { continue }
+        let called = p.dom.get(at, "aria-label") ?? p.name_of(at)
+        let text = p.text_in(at)
+        if called == name || (name.len() > 0 && text.starts_with(name)) { found.push(at) }
+        names.push(if called.is_empty() { text } else { called })
+    }
+    if found.len() == 1 { return .Some(found[0]) }
+    p.fail("There ${if found.len() == 0 { "is nothing" } else { "are ${found.len()} things" }} called \"$name\" with $made. There is: ${quoted(names)}.")
+    .None
+}
+
+priv fn drag_text(phase: str, dx: i64, dy: i64, over: str) -> str {
+    let safe = ""
+    std.url.encode_component(mut safe, over)
+    "$phase 1 $dx $dy $dx $dy 100 100 mouse 50 - $safe"
+}
+
+/// Drag the element called `name`, or whose text begins with it, this far, and let go. It is 100 by 100, and pressed at its corner.
+pub fn Page.drag<S: std.Storable>(mut p: Page<S>, name: str, dx: i64, dy: i64) needs { std.test.Asserts } { p.drag_over(name, dx, dy, "") }
+
+/// Drag it onto the `v.drop_zone` called `zone`, and let go.
+pub fn Page.drag_to<S: std.Storable>(mut p: Page<S>, name: str, zone: str) needs { std.test.Asserts } {
+    if !p.under(0).any({ at => (p.dom.get(at, "data-drop") ?? "") == zone }) {
+        p.fail("There is no v.drop_zone called \"$zone\".")
+        return
+    }
+    p.drag_over(name, 10, 10, zone)
+}
+
+priv fn Page.drag_over<S: std.Storable>(mut p: Page<S>, name: str, dx: i64, dy: i64, zone: str) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, "+drag", "v.on_drag") else { return }
+    p.fire(at, "+drag", drag_text("start", 0, 0, ""))
+    p.settle()
+    p.fire(at, "+drag", drag_text("move", dx, dy, zone))
+    p.settle()
+    p.fire(at, "+drag", drag_text("end", dx, dy, zone))
+    p.settle()
+}
+
+/// Bring the pointer over an element with `v.on_hover`, at this place in it, or with `false` away.
+pub fn Page.hover<S: std.Storable>(mut p: Page<S>, name: str, x: i64, y: i64, on: bool) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, "+hover", "v.on_hover") else { return }
+    p.fire(at, "+hover", drag_text(if on { "start" } else { "end" }, x, y, ""))
+    p.settle()
+}
+
+/// Turn the wheel over an element with `v.on_wheel`, this many pixels down.
+pub fn Page.wheel<S: std.Storable>(mut p: Page<S>, name: str, down: i64) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, "+wheel", "v.on_wheel") else { return }
+    p.fire(at, "+wheel", "0 $down 50 50 -")
+    p.settle()
+}
+
+/// Press a combination that the app has as a `v.shortcut`, written the same way.
+pub fn Page.shortcut<S: std.Storable>(mut p: Page<S>, keys: str) needs { std.test.Asserts } {
+    p.everywhere("+keys $keys", keys, "v.shortcut(\"$keys\")")
+}
+
+/// Let `ms` milliseconds pass, as frames of 20 milliseconds, for every [[View.on_frame]] that is on.
+pub fn Page.frames<S: std.Storable>(mut p: Page<S>, ms: u32) {
+    for _ in 0..ms / 20 {
+        for at in p.under(0) {
+            if at.to_u64() < p.dom.nodes.len() && (p.dom.get(at, "data-frames") ?? "") == "on" && p.is_shown(at) { p.fire(at, "+frame", "0.02") }
+        }
+        p.settle()
+    }
+}
+
+/// Bring an element with `v.on_seen` into view, or out of it.
+pub fn Page.see<S: std.Storable>(mut p: Page<S>, name: str, seen: bool) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, "+seen", "v.on_seen") else { return }
+    p.fire(at, "+seen", if seen { "true" } else { "false" })
+    p.settle()
+}
+
+/// Give an element with `v.on_size` this size.
+pub fn Page.resize<S: std.Storable>(mut p: Page<S>, name: str, width: i64, height: i64) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, "+size", "v.on_size") else { return }
+    p.fire(at, "+size", "0 0 $width $height 1000 800")
+    p.settle()
+}
+
+/// Scroll inside an element with `v.on_scroll`: `down` of `height` pixels, of which 100 show.
+pub fn Page.scroll_in<S: std.Storable>(mut p: Page<S>, name: str, down: i64, height: i64) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, "+scroll", "v.on_scroll") else { return }
+    p.fire(at, "+scroll", "0 $down 100 $height 100 100")
+    p.settle()
+}
+
+/// Give the window another size, or the person other settings, for `v.follow_screen`. Nothing is known of
+/// them before this is called.
+pub fn Page.set_screen<S: std.Storable>(mut p: Page<S>, to: ScreenView) needs { std.test.Asserts } {
+    let on = "${if to.dark { "d" } else { "" }}${if to.still { "s" } else { "" }}${if to.touch { "t" } else { "" }}${if to.hidden { "h" } else { "" }}"
+    p.everywhere("+screen", "${to.width} ${to.height} $on", "v.follow_screen")
+}
+
+/// The answer to the media query of a `v.on_media`.
+pub fn Page.set_media<S: std.Storable>(mut p: Page<S>, query: str, matches: bool) needs { std.test.Asserts } {
+    p.everywhere("+media $query", if matches { "true" } else { "false" }, "v.on_media(\"$query\")")
+}
+
+/// Another tab of the app calls `cx.broadcast`.
+pub fn Page.broadcast<S: std.Storable>(mut p: Page<S>, topic: str, text: str) needs { std.test.Asserts } {
+    p.everywhere("+tabs $topic", text, "v.on_broadcast(\"$topic\")")
+}
+
+/// Drop a file from outside on the element called `name`, which has `v.on_drop_files`.
+pub fn Page.drop_file<S: std.Storable>(mut p: Page<S>, name: str, file: str, size: u64, kind: str) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, "+drop", "v.on_drop_files") else { return }
+    p.files += 1
+    let safe = ""
+    std.url.encode_component(mut safe, file)
+    p.fire(at, "+drop", "${p.files}\t$size\t$kind\t$safe")
+    p.settle()
+}
+
+/// Run every handler for `event`, wherever it is.
+priv fn Page.everywhere<S: std.Storable>(mut p: Page<S>, event: str, text: str, made: str) needs { std.test.Asserts } {
+    let any = false
+    for at in p.under(0) {
+        let hooks = p.dom.nodes[at.to_u64()].hooks.filter { h => h.name == event }
+        for h in hooks {
+            any = true
+            if p.is_shown(at) { p.run(h, text, 0) }
+        }
+    }
+    if !any { p.fail("There is no $made on the page.") }
+    p.settle()
+}

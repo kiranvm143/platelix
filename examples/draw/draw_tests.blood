@@ -1,0 +1,58 @@
+namespace draw
+
+const GAME: str = "Stars fall towards a basket. Move it with the buttons below, or drag."
+const CUBE: str = "A red cube, seen from a little above. It turns while the game is played."
+
+test "stars fall while the game is on, and one is caught by dragging" {
+    let p = platelix.Page.open(init, app, "/")
+    p.frames(1_000)
+    assert p.drawn(GAME).len() == 6
+    p.press("Play")
+    p.frames(200)
+    let lines = p.drawn(GAME)
+    let star = ""
+    for l in lines { if l.starts_with("draw_image_part") { star = l.clone() } }
+    assert star.starts_with("draw_image_part \"/examples/draw/public/stars.png\"")
+    // From x, y, 16, 16 at the end: the middle of the star, which began at 20 to 300.
+    let parts = star.split(" ")
+    let x = (std.num.parse_f64(parts[6]) ?? 0.0) + 8.0
+    p.point(GAME, "move", 10.0, 50.0)
+    p.point(GAME, "down", x, 180.0)
+    p.point(GAME, "up", x, 180.0)
+    p.frames(2_000)
+    p.expect("Caught 1, missed 0")
+    let heard = ""
+    for l in p.sounds() { heard.push("$l\n") }
+    assert heard.contains("load \"/examples/draw/public/bell.wav\"") && heard.contains("play \"\" \"file\" \"/examples/draw/public/bell.wav\"")
+    let chart = p.drawn("Two bars: stars caught and stars missed. The numbers are above.")
+    assert chart.contains("fill_text \"Caught\" -8 0") && chart.contains("fill_rect 0 -12 22 24")
+}
+
+test "buttons move the basket, and it stays on the board" {
+    let p = platelix.Page.open(init, app, "/")
+    assert p.drawn(GAME).contains("round_rect 138 184 44 12 6")
+    p.press("Left")
+    assert p.drawn(GAME).contains("round_rect 108 184 44 12 6")
+    for _ in 0..12 { p.press("Right") }
+    assert p.drawn(GAME).contains("round_rect 276 184 44 12 6")
+}
+
+test "the cube turns, but not for those who ask for less motion" {
+    let p = platelix.Page.open(init, app, "/")
+    let first = p.drawn(CUBE)
+    assert first[0].starts_with("program \"lit\"") && first.contains("draw \"triangles\" 0 36 1")
+    p.press("Play")
+    p.frames(100)
+    let turned = p.drawn(CUBE)
+    assert first != turned
+    p.prefer_still(true)
+    p.frames(100)
+    assert p.drawn(CUBE) == turned
+}
+
+test "sound can be turned off" {
+    let p = platelix.Page.open(init, app, "/")
+    assert p.sounds()[0] == "volume 1"
+    p.press("Mute")
+    assert p.sounds()[0] == "volume 0"
+}

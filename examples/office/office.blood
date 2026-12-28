@@ -1,0 +1,220 @@
+namespace office
+
+@derive(std.Json)
+pub struct Start { languages: str, today: str }
+
+/// A part of a place, as the server sends it.
+@derive(std.Json)
+struct Room { id: u64, text: str }
+
+/// The parts of a place that have been loaded.
+struct Known { place: u64, rooms: Vec<Room> }
+
+struct Item { id: u64, amount: i64, price: i64 }
+
+const ITEMS: u64 = 300
+
+pub struct State {
+    pub lang: platelix.Signal<words.Lang>
+    pub due: platelix.DatePicker
+    pub places: platelix.Tree
+    /// The place whose parts are on their way.
+    pub loading: platelix.Signal<u64>
+    pub known: platelix.Signal<Vec<Known>>
+    pub items: platelix.Signal<Vec<Item>>
+    pub grid: platelix.Grid
+    /// Only the rows that can be seen are on the page.
+    pub rows: platelix.LongList
+    /// The column that the items are sorted by, from 1, and which way.
+    pub by: platelix.Signal<u64>
+    pub down: platelix.Signal<bool>
+    pub shown: platelix.Signal<Vec<u64>>
+    pub sent: platelix.Signal<str>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let start = Start { languages: "", today: "" }
+    if (try std.json.decode<Start>(cx.input())) is .Ok(given) { start = move given }
+    let today = platelix.date_of(start.today) ?? platelix.Date { year: 2027, month: 1, day: 1 }
+    let lang = words.lang_pick(start.languages)
+    let due = cx.date_picker(.None, today)
+    // From tomorrow, and up to 90 days on.
+    cx.date_range(mut due, .Some(platelix.days_after(today, 1)), .Some(platelix.days_after(today, 90)))
+    let places = cx.tree(place_names(lang, []))
+    cx.choose_in_tree(mut places, 2)
+    State {
+        lang: cx.signal(lang), due: move due, places: move places, loading: cx.signal(0), known: cx.signal([])
+        items: cx.signal([Item { id: i, amount: (i * 7 % 9).to_i64(), price: (900 + i * 271 % 90 * 100).to_i64() } for i in 1..ITEMS + 1])
+        grid: cx.grid(), rows: cx.long_list(49), by: cx.signal(1), down: cx.signal(false), shown: cx.signal([]), sent: cx.signal("")
+    }
+}
+
+fn place_names(lang: words.Lang, known: Vec<Known>) -> Vec<platelix.TreeNode> {
+    let all = [
+        platelix.TreeNode { id: 1, parent: 0, text: words.offices(lang), more: false },
+        platelix.TreeNode { id: 2, parent: 1, text: words.pune(lang), more: true },
+        platelix.TreeNode { id: 3, parent: 1, text: words.cairo(lang), more: true },
+        platelix.TreeNode { id: 4, parent: 0, text: words.warehouse(lang), more: false },
+    ]
+    for one in known {
+        all[one.place - 1].more = false
+        for room in one.rooms { all.push(platelix.TreeNode { id: room.id, parent: one.place, text: room.text.clone(), more: false }) }
+    }
+    all
+}
+
+fn date_words(lang: words.Lang) -> platelix.DateWords {
+    platelix.DateWords {
+        calendar: words.lang_calendar(lang), choose: words.choose(lang), earlier: words.earlier(lang), later: words.later(lang)
+        wrong: words.wrong(lang, "{date}"), outside: words.outside(lang, "{date}")
+    }
+}
+
+fn item_name(lang: words.Lang, id: u64) -> str {
+    let kind = match id % 3 {
+        1 => words.desk(lang),
+        2 => words.chair(lang),
+        _ => words.lamp(lang),
+    }
+    "$kind ${words.format_number(lang, id.to_i64())}"
+}
+
+fn columns(lang: words.Lang) -> Vec<str> { [words.item(lang), words.amount(lang), words.price(lang)] }
+
+fn in_order(s: State, mut r: platelix.Reader) -> Vec<u64> {
+    let all = r.get(s.items)
+    let by = r.get(s.by)
+    if by == 1 { all.sort_by_key { a => ((a.id + 2) % 3, a.id) } }
+    if by == 2 { all.sort_by_key { a => a.amount } }
+    if by == 3 { all.sort_by_key { a => a.price } }
+    if r.get(s.down) { all.reverse() }
+    [one.id for one in all]
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.language { s, r => words.lang_tag(r.get(s.lang)) }
+        v.title { s, r => words.title(r.get(s.lang)) }
+        v.derive { s, r, cx => cx.date_words(mut s.due, date_words(r.get(s.lang))) }
+        v.derive { s, r, cx =>
+            let names = place_names(r.get(s.lang), r.get(s.known))
+            cx.set_tree(mut s.places, move names)
+        }
+        v.derive { s, r, cx =>
+            let ids = in_order(s, mut r)
+            cx.grid_rows(mut s.grid, ids)
+            cx.set(mut s.shown, move ids)
+        }
+        v.derive { s, r, cx => cx.fit(mut s.rows, mut r, s.shown) }
+        v.on_reply("rooms") { s, cx =>
+            if !cx.ok() { return }
+            let .Ok(rooms) = try std.json.decode<Vec<Room>>(cx.input()) else { return }
+            let place = cx.peek(s.loading)
+            cx.update(mut s.known) { all => all.push(Known { place: place, rooms: rooms.clone() }) }
+        }
+        v.header { v =>
+            v.h1 { v => v.show { s, r => words.title(r.get(s.lang)) } }
+            v.label { v =>
+                v.show { s, r => words.language(r.get(s.lang)) }
+                v.text(" ")
+                v.select { v =>
+                    v.value { s, r => words.lang_code(r.get(s.lang)) }
+                    v.on_change { s, cx => cx.set(mut s.lang, words.lang_pick(cx.input())) }
+                    // platelix: fixed
+                    for l in words.lang_all() {
+                        v.option { v =>
+                            v.attr("value", words.lang_code(l))
+                            v.attr("lang", words.lang_code(l))
+                            v.text(words.lang_name(l))
+                        }
+                    }
+                }
+            }
+        }
+        v.each({ s, r => [words.lang_key(r.get(s.lang))] }) { v, key => page(mut v, words.lang_at(key)) }
+    }
+}
+
+fn page(mut v: platelix.View<State>, lang: words.Lang) {
+    v.h2 { v => v.text(words.places(lang)) }
+    v.tree(words.places(lang), { s, r => r.tree(s.places) }) { s, cx =>
+        if cx.tree_step(mut s.places) is .Some(.Load { id }) {
+            cx.set(mut s.loading, id)
+            cx.fetch("rooms", "/examples/office/api/$id.json")
+        }
+    }
+    v.p { v =>
+        v.show { s, r =>
+            let id = r.tree_chosen(s.places)
+            let name = ""
+            for one in place_names(lang, r.get(s.known)) { if one.id == id { name = one.text.clone() } }
+            words.place(lang, name)
+        }
+    }
+    v.h2 { v => v.text(words.items(lang)) }
+    v.scroll_area(words.items(lang)) { v => v.grid(words.items(lang), columns(lang), { s, r => r.grid(s.grid) }, { s, cx => change(mut s, mut cx, lang) }) { v =>
+        v.bind("aria-rowcount") { s, r => "${r.long_list(s.rows).total + 1}" }
+        v.thead { v =>
+            v.tr { v =>
+                heading(mut v, lang, 1)
+                heading(mut v, lang, 2)
+                heading(mut v, lang, 3)
+            }
+        }
+        v.long_rows({ s, r => r.long_list(s.rows) }, { s, cx => cx.scrolled(mut s.rows) }) { v, id =>
+            v.grid_cell(id, 1) { _, _ => item_name(lang, id) }
+            v.grid_cell(id, 2) { s, r => words.format_number(lang, r.with(s.items, { all => all[id - 1].amount })) }
+            v.grid_cell(id, 3) { s, r => words.format_number(lang, r.with(s.items, { all => all[id - 1].price })) }
+        }
+    } }
+    v.p { v =>
+        v.show { s, r =>
+            let sum: i64 = 0
+            for one in r.get(s.items) { sum += one.amount * one.price }
+            words.total(lang, sum)
+        }
+    }
+    v.form { v =>
+        v.attr("novalidate", "")
+        v.on_submit { s, cx =>
+            if cx.date(s.due) is .Some(day) { cx.set(mut s.sent, words.sent(lang, day)) } else {
+                cx.refuse_date(mut s.due, words.needed(lang))
+                cx.focus_error()
+            }
+        }
+        v.date_picker(words.due(lang), { s, r => r.date_picker(s.due) }) { s, cx => let _ = cx.pick_date(mut s.due) }
+        v.button { v => v.text(words.send(lang)) }
+    }
+    v.p { v =>
+        v.attr("role", "status")
+        v.show { s, r => r.get(s.sent) }
+    }
+}
+
+fn heading(mut v: platelix.View<State>, lang: words.Lang, column: u64) {
+    v.sort_heading(columns(lang)[column - 1].clone(), { s, r => platelix.OrderView { by: columns(lang)[r.get(s.by) - 1].clone(), down: r.get(s.down) } }) { s, cx =>
+        cx.set(mut s.down, cx.peek(s.by) == column && !cx.peek(s.down))
+        cx.set(mut s.by, column)
+    }
+}
+
+/// Amounts and prices can be changed, and names cannot.
+fn change(mut s: State, mut cx: platelix.Cx, lang: words.Lang) {
+    match cx.grid_step(mut s.grid) {
+        .Some(.Edit { row, column }) => {
+            let one = cx.peek(s.items)[row - 1].clone()
+            if column == 2 { cx.grid_edit(mut s.grid, "${one.amount}") }
+            if column == 3 { cx.grid_edit(mut s.grid, "${one.price}") }
+        }
+        .Some(.Save { row, column, text }) => {
+            let n: Option<u64> = try std.num.parse_u64(text.trim())
+            if n is .Some(n) && n < 1_000_000 {
+                cx.update(mut s.items) { all =>
+                    if column == 2 { all[row - 1].amount = n.to_i64() } else { all[row - 1].price = n.to_i64() }
+                }
+            } else { cx.grid_refuse(mut s.grid, words.number(lang)) }
+        }
+        .None => {}
+    }
+    cx.grid_follow(s.grid, mut s.rows)
+}

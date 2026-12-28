@@ -28,7 +28,7 @@ function fields(body) {
   return out.map((f) => /^\s*(?:(?:pub|priv)\s+)?(\w+)\s*:\s*([^=]+?)\s*(?:=.*)?$/.exec(f)).filter(Boolean).map(([, name, type]) => ({ name, type: type.replace(/\s+/g, "") }));
 }
 
-const MADE_HERE = /^platelix\.(Signal<.*>|Choice|Field|Form|Route|Cache<.*>|Picker|Order|Toasts|LongList)$/;
+const MADE_HERE = /^platelix\.(Signal<.*>|Choice|Field|Form|Route|Cache<.*>|Picker|Order|Toasts|LongList|DatePicker|Tree|Grid|Sounds|Screen|Outbox)$/;
 
 /**
  * Blood code that names every signal that can be reached from `State` in `entry`'s namespace. It is

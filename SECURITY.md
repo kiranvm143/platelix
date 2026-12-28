@@ -12,7 +12,7 @@ When a fix is out, we publish an advisory and thank you by name if you like. Ple
 
 ## What Platelix does for you
 
-- **Text is never HTML.** There is no call that inserts raw HTML, in the browser or on the server.
+- **Text is never HTML**, unless you ask for it by name. `clean_html` keeps the plain formatting of HTML from other people and drops the rest. `trust_html_dangerously` takes HTML as it is, and `platelix check --json` lists every use of it. Search for that name in a review.
 - **Dangerous attributes are refused**, whoever wrote them: `on...` handlers, `srcdoc`, page-refresh tags, `<base href>`, SVG animation of links, and `javascript:`, `vbscript:` and script-carrying `data:` addresses. The browser and the server use the same rules.
 - **`data_script` cannot be broken out of** by what is in the data.
 - **`cx.go` stays on your site.** An address elsewhere is refused.

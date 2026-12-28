@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 
-const OWN = new Set(["lang_all", "lang_code", "lang_name", "lang_tag", "lang_pick", "lang_key", "lang_at", "form", "format_number", "format_date", "format_short_date"]);
+const OWN = new Set(["lang_all", "lang_code", "lang_name", "lang_tag", "lang_pick", "lang_key", "lang_at", "lang_calendar", "form", "format_number", "format_date", "format_short_date"]);
 const FORMS = ["zero", "one", "two", "few", "many", "other"], LETTER = { zero: "z", one: "o", two: "t", few: "f", many: "m", other: "x" };
 const KINDS = { text: "str", count: "u64", number: "i64", date: "platelix.Date", short_date: "platelix.Date" };
 const RTL = new Set(["Arab", "Hebr", "Thaa", "Syrc", "Nkoo", "Adlm", "Rohg", "Mand", "Samr"]);
@@ -50,25 +50,43 @@ function number(it, n) {
   return (n < 0 ? it.minus : "") + out;
 }
 
-export function dateStyle(code, dateStyle) {
-  const f = new Intl.DateTimeFormat(`${code}-u-ca-gregory`, { dateStyle, timeZone: "UTC" }), zero = numerals(code).zero;
+/** Marks that only turn text round, which a field that is typed in is better without. */
+const unmarked = (s) => s.replace(/[\u200e\u200f\u061c]/g, "");
+
+export function dateStyle(code, options, clean = (s) => s) {
+  const f = new Intl.DateTimeFormat(`${code}-u-ca-gregory`, { ...(typeof options === "string" ? { dateStyle: options } : options), timeZone: "UTC" }), zero = numerals(code).zero;
   const plain = (s) => [...s].map((c) => { const d = c.codePointAt(0) - zero; return d >= 0 && d < 10 ? String(d) : c; }).join("");
-  const parts = (m, d) => f.formatToParts(Date.UTC(2026, m, d)), value = (all, type) => all.find((p) => p.type === type).value;
+  const parts = (m, d) => f.formatToParts(Date.UTC(2026, m, d)), value = (all, type) => all.find((p) => p.type === type)?.value;
   const worded = !/^\d+$/.test(plain(value(parts(4, 5), "month")));
   const months = worded ? Array.from({ length: 12 }, (_, m) => value(parts(m, 5), "month")) : [];
+  // The first of March 2026 is a Sunday.
+  const days = value(parts(2, 1), "weekday") ? Array.from({ length: 7 }, (_, d) => value(parts(2, 1 + d), "weekday")) : [];
   // A browser's `format` can have a plain space where its parts have one that does not break.
   const spaces = (t) => (f.format(Date.UTC(2026, 4, 5)).match(/[\u00a0\u202f]/) ? t : t.replace(/[\u00a0\u202f]/g, " "));
-  const pattern = spaces(parts(4, 5).map((p) => ({
+  const pattern = clean(spaces(parts(4, 5).map((p) => ({
     day: plain(p.value).length > 1 ? "{dd}" : "{d}", month: worded ? "{name}" : plain(p.value).length > 1 ? "{mm}" : "{m}",
-    year: plain(p.value).length > 2 ? "{y}" : "{yy}",
-  })[p.type] ?? p.value).join(""));
+    year: plain(p.value).length > 2 ? "{y}" : "{yy}", weekday: "{weekday}",
+  })[p.type] ?? p.value).join("")));
   const digits = (n, wide = 1) => [...String(n).padStart(wide, "0")].map((c) => String.fromCodePoint(zero + Number(c))).join("");
-  const mine = (y, m, d) => pattern.replace(/\{(\w+)\}/g, (_, k) => ({ d: digits(d), dd: digits(d, 2), m: digits(m + 1), mm: digits(m + 1, 2), name: months[m], y: digits(y), yy: digits(y % 100, 2) })[k]);
+  const mine = (y, m, d, w) => pattern.replace(/\{(\w+)\}/g, (_, k) => ({ d: digits(d), dd: digits(d, 2), m: digits(m + 1), mm: digits(m + 1, 2), name: months[m], y: digits(y), yy: digits(y % 100, 2), weekday: days[w] })[k]);
   for (let i = 0; i < 800; i++) {
     const day = new Date(Date.UTC(1970, 0, 1 + i * 37)), [y, m, d] = [day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()];
-    check(code, "dates", `${y}-${m + 1}-${d}`, mine(y, m, d), f.format(day));
+    check(code, "dates", `${y}-${m + 1}-${d}`, mine(y, m, d, day.getUTCDay()), clean(f.format(day)));
   }
-  return { pattern, months };
+  return { pattern, months, days };
+}
+
+/** What a calendar shows: the title of a month, the name of a day, and what is typed in a field. */
+export function calendar(code) {
+  const week7 = (weekday) => { const f = new Intl.DateTimeFormat(code, { weekday, timeZone: "UTC" }); return Array.from({ length: 7 }, (_, d) => f.format(Date.UTC(2026, 2, 1 + d))); };
+  // Seven columns have room for four letters each. Some languages have no short names that short.
+  const brief = week7("short"), locale = new Intl.Locale(code);
+  const week = locale.weekInfo ?? locale.getWeekInfo();
+  return {
+    title: dateStyle(code, { month: "long", year: "numeric" }), full: dateStyle(code, "full"),
+    typed: dateStyle(code, { day: "2-digit", month: "2-digit", year: "numeric" }, unmarked).pattern,
+    short: brief.some((s) => [...s].filter((c) => !/\p{M}/u.test(c)).length > 4) ? week7("narrow") : brief, first: week.firstDay % 7,
+  };
 }
 
 export const direction = (code) => (RTL.has(new Intl.Locale(code).maximize().script) ? "rtl" : "ltr");
@@ -135,7 +153,7 @@ export function words({ files, main, space, reserved = new Set(), used = () => t
       if (Intl.getCanonicalLocales(code)[0] !== code || !Intl.PluralRules.supportedLocalesOf(code).length) throw 0;
     } catch { say("language", file, 1, `"${code}" is not the code of a language that is known here.`, "Name the file after the language, such as mr.json, pt-BR.json or zh-Hant.json."); continue; }
     let rules;
-    try { rules = { plural: pluralTable(code), numerals: numerals(code), long: dateStyle(code, "long"), short: dateStyle(code, "medium") }; } catch (e) {
+    try { rules = { plural: pluralTable(code), numerals: numerals(code), long: dateStyle(code, "long"), short: dateStyle(code, "medium"), calendar: calendar(code) }; } catch (e) {
       say("language", file, 1, `${e.message}.`, "This language cannot be used yet. Please report it."); continue;
     }
     const all = new Map();
@@ -184,6 +202,7 @@ const listed = (m) => [...m.holes].map(([n, k]) => `{${n}}${k === "count" ? " as
 function source(langs, first, keys, space) {
   const each = (f) => langs.map((l) => `        .${variant(l.code)} => ${f(l)},`).join("\n");
   const dates = (name, pick) => `    platelix.format_date(day, numerals(lang), ${name}(lang))\n}\n\npriv fn ${name}(lang: Lang) -> platelix.DateStyle {\n    match lang {\n${each((l) => `platelix.DateStyle { pattern: ${quoted(pick(l).pattern)}, months: [${pick(l).months.map(quoted).join(", ")}] }`)}\n    }\n}`;
+  const names = (mine, long) => (mine.length && mine.join() === long.join() ? "long.months.clone()" : `[${mine.map(quoted).join(", ")}]`);
   const value = (l, p) => typeof p === "string" ? quoted(p).slice(1, -1) : {
     // In a line that runs from right to left, a name must not pull its neighbours along.
     text: l.rtl ? `\\u{2068}\$${p.name}\\u{2069}` : `\${${p.name}}`,
@@ -269,6 +288,14 @@ ${dates("long_style", (l) => l.rules.long)}
 
 pub fn format_short_date(lang: Lang, day: platelix.Date) -> str {
 ${dates("short_style", (l) => l.rules.short)}
+
+/// For [[platelix.DateWords]]: the names of months and days, and how a date is typed.
+pub fn lang_calendar(lang: Lang) -> platelix.Calendar {
+    let long = long_style(lang)
+    match lang {
+${each(({ rules: { calendar: c, long } }) => `platelix.Calendar { numerals: numerals(lang), typed: ${quoted(c.typed)}, title: platelix.DateStyle { pattern: ${quoted(c.title.pattern)}, months: ${names(c.title.months, long.months)} }, full: platelix.DateStyle { pattern: ${quoted(c.full.pattern)}, months: ${names(c.full.months, long.months)} }, days: [${c.full.days.map(quoted).join(", ")}], short_days: [${c.short.map(quoted).join(", ")}], first: ${c.first} }`)}
+    }
+}
 ${keys.map((k) => {
     const m = first.all.get(k);
     return `

@@ -1,0 +1,304 @@
+namespace office.words
+
+// Made by `platelix` from words/en.json, words/ar.json. Change those: this file is written again at every check.
+
+/// The languages of this app: en, ar.
+@derive(Eq)
+pub enum Lang { En, Ar }
+
+pub fn lang_all() -> Vec<Lang> { [Lang.En, Lang.Ar] }
+
+/// A key for `v.each`, which builds what is in it again when the language changes.
+pub fn lang_key(lang: Lang) -> u64 {
+    match lang {
+        .En => 1,
+        .Ar => 2,
+    }
+}
+
+/// The language with that key.
+pub fn lang_at(key: u64) -> Lang {
+    match key {
+        2 => Lang.Ar,
+        _ => Lang.En,
+    }
+}
+
+/// Such as "mr".
+pub fn lang_code(lang: Lang) -> str {
+    match lang {
+        .En => "en",
+        .Ar => "ar",
+    }
+}
+
+/// What its speakers call it.
+pub fn lang_name(lang: Lang) -> str {
+    match lang {
+        .En => "English",
+        .Ar => "العربية",
+    }
+}
+
+/// For `v.language`: the code, and which way it is written.
+pub fn lang_tag(lang: Lang) -> str {
+    match lang {
+        .En => "en ltr",
+        .Ar => "ar rtl",
+    }
+}
+
+/// The best of these for what a person asked for: a code, or a browser's "mr-IN,mr;q=0.9,en;q=0.8".
+/// The first language if there is none.
+pub fn lang_pick(wanted: str) -> Lang {
+    let codes = [lang_code(l) for l in lang_all()]
+    lang_all()[platelix.pick_language(codes, wanted)].clone()
+}
+
+pub fn format_number(lang: Lang, n: i64) -> str { platelix.format_number(n, numerals(lang)) }
+
+priv fn numerals(lang: Lang) -> platelix.Numerals {
+    match lang {
+        .En => platelix.Numerals { zero: 48, sep: ",", first: 3, rest: 3, least: 1, minus: "-" },
+        .Ar => platelix.Numerals { zero: 48, sep: ",", first: 3, rest: 3, least: 1, minus: "‎-" },
+    }
+}
+
+pub fn format_date(lang: Lang, day: platelix.Date) -> str {
+    platelix.format_date(day, numerals(lang), long_style(lang))
+}
+
+priv fn long_style(lang: Lang) -> platelix.DateStyle {
+    match lang {
+        .En => platelix.DateStyle { pattern: "{name} {d}, {y}", months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] },
+        .Ar => platelix.DateStyle { pattern: "{d} {name} {y}", months: ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"] },
+    }
+}
+
+pub fn format_short_date(lang: Lang, day: platelix.Date) -> str {
+    platelix.format_date(day, numerals(lang), short_style(lang))
+}
+
+priv fn short_style(lang: Lang) -> platelix.DateStyle {
+    match lang {
+        .En => platelix.DateStyle { pattern: "{name} {d}, {y}", months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] },
+        .Ar => platelix.DateStyle { pattern: "{dd}‏/{mm}‏/{y}", months: [] },
+    }
+}
+
+/// For [[platelix.DateWords]]: the names of months and days, and how a date is typed.
+pub fn lang_calendar(lang: Lang) -> platelix.Calendar {
+    let long = long_style(lang)
+    match lang {
+        .En => platelix.Calendar { numerals: numerals(lang), typed: "{mm}/{dd}/{y}", title: platelix.DateStyle { pattern: "{name} {y}", months: long.months.clone() }, full: platelix.DateStyle { pattern: "{weekday}, {name} {d}, {y}", months: long.months.clone() }, days: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], short_days: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], first: 0 },
+        .Ar => platelix.Calendar { numerals: numerals(lang), typed: "{dd}/{mm}/{y}", title: platelix.DateStyle { pattern: "{name} {y}", months: long.months.clone() }, full: platelix.DateStyle { pattern: "{weekday}، {d} {name} {y}", months: long.months.clone() }, days: ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"], short_days: ["ح", "ن", "ث", "ر", "خ", "ج", "س"], first: 6 },
+    }
+}
+
+/// "Order desk"
+pub fn title(lang: Lang) -> str {
+    match lang {
+        .En => "Order desk",
+        .Ar => "مكتب الطلبات",
+    }
+}
+
+/// "Language"
+pub fn language(lang: Lang) -> str {
+    match lang {
+        .En => "Language",
+        .Ar => "اللغة",
+    }
+}
+
+/// "Deliver on"
+pub fn due(lang: Lang) -> str {
+    match lang {
+        .En => "Deliver on",
+        .Ar => "موعد التسليم",
+    }
+}
+
+/// "Choose a date"
+pub fn choose(lang: Lang) -> str {
+    match lang {
+        .En => "Choose a date",
+        .Ar => "اختر تاريخًا",
+    }
+}
+
+/// "Previous month"
+pub fn earlier(lang: Lang) -> str {
+    match lang {
+        .En => "Previous month",
+        .Ar => "الشهر السابق",
+    }
+}
+
+/// "Next month"
+pub fn later(lang: Lang) -> str {
+    match lang {
+        .En => "Next month",
+        .Ar => "الشهر التالي",
+    }
+}
+
+/// "Write a date like {date}."
+pub fn wrong(lang: Lang, date: str) -> str {
+    match lang {
+        .En => "Write a date like ${date}.",
+        .Ar => "اكتب تاريخًا مثل \u{2068}${date}\u{2069}.",
+    }
+}
+
+/// "We cannot deliver then. The nearest date is {date}."
+pub fn outside(lang: Lang, date: str) -> str {
+    match lang {
+        .En => "We cannot deliver then. The nearest date is ${date}.",
+        .Ar => "لا يمكننا التسليم حينها. أقرب تاريخ هو \u{2068}${date}\u{2069}.",
+    }
+}
+
+/// "Choose a delivery date."
+pub fn needed(lang: Lang) -> str {
+    match lang {
+        .En => "Choose a delivery date.",
+        .Ar => "اختر تاريخ التسليم.",
+    }
+}
+
+/// "Send order"
+pub fn send(lang: Lang) -> str {
+    match lang {
+        .En => "Send order",
+        .Ar => "إرسال الطلب",
+    }
+}
+
+/// "Ordered for {day:date}"
+pub fn sent(lang: Lang, day: platelix.Date) -> str {
+    match lang {
+        .En => "Ordered for ${format_date(lang, day)}",
+        .Ar => "تم الطلب ليوم ${format_date(lang, day)}",
+    }
+}
+
+/// "Deliver to"
+pub fn places(lang: Lang) -> str {
+    match lang {
+        .En => "Deliver to",
+        .Ar => "التسليم إلى",
+    }
+}
+
+/// "To: {name}"
+pub fn place(lang: Lang, name: str) -> str {
+    match lang {
+        .En => "To: ${name}",
+        .Ar => "إلى: \u{2068}${name}\u{2069}",
+    }
+}
+
+/// "Offices"
+pub fn offices(lang: Lang) -> str {
+    match lang {
+        .En => "Offices",
+        .Ar => "المكاتب",
+    }
+}
+
+/// "Pune"
+pub fn pune(lang: Lang) -> str {
+    match lang {
+        .En => "Pune",
+        .Ar => "بونه",
+    }
+}
+
+/// "Cairo"
+pub fn cairo(lang: Lang) -> str {
+    match lang {
+        .En => "Cairo",
+        .Ar => "القاهرة",
+    }
+}
+
+/// "Warehouse"
+pub fn warehouse(lang: Lang) -> str {
+    match lang {
+        .En => "Warehouse",
+        .Ar => "المستودع",
+    }
+}
+
+/// "Items"
+pub fn items(lang: Lang) -> str {
+    match lang {
+        .En => "Items",
+        .Ar => "الأصناف",
+    }
+}
+
+/// "Item"
+pub fn item(lang: Lang) -> str {
+    match lang {
+        .En => "Item",
+        .Ar => "الصنف",
+    }
+}
+
+/// "Amount"
+pub fn amount(lang: Lang) -> str {
+    match lang {
+        .En => "Amount",
+        .Ar => "الكمية",
+    }
+}
+
+/// "Price"
+pub fn price(lang: Lang) -> str {
+    match lang {
+        .En => "Price",
+        .Ar => "السعر",
+    }
+}
+
+/// "Desk"
+pub fn desk(lang: Lang) -> str {
+    match lang {
+        .En => "Desk",
+        .Ar => "مكتب",
+    }
+}
+
+/// "Chair"
+pub fn chair(lang: Lang) -> str {
+    match lang {
+        .En => "Chair",
+        .Ar => "كرسي",
+    }
+}
+
+/// "Lamp"
+pub fn lamp(lang: Lang) -> str {
+    match lang {
+        .En => "Lamp",
+        .Ar => "مصباح",
+    }
+}
+
+/// "Write a whole number."
+pub fn number(lang: Lang) -> str {
+    match lang {
+        .En => "Write a whole number.",
+        .Ar => "اكتب عددًا صحيحًا.",
+    }
+}
+
+/// "Total: {sum:number}"
+pub fn total(lang: Lang, sum: i64) -> str {
+    match lang {
+        .En => "Total: ${format_number(lang, sum)}",
+        .Ar => "المجموع: ${format_number(lang, sum)}",
+    }
+}

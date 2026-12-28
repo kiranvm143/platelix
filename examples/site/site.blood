@@ -1,0 +1,92 @@
+namespace site
+
+/// One note, from `content.json`.
+@derive(std.Json)
+pub struct Note {
+    pub id: str
+    pub title: str
+    pub lang: str
+    pub text: str
+}
+
+pub struct State {
+    pub at: platelix.Route
+    pub notes: Vec<Note>
+    pub claps: platelix.Signal<u64>
+}
+
+/// Which pages there are, and what each of them needs. A page carries its own notes only.
+pub fn site(content: str) -> platelix.Site {
+    let site = platelix.Site.new("https://example.org")
+    let notes = notes_in(content)
+    site.page("/", std.json.encode([Note { id: n.id.clone(), title: n.title.clone(), lang: n.lang.clone(), text: "" } for n in notes]))
+    for n in notes {
+        let own: Vec<Note> = [n.clone()]
+        site.page(address_of(n), std.json.encode(own))
+    }
+    site.plain_page("/about", "")
+    site.plain_page("/404", "")
+    site
+}
+
+fn notes_in(json: str) -> Vec<Note> { (try std.json.decode<Vec<Note>>(json)).ok() ?? [] }
+
+fn address_of(n: Note) -> str {
+    let out = "/notes/"
+    std.url.encode_component(mut out, n.id)
+    out
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let start = cx.start()
+    State { at: cx.route(start.address), notes: notes_in(start.data), claps: cx.signal(0) }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx => cx.arrive(mut s.at) }
+        v.language { s, r => if r.at(s.at, "/notes/*").is_some() && s.notes.len() == 1 { s.notes[0].lang.clone() } else { "en ltr" } }
+        v.title { s, r => title(s, mut r) }
+        v.meta("description") { s, r => if s.notes.len() == 1 { s.notes[0].text.clone() } else { "Notes from the hills." } }
+        v.nav { v =>
+            // Ordinary links: each page is a file, and brings what it needs.
+            v.a { v => v.attr("href", "/"); v.text("Notes") }
+            v.text(" ")
+            v.a { v => v.attr("href", "/about/"); v.text("About") }
+        }
+        v.h1 { v => v.show { s, r => title(s, mut r) } }
+        v.page({ s, r => r.at(s.at, "/") }) { v => list(mut v) }
+        v.page({ s, r => r.at(s.at, "/notes/:id") }) { v => note(mut v) }
+        v.page({ s, r => r.at(s.at, "/about") }) { v => v.p { v => v.text("Written on a hill near Pune. This page needs no script, and has none.") } }
+    }
+}
+
+fn title(s: State, mut r: platelix.Reader) -> str {
+    if r.at(s.at, "/").is_some() { return "Notes" }
+    if r.at(s.at, "/about").is_some() { return "About" }
+    if r.at(s.at, "/notes/:id").is_some() && s.notes.len() == 1 { s.notes[0].title.clone() } else { "No such page" }
+}
+
+fn list(mut v: platelix.View<State>) {
+    v.ul { v =>
+        v.each({ s, _ => [i for i in 0..s.notes.len()] }) { v, i =>
+            v.li { v =>
+                v.a { v =>
+                    v.bind("href") { s, _ => "${address_of(s.notes[i])}/" }
+                    v.show { s, _ => s.notes[i].title.clone() }
+                }
+            }
+        }
+    }
+}
+
+fn note(mut v: platelix.View<State>) {
+    v.when({ s, _ => s.notes.len() == 1 }) { v =>
+        v.p { v => v.show { s, _ => s.notes[0].text.clone() } }
+        v.button { v =>
+            v.attr("type", "button")
+            v.on_click { s, cx => cx.update(mut s.claps) { n => n += 1 } }
+            v.show { s, r => "Clap (${r.get(s.claps)})" }
+        }
+    }
+}

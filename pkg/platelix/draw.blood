@@ -1,0 +1,323 @@
+namespace platelix
+
+// Two-dimensional drawing. The calls have the names of the browser's own canvas, in small letters.
+
+const DRAW_SIZE: u8 = 1
+const DRAW_CLEAR: u8 = 2
+const DRAW_FILL_RECT: u8 = 3
+const DRAW_STROKE_RECT: u8 = 4
+const DRAW_BEGIN: u8 = 5
+const DRAW_CLOSE: u8 = 6
+const DRAW_MOVE: u8 = 7
+const DRAW_LINE: u8 = 8
+const DRAW_QUADRATIC: u8 = 9
+const DRAW_BEZIER: u8 = 10
+const DRAW_ARC: u8 = 11
+const DRAW_ELLIPSE: u8 = 12
+const DRAW_RECT: u8 = 13
+const DRAW_ROUND_RECT: u8 = 14
+const DRAW_FILL: u8 = 15
+const DRAW_STROKE: u8 = 16
+const DRAW_CLIP: u8 = 17
+const DRAW_SAVE: u8 = 18
+const DRAW_RESTORE: u8 = 19
+const DRAW_TRANSLATE: u8 = 20
+const DRAW_ROTATE: u8 = 21
+const DRAW_SCALE: u8 = 22
+const DRAW_TRANSFORM: u8 = 23
+const DRAW_FILL_STYLE: u8 = 24
+const DRAW_STROKE_STYLE: u8 = 25
+const DRAW_LINE_WIDTH: u8 = 26
+const DRAW_LINE_CAP: u8 = 27
+const DRAW_LINE_JOIN: u8 = 28
+const DRAW_LINE_DASH: u8 = 29
+const DRAW_ALPHA: u8 = 30
+const DRAW_BLEND: u8 = 31
+const DRAW_FONT: u8 = 32
+const DRAW_TEXT_ALIGN: u8 = 33
+const DRAW_TEXT_BASELINE: u8 = 34
+const DRAW_FILL_TEXT: u8 = 35
+const DRAW_STROKE_TEXT: u8 = 36
+const DRAW_SHADOW: u8 = 37
+const DRAW_LINEAR: u8 = 38
+const DRAW_RADIAL: u8 = 39
+const DRAW_IMAGE: u8 = 40
+const DRAW_IMAGE_PART: u8 = 41
+const DRAW_PIXELS: u8 = 42
+const DRAW_FILL_RECTS: u8 = 43
+const DRAW_LAYER: u8 = 44
+const DRAW_USE_LAYER: u8 = 45
+const DRAW_RESET: u8 = 46
+
+/// What draws in a [[View.canvas]]: `p` in its closure. Lengths are in the canvas's own units and
+/// angles in radians. Every drawing begins empty, with black, a line 1 wide and nothing moved or
+/// turned.
+pub struct Pen { priv p: Pack }
+
+/// A picture drawn from Blood. `width` and `height` are the units you draw in, whatever size it has
+/// on the page: CSS decides that (as wide as its place, if you say nothing), and the drawing is made
+/// to fit and sharp on any screen. `label` says in words what the picture shows, for everyone who
+/// cannot see it. It is drawn again when a signal that was read in `draw` changes.
+///
+/// `v.canvas("Sales by month", 640.0, 320.0, { s, r, p => p.fill_rect(0.0, 0.0, r.get(s.wide), 20.0) }) { _ => {} }`
+///
+/// The last closure is for attributes and for [[View.on_frame]], [[View.on_point]],
+/// [[View.on_still]] and [[View.on_trouble]]. `mount` needs the `widgets` of `platelix-draw.js`.
+pub fn View.canvas<S>(mut v: View<S>, label: str, width: f64, height: f64, draw: (S, mut Reader, mut Pen) -> (), body: (mut View<S>) -> ()) {
+    let outer = v.open_canvas(label, width, height)
+    body(mut v)
+    v.hand("canvas") { s, r =>
+        let p = Pen { p: Pack.new() }
+        draw(s, mut r, mut p)
+        p.p.done()
+    }
+    v.close_el(outer)
+}
+
+fn View.open_canvas<S>(mut v: View<S>, label: str, width: f64, height: f64) -> u32 {
+    let outer = v.open_el("canvas")
+    if v.mode is .Build {
+        // An empty label would leave some people with nothing.
+        assert label.len() > 0 && width > 0.0 && height > 0.0
+        v.attr("role", "img")
+        v.attr("aria-label", label)
+        v.attr("data-size", "$width $height")
+    }
+    outer
+}
+
+// --- what a canvas tells the app ---
+
+/// Runs when a finger, a pen or the mouse goes down on the canvas, moves over it or goes up;
+/// [[Cx.point]] says where. What can only be done so is out of reach by keyboard, so offer buttons
+/// for it too.
+pub fn View.on_point<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) {
+    v.attr("data-point", "")
+    v.on("point", run)
+}
+
+@derive(Copy, Eq)
+pub enum Pointing { Down, Move, Up }
+
+/// Where a pointer is, in the units of the drawing.
+@derive(Copy)
+pub struct Point {
+    pub x: f64
+    pub y: f64
+    pub what: Pointing
+    /// Pressed, so a move is a drag.
+    pub held: bool
+}
+
+/// In [[View.on_point]].
+pub fn Cx.point(cx: Cx) -> Point {
+    let all = cx.input().split(" ")
+    if all.len() != 4 { return Point { x: 0.0, y: 0.0, what: .Up, held: false } }
+    Point {
+        x: std.num.parse_f64(all[1]) ?? 0.0, y: std.num.parse_f64(all[2]) ?? 0.0,
+        what: match all[0] { "down" => .Down, "move" => .Move, _ => .Up }, held: all[3] == "1",
+    }
+}
+
+/// Runs at the start if this person has asked their system for less motion, and when that changes.
+/// Keep it: `cx.set(mut s.still, cx.still())`, and leave out what moves by itself while it holds.
+pub fn View.on_still<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("still", run) }
+
+/// In [[View.on_still]]: this person wants less motion.
+pub fn Cx.still(cx: Cx) -> bool { cx.input() == "true" }
+
+/// Runs when something cannot be drawn, once for each: an image that does not load, a mistake in a
+/// shader, a browser without WebGL 2. `cx.input()` says what, for you and not for
+/// the person. The console has it too.
+pub fn View.on_trouble<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("trouble", run) }
+
+// --- shapes ---
+
+/// Make this part see-through again.
+pub fn Pen.clear_rect(mut p: Pen, x: f64, y: f64, width: f64, height: f64) { p.p.op(DRAW_CLEAR, [x, y, width, height]) }
+
+/// A filled rectangle.
+pub fn Pen.fill_rect(mut p: Pen, x: f64, y: f64, width: f64, height: f64) { p.p.op(DRAW_FILL_RECT, [x, y, width, height]) }
+
+/// The outline of a rectangle.
+pub fn Pen.stroke_rect(mut p: Pen, x: f64, y: f64, width: f64, height: f64) { p.p.op(DRAW_STROKE_RECT, [x, y, width, height]) }
+
+/// Many filled rectangles of one colour, four numbers for each: quicker than one by one.
+pub fn Pen.fill_rects(mut p: Pen, all: Vec<f64>) {
+    assert all.len() % 4 == 0
+    p.p.op(DRAW_FILL_RECTS, [])
+    p.p.list(all)
+}
+
+/// Begin a path. Then add to it, and end with [[Pen.fill]], [[Pen.stroke]] or both.
+pub fn Pen.begin_path(mut p: Pen) { p.p.op(DRAW_BEGIN, []) }
+
+/// Go back to where this part of the path began.
+pub fn Pen.close_path(mut p: Pen) { p.p.op(DRAW_CLOSE, []) }
+
+/// Go on from here, without a line.
+pub fn Pen.move_to(mut p: Pen, x: f64, y: f64) { p.p.op(DRAW_MOVE, [x, y]) }
+
+/// A straight line to here.
+pub fn Pen.line_to(mut p: Pen, x: f64, y: f64) { p.p.op(DRAW_LINE, [x, y]) }
+
+/// A curve to `x`, `y` that bends towards one point.
+pub fn Pen.quadratic_curve_to(mut p: Pen, cx: f64, cy: f64, x: f64, y: f64) { p.p.op(DRAW_QUADRATIC, [cx, cy, x, y]) }
+
+/// A curve to `x`, `y` that bends towards two points.
+pub fn Pen.bezier_curve_to(mut p: Pen, ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64) { p.p.op(DRAW_BEZIER, [ax, ay, bx, by, x, y]) }
+
+/// Part of a circle, clockwise from `start` to `end`. To go the other way, give an `end` before `start`.
+pub fn Pen.arc(mut p: Pen, x: f64, y: f64, radius: f64, start: f64, end: f64) { p.p.op(DRAW_ARC, [x, y, radius, start, end]) }
+
+/// Part of an ellipse whose axes are turned by `turn`.
+pub fn Pen.ellipse(mut p: Pen, x: f64, y: f64, radius_x: f64, radius_y: f64, turn: f64, start: f64, end: f64) { p.p.op(DRAW_ELLIPSE, [x, y, radius_x, radius_y, turn, start, end]) }
+
+/// Add a rectangle to the path.
+pub fn Pen.rect(mut p: Pen, x: f64, y: f64, width: f64, height: f64) { p.p.op(DRAW_RECT, [x, y, width, height]) }
+
+/// Add a rectangle with round corners to the path.
+pub fn Pen.round_rect(mut p: Pen, x: f64, y: f64, width: f64, height: f64, radius: f64) { p.p.op(DRAW_ROUND_RECT, [x, y, width, height, radius]) }
+
+/// A whole circle, filled. The same as a path with one `arc`.
+pub fn Pen.fill_circle(mut p: Pen, x: f64, y: f64, radius: f64) {
+    p.begin_path()
+    p.arc(x, y, radius, 0.0, 6.283185307179586)
+    p.fill()
+}
+
+/// Fill the path.
+pub fn Pen.fill(mut p: Pen) { p.p.op(DRAW_FILL, []) }
+
+/// Draw a line along the path.
+pub fn Pen.stroke(mut p: Pen) { p.p.op(DRAW_STROKE, []) }
+
+/// From here on, draw only inside the path. Put it in a [[Pen.with]] to end that.
+pub fn Pen.clip(mut p: Pen) { p.p.op(DRAW_CLIP, []) }
+
+// --- colours and lines ---
+
+/// Fill with any CSS colour: `"#c3152d"`, `"rgb(195 21 45 / 50%)"`, `"tomato"`.
+pub fn Pen.fill_style(mut p: Pen, color: str) { p.p.named(DRAW_FILL_STYLE, color, []) }
+
+/// The colour of lines.
+pub fn Pen.stroke_style(mut p: Pen, color: str) { p.p.named(DRAW_STROKE_STYLE, color, []) }
+
+/// Fill with colours that run from one point to another. Each stop is a place from 0 to 1 and a colour.
+pub fn Pen.fill_linear(mut p: Pen, x0: f64, y0: f64, x1: f64, y1: f64, stops: Vec<(f64, str)>) {
+    p.p.op(DRAW_LINEAR, [x0, y0, x1, y1])
+    p.p.stops(stops)
+}
+
+/// Fill with colours that run out from a point.
+pub fn Pen.fill_radial(mut p: Pen, x: f64, y: f64, radius: f64, stops: Vec<(f64, str)>) {
+    p.p.op(DRAW_RADIAL, [x, y, radius])
+    p.p.stops(stops)
+}
+
+priv fn Pack.stops(mut p: Pack, stops: Vec<(f64, str)>) {
+    p.bits(stops.len().to_u32())
+    for s in stops {
+        p.num(s.0)
+        p.str(s.1)
+    }
+}
+
+/// How wide lines are.
+pub fn Pen.line_width(mut p: Pen, width: f64) { p.p.op(DRAW_LINE_WIDTH, [width]) }
+
+/// How lines end: `"butt"`, `"round"` or `"square"`.
+pub fn Pen.line_cap(mut p: Pen, cap: str) { p.p.named(DRAW_LINE_CAP, cap, []) }
+
+/// How lines meet: `"miter"`, `"round"` or `"bevel"`.
+pub fn Pen.line_join(mut p: Pen, join: str) { p.p.named(DRAW_LINE_JOIN, join, []) }
+
+/// Dashes: the length of a dash, of a gap, and so on. An empty list for a whole line.
+pub fn Pen.line_dash(mut p: Pen, all: Vec<f64>) {
+    p.p.op(DRAW_LINE_DASH, [])
+    p.p.list(all)
+}
+
+/// How solid all that follows is, from 0 to 1.
+pub fn Pen.alpha(mut p: Pen, alpha: f64) { p.p.op(DRAW_ALPHA, [alpha]) }
+
+/// How new colours meet those below: `"source-over"`, `"multiply"`, `"screen"`, `"lighter"`, `"destination-out"` and the others of the canvas.
+pub fn Pen.blend(mut p: Pen, how: str) { p.p.named(DRAW_BLEND, how, []) }
+
+/// A shadow under all that follows. `""` as the colour for none.
+pub fn Pen.shadow(mut p: Pen, color: str, blur: f64, x: f64, y: f64) { p.p.named(DRAW_SHADOW, color, [blur, x, y]) }
+
+// --- text and pictures ---
+
+/// A CSS font, with its size in the units of the drawing: `"bold 16px system-ui"`.
+pub fn Pen.font(mut p: Pen, font: str) { p.p.named(DRAW_FONT, font, []) }
+
+/// Where `x` is in the text: `"start"`, `"center"`, `"end"`, `"left"` or `"right"`.
+pub fn Pen.text_align(mut p: Pen, align: str) { p.p.named(DRAW_TEXT_ALIGN, align, []) }
+
+/// Where `y` is in the text: `"alphabetic"`, `"middle"`, `"top"` or `"bottom"`.
+pub fn Pen.text_baseline(mut p: Pen, line: str) { p.p.named(DRAW_TEXT_BASELINE, line, []) }
+
+/// Write a text.
+pub fn Pen.fill_text(mut p: Pen, text: str, x: f64, y: f64) { p.p.named(DRAW_FILL_TEXT, text, [x, y]) }
+
+/// The outline of a text.
+pub fn Pen.stroke_text(mut p: Pen, text: str, x: f64, y: f64) { p.p.named(DRAW_STROKE_TEXT, text, [x, y]) }
+
+/// An image from an address. It shows once it has loaded, and is loaded once.
+pub fn Pen.draw_image(mut p: Pen, url: str, x: f64, y: f64, width: f64, height: f64) { p.p.named(DRAW_IMAGE, url, [x, y, width, height]) }
+
+/// Part of an image, such as one figure of a sheet: `from` is x, y, width and height in the
+/// image's own pixels, and `to` is the same on the canvas.
+pub fn Pen.draw_image_part(mut p: Pen, url: str, from: (f64, f64, f64, f64), to: (f64, f64, f64, f64)) {
+    p.p.named(DRAW_IMAGE_PART, url, [from.0, from.1, from.2, from.3, to.0, to.1, to.2, to.3])
+}
+
+/// A picture made of `columns` times `rows` pixels, four bytes for each: red, green, blue and how
+/// solid it is.
+pub fn Pen.pixels(mut p: Pen, x: f64, y: f64, width: f64, height: f64, columns: u32, rows: u32, rgba: Vec<u8>) {
+    assert rgba.len() == columns.to_u64() * rows.to_u64() * 4
+    p.p.op(DRAW_PIXELS, [x, y, width, height, columns.to_f64(), rows.to_f64()])
+    p.p.data(rgba)
+}
+
+/// Draw something once and use it many times, with [[Pen.use_layer]]: a map under moving things,
+/// or one tree of a wood. The browser keeps the layer until what is in it, its size or its name
+/// changes.
+pub fn Pen.layer(mut p: Pen, name: str, width: f64, height: f64, draw: (mut Pen) -> ()) {
+    let within = Pen { p: Pack.new() }
+    draw(mut within)
+    p.p.named(DRAW_LAYER, name, [width, height])
+    p.p.str(within.p.done())
+}
+
+/// Put a [[Pen.layer]] here.
+pub fn Pen.use_layer(mut p: Pen, name: str, x: f64, y: f64, width: f64, height: f64) { p.p.named(DRAW_USE_LAYER, name, [x, y, width, height]) }
+
+// --- moving and turning ---
+
+/// Whatever `draw` moves, turns, colours or clips is undone after it.
+pub fn Pen.with(mut p: Pen, draw: (mut Pen) -> ()) {
+    p.p.op(DRAW_SAVE, [])
+    draw(mut p)
+    p.p.op(DRAW_RESTORE, [])
+}
+
+/// Move all that follows.
+pub fn Pen.translate(mut p: Pen, x: f64, y: f64) { p.p.op(DRAW_TRANSLATE, [x, y]) }
+
+/// Turn all that follows, clockwise around the current origin.
+pub fn Pen.rotate(mut p: Pen, angle: f64) { p.p.op(DRAW_ROTATE, [angle]) }
+
+/// Stretch all that follows.
+pub fn Pen.scale(mut p: Pen, x: f64, y: f64) { p.p.op(DRAW_SCALE, [x, y]) }
+
+/// Any other change of the plane, as the six numbers of a CSS `matrix()`.
+pub fn Pen.transform(mut p: Pen, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) { p.p.op(DRAW_TRANSFORM, [a, b, c, d, e, f]) }
+
+/// Undo every move, turn and stretch.
+pub fn Pen.reset_transform(mut p: Pen) { p.p.op(DRAW_RESET, []) }
+
+/// Draw in other units from here on: this wide and this high, for a drawing whose own size changes.
+/// Put it first.
+pub fn Pen.size(mut p: Pen, width: f64, height: f64) { p.p.op(DRAW_SIZE, [width, height]) }

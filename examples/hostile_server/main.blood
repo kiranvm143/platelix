@@ -3,6 +3,13 @@ namespace hostile_server
 pub fn main() fails { std.sys.IoError, std.Malformed } {
     provide { std.sys.Host } {
         let data = std.sys.Fs.read_text(std.os.args()[0])?
+        if std.os.args().len() > 1 {
+            // What the build reads.
+            let site = platelix.Site.new("")
+            site.page("/", data)
+            std.sys.Stdio.write_out(platelix.render_site(site, hostile.init, hostile.app))?
+            return
+        }
         let html = platelix.render_with(hostile.init, data, hostile.app)
         std.sys.Stdio.write_out("<div id=\"app\">$html</div>${platelix.data_script(data)}")?
     }

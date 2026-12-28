@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { relative } from "node:path";
 import { dev } from "./dev.mjs";
-import { Stop, build, create, findRoot, findings, print, test } from "./project.mjs";
+import { Stop, build, create, findRoot, findings, print, test, trusted } from "./project.mjs";
 
 const HELP = `platelix new NAME       make a project in a new folder
 platelix dev [PORT]     run it, and reload when a file changes
@@ -30,7 +30,7 @@ try {
     case "check": {
       const found = await findings(findRoot());
       if (arg === "--json") {
-        console.log(JSON.stringify({ ok: !found.length, findings: found }, null, 1));
+        console.log(JSON.stringify({ ok: !found.length, findings: found, trusted_html: await trusted(findRoot()) }, null, 1));
         if (found.length) process.exitCode = 1;
         break;
       }
@@ -45,7 +45,7 @@ try {
       break;
     }
     case "build": {
-      const dist = await build(findRoot());
+      const dist = await build(findRoot(), console.log);
       console.log(`Wrote ${relative(process.cwd(), dist) || "."}/`);
       break;
     }

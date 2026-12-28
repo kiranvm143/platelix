@@ -1,0 +1,208 @@
+namespace platelix
+
+// HTML from text. Everywhere else in Platelix, text is only text. Here it is not, so the one way
+// to get past the check has a name that a reviewer can search for.
+
+const OP_HTML: u8 = 101     // id, string        "+" if it was cleaned or "-", and the HTML
+
+/// HTML that may go on the page with [[View.trusted_html]]. Only [[clean_html]] and
+/// [[trust_html_dangerously]] make one.
+@derive(Eq)
+pub struct TrustedHtml {
+    priv text: str
+    priv cleaned: bool
+}
+
+/// Keep the plain formatting of HTML that someone else wrote, such as a comment: paragraphs, headings
+/// from `h2` down, lists, quotes, code, emphasis and links. All else is dropped: other
+/// elements, every attribute but a link's address, and any address that is not `http`, `https`, `mailto`, or on this
+/// site. What comes out is written afresh, so nothing that was not understood gets through.
+pub fn clean_html(text: str) -> TrustedHtml {
+    let (out, _) = rewrite_html(text, false)
+    TrustedHtml { text: move out, cleaned: true }
+}
+
+/// Take HTML as it is. **Whoever wrote it can do on this page nearly all that you can**, so never pass
+/// text that came from a person, a request or another site; [[clean_html]] is for that. It is for HTML
+/// that your own build or server made, such as highlighted code. Scripts, frames, style sheets, `on...` attributes and
+/// `javascript:` addresses are taken out all the same, but forms, images and look-alike pages are not.
+pub fn trust_html_dangerously(move text: str) -> TrustedHtml { TrustedHtml { text: move text, cleaned: false } }
+
+/// An element called `tag` that holds HTML: `v.trusted_html("div") { s, r => platelix.clean_html(r.get(s.comment)) }`.
+/// Handlers and bindings cannot be put inside it. A server prints it too, but leaves out, for the
+/// browser to add, HTML from [[trust_html_dangerously]] in which it finds anything besides ordinary content.
+pub fn View.trusted_html<S>(mut v: View<S>, tag: str, read: (S, mut Reader) -> TrustedHtml) {
+    // Such as a <style>, whose text is not read as HTML.
+    assert is_plain(tag, true) && !stands_alone(tag)
+    let outer = v.open_el(tag)
+    let node = if v.mode is .Build { v.named_element() } else { 0 }
+    let at = v.slot(node)
+    let fresh = v.refresh(at) { s, r =>
+        let h = read(s, mut r)
+        "${if h.cleaned { "+" } else { "-" }}${h.text}"
+    }
+    if fresh {
+        v.ops.id(OP_HTML, v.scopes[v.scope.to_u64()].slots[at].node)
+        v.push_last(at)
+    }
+    v.close_el(outer)
+}
+
+/// What a server prints for the text of an `OP_HTML`.
+fn server_html(marked: str) -> str {
+    if marked.starts_with("+") { return marked[1..].clone() }
+    let (out, whole) = rewrite_html(marked[1..].clone(), true)
+    if whole { out } else { "" }
+}
+
+/// Elements whose contents are not HTML, or not shown. They go with all that is in them.
+priv fn is_dark(tag: str) -> bool {
+    let all: Vec<str> = ["script", "style", "title", "textarea", "iframe", "noscript", "noembed", "noframes", "template", "svg", "math", "xmp", "plaintext", "object", "select"]
+    all.contains(tag)
+}
+
+priv fn is_plain(tag: str, wide: bool) -> bool {
+    let all: Vec<str> = ["a", "abbr", "b", "blockquote", "br", "code", "dd", "del", "dl", "dt", "em", "h2", "h3", "h4", "h5", "h6", "hr", "i", "ins", "kbd", "li", "mark", "ol", "p", "pre", "q", "s", "small", "strong", "sub", "sup", "u", "ul"]
+    if all.contains(tag) { return true }
+    let more: Vec<str> = ["article", "aside", "caption", "cite", "col", "colgroup", "details", "div", "figcaption", "figure", "footer", "h1", "header", "img", "nav", "picture", "samp", "section", "source", "span", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "time", "tr", "var", "wbr"]
+    wide && more.contains(tag)
+}
+
+priv fn stands_alone(tag: str) -> bool { tag == "br" || tag == "hr" || tag == "img" || tag == "wbr" || tag == "col" || tag == "source" }
+
+priv fn is_letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+priv fn is_gap(c: u8) -> bool { c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == 12 }
+
+/// Deeper than this, elements are dropped and their contents kept.
+const DEEPEST: u64 = 64
+
+/// Read HTML loosely and write it strictly. The second answer is whether nothing was left out.
+priv fn rewrite_html(text: str, wide: bool) -> (str, bool) {
+    let out = ""
+    let whole = true
+    let open: Vec<str> = []
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        if text.byte(i) != '<' {
+            let from = i
+            while i < n && text.byte(i) != '<' { i += 1 }
+            // Entities stay as they are: they can only ever stand for text.
+            out.push(text[from..i].clone().replace("\u{0}", "").replace(">", "&gt;"))
+            continue
+        }
+        if text[i..].starts_with("<!--") {
+            whole = false
+            i = std.num.min(n, i + 7 + (text[i + 4..].find("-->") ?? n))
+            continue
+        }
+        let ends = i + 1 < n && text.byte(i + 1) == '/'
+        let at = if ends { i + 2 } else { i + 1 }
+        if at >= n || !is_letter(text.byte(at)) {
+            out.push("&lt;")
+            whole = false
+            i += 1
+            continue
+        }
+        let from = at
+        while at < n && !is_gap(text.byte(at)) && text.byte(at) != '>' && text.byte(at) != '/' { at += 1 }
+        let tag = std.text.ascii_lower_str(text[from..at].clone())
+        let plain = is_plain(tag, wide)
+        let attrs = ""
+        // To the end of the tag, over its attributes.
+        loop {
+            while at < n && (is_gap(text.byte(at)) || text.byte(at) == '/') { at += 1 }
+            if at >= n || text.byte(at) == '>' { break }
+            let start = at
+            // As a browser does, take a "=" that comes first as part of the name.
+            at += 1
+            while at < n && !is_gap(text.byte(at)) && text.byte(at) != '>' && text.byte(at) != '/' && text.byte(at) != '=' { at += 1 }
+            let name = std.text.ascii_lower_str(text[start..at].clone())
+            let value = ""
+            let after = at
+            while after < n && is_gap(text.byte(after)) { after += 1 }
+            if after < n && text.byte(after) == '=' {
+                at = after + 1
+                while at < n && is_gap(text.byte(at)) { at += 1 }
+                if at < n && (text.byte(at) == '"' || text.byte(at) == '\'') {
+                    let mark = text.byte(at)
+                    let first = at + 1
+                    at = first
+                    while at < n && text.byte(at) != mark { at += 1 }
+                    value = text[first..at].clone()
+                    if at < n { at += 1 }
+                } else {
+                    let first = at
+                    while at < n && !is_gap(text.byte(at)) && text.byte(at) != '>' { at += 1 }
+                    value = text[first..at].clone()
+                }
+            }
+            if ends || !plain { continue }
+            // Only these few entities are read. With any other, the text is not what it seems.
+            let said = value.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+            let kept = if wide { !value.replace("&amp;", "").replace("&quot;", "").replace("&#39;", "").replace("&lt;", "").replace("&gt;", "").contains("&") && name != "style" && dom_safe_attr(tag, name, said) } else { tag == "a" && name == "href" && is_plain_address(said) }
+            if kept && !attrs.contains(" $name=") { ssr_write_attr(name, said, mut attrs) } else { whole = false }
+        }
+        // It breaks off inside a tag.
+        if at >= n {
+            whole = false
+            break
+        }
+        i = at + 1
+        if !plain {
+            whole = false
+            if is_dark(tag) && !ends {
+                let rest = std.text.ascii_lower_str(text[i..].clone())
+                i = std.num.min(n, i + (rest.find("</$tag") ?? n))
+            }
+            continue
+        }
+        if ends {
+            if !open.contains(tag) {
+                whole = false
+                continue
+            }
+            while open.len() > 0 {
+                let last = open.pop() ?? ""
+                out.push("</$last>")
+                if last == tag { break }
+            }
+            continue
+        }
+        if stands_alone(tag) {
+            out.push("<$tag$attrs>")
+            continue
+        }
+        if open.len() >= DEEPEST {
+            whole = false
+            continue
+        }
+        if !wide && tag == "a" { attrs.push(" rel=\"nofollow noopener noreferrer\"") }
+        out.push("<$tag$attrs>")
+        open.push(tag)
+    }
+    while open.len() > 0 { out.push("</${open.pop() ?? ""}>") }
+    (out, whole)
+}
+
+/// An address that leads to a page or a letter and nowhere else. What is not known is refused.
+priv fn is_plain_address(url: str) -> bool {
+    for b in std.bytes.of_str(url) { if b <= ' ' || b == '\\' { return false } }
+    let low = std.text.ascii_lower_str(url)
+    if low.starts_with("https://") || low.starts_with("http://") || low.starts_with("mailto:") { return true }
+    (url.starts_with("/") && !url.starts_with("//")) || url.starts_with("#") || url.starts_with("?")
+}
+
+/// The words in some HTML from [[rewrite_html]], for reading a page in a test.
+fn html_words(marked: str) -> str {
+    let out = ""
+    let inside = false
+    for c in marked[1..].clone().split("<") {
+        if inside {
+            out.push(c[std.num.min(c.len(), (c.find(">") ?? c.len()) + 1)..])
+        } else { out.push(c) }
+        inside = true
+    }
+    out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}

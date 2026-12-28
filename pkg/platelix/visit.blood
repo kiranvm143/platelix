@@ -1,0 +1,338 @@
+namespace platelix
+
+// Forms that work without JavaScript. Only a server uses this; none of it is in a browser build.
+
+/// What a form sent, in order. Names can repeat.
+pub struct Posted { priv all: Vec<(str, str)> }
+
+const MOST_FIELDS: u64 = 200
+
+/// Read the body of a post with the type `application/x-www-form-urlencoded`. `.None` if it is
+/// longer than `most` bytes, has more than 200 fields, or is not validly written. Stop reading
+/// from the connection at `most` too.
+pub fn read_form(body: str, most: u64) -> Option<Posted> {
+    if body.len() > most { return .None }
+    let all: Vec<(str, str)> = []
+    let at: u64 = 0
+    loop {
+        let p = try { std.url.next_param(body, mut at)? } catch {
+            std.NotFound { .. } => return .Some(Posted { all: move all }),
+            std.Malformed { .. } => return .None,
+        }
+        if all.len() == MOST_FIELDS { return .None }
+        // Forms send every line break as two characters, and the page has one.
+        all.push((p.key.clone(), p.value.replace("\r\n", "\n")))
+    }
+}
+
+/// What was sent as `name`, the first time, or "".
+pub fn Posted.value(p: Posted, name: str) -> str { p.nth(name, 0) ?? "" }
+
+fn Posted.nth(p: Posted, name: str, skip: u64) -> Option<str> {
+    let left = skip
+    for one in p.all {
+        if one.0 != name { continue }
+        if left == 0 { return .Some(one.1.clone()) }
+        left -= 1
+    }
+    .None
+}
+
+priv fn Posted.has(p: Posted, name: str, value: str) -> bool { p.all.any({ one => one.0 == name && one.1 == value }) }
+
+/// Did a post come from a page of this site? Give the request's `Sec-Fetch-Site`, `Origin` and
+/// `Host` headers, "" for one that is missing. Any site can have a visitor's browser send a form
+/// here, with their cookies, so refuse the post with status 403 when this is false. Behind a proxy,
+/// `host` is the name that people see in the address bar.
+pub fn same_origin(fetch_site: str, origin: str, host: str) -> bool {
+    if fetch_site.len() > 0 { return fetch_site == "same-origin" }
+    let from = std.text.ascii_lower_str(origin)
+    let rest = if from.starts_with("https://") { from[8..].clone() } else if from.starts_with("http://") { from[7..].clone() } else { "" }
+    rest.len() > 0 && rest == std.text.ascii_lower_str(host)
+}
+
+/// An app on the server, used by someone whose browser runs no JavaScript. It fills in what was
+/// sent and submits, so that the checks and the handlers of the app itself decide.
+pub struct Visit<S> {
+    priv v: View<S>
+    priv app: fn(mut View<S>) -> ()
+    priv dom: Dom
+    priv start: Start
+    priv asked: Vec<Request>
+    priv gone: str
+}
+
+/// Open the page the form is on. `data` is what [[start_data]] made.
+pub fn Visit.open<S: std.Storable>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> ()) -> Visit<S> {
+    let x = Visit<S> { v: View.with_data(init, data), app: app, dom: Dom.new(), start: start_of(data), asked: [], gone: "" }
+    x.v.mount { v => app(mut v) }
+    x.dom.apply(x.v.frame().view_of())
+    x.settle()
+    // What it loads as it starts is not what the form asks for.
+    x.asked.clear()
+    x.gone = ""
+    x
+}
+
+/// Fill in the form whose `method` is "post" and whose `action` is `action`, and submit it. Only
+/// controls that are on the page and not disabled are filled in, whatever else was sent, and a
+/// drop-down only with one of its options. False if there is no such form.
+///
+/// Browsers enforce `required`, `maxlength` and the like. This does not, and neither does someone
+/// who writes a post by hand, so an app has to check with [[Cx.check]].
+pub fn Visit.post<S: std.Storable>(mut x: Visit<S>, action: str, form: Posted) -> bool {
+    if x.form_at(action) == 0 { return false }
+    // Filling in one control can bring up others, so look again after each.
+    let done: Vec<str> = []
+    loop {
+        let seen: Map<str, u64> = Map.new()
+        let next: Option<(u32, str, u64)> = .None
+        for at in x.controls(action) {
+            let name = x.dom.get(at, "name") ?? ""
+            let kind = x.kind(at)
+            // Radio buttons and checkboxes are told apart by their value.
+            let one = if kind == "checkbox" || kind == "radio" { "$name=${x.value(at)}" } else { name.clone() }
+            let nth = seen.lookup(one) ?? 0
+            seen.insert(one.clone(), nth + 1)
+            let mark = "$nth $kind $one"
+            if done.contains(mark) { continue }
+            done.push(move mark)
+            next = .Some((at, name.clone(), nth))
+            break
+        }
+        let .Some(n) = next else { break }
+        x.enter(n.0, n.1, n.2, form)
+    }
+    let at = x.form_at(action)
+    if at == 0 { return true }
+    for b in x.controls_of(at, true) {
+        if x.kind(b) != "submit" { continue }
+        // A form whose button is disabled cannot be sent.
+        if x.dom.has(b, "disabled") { return true }
+        let name = x.dom.get(b, "name") ?? ""
+        if name.len() > 0 && form.has(name, x.value(b)) { x.fire(b, "click", x.value(b)) }
+        break
+    }
+    x.fire(at, "submit", "")
+    x.settle()
+    true
+}
+
+/// The request that the app sends next, if its checks have passed. It is the one it would send from
+/// a browser: have it handled as if it had come from there, checks and all, and call
+/// [[Visit.answer]].
+pub fn Visit.request<S: std.Storable>(x: Visit<S>) -> Option<Request> { if x.asked.is_empty() { .None } else { .Some(x.asked[0].clone()) } }
+
+/// What came of [[Visit.request]].
+pub fn Visit.answer<S: std.Storable>(mut x: Visit<S>, status: u32, body: str) {
+    let .Some(done) = x.asked.try_remove(0) else { return }
+    let tag = done.tag
+    for h in x.dom.replies {
+        if h.name == tag {
+            x.run(h.clone(), body, status)
+            x.settle()
+            return
+        }
+    }
+    let cut = tag.find(":") ?? return
+    for h in x.dom.replies {
+        if h.name == "${tag[..cut]}:*" {
+            x.run(h.clone(), "${tag[cut + 1..]}\n$body", status)
+            x.settle()
+            return
+        }
+    }
+}
+
+/// Where the app went with [[Cx.go]] or [[Cx.redirect]]: answer with status 303 and this as the
+/// `Location`. Always an address of this site.
+pub fn Visit.redirect<S: std.Storable>(x: Visit<S>) -> Option<str> { if x.gone.is_empty() { .None } else { .Some(x.gone.clone()) } }
+
+/// Is any control of the form in error, or is something wrong with the form as a whole?
+pub fn Visit.refused<S: std.Storable>(x: Visit<S>, action: str) -> bool {
+    let s = x.again(action)
+    s.problem.len() > 0 || s.form.any({ f => f.error.len() > 0 })
+}
+
+/// The data to show the form again with: what was typed, but no password, and what was wrong. Use it
+/// for [[render_page]] and [[data_script]]. The app takes it up with [[Cx.field_from]] and
+/// [[Cx.form_from]].
+pub fn Visit.data<S: std.Storable>(x: Visit<S>, action: str) -> str { std.json.encode(x.again(action)) }
+
+priv fn Visit.again<S: std.Storable>(x: Visit<S>, action: str) -> Start {
+    let out = Start { address: x.start.address.clone(), data: x.start.data.clone(), problem: "", form: [] }
+    let form = x.form_at(action)
+    if form == 0 { return out }
+    for at in x.controls_of(form, false) {
+        let name = x.dom.get(at, "name") ?? ""
+        let kind = x.kind(at)
+        if name.is_empty() || kind == "hidden" || kind == "file" || kind == "submit" { continue }
+        if (kind == "checkbox" || kind == "radio") && !x.dom.has(at, "checked") { continue }
+        let error = if (x.dom.get(at, "aria-invalid") ?? "") == "true" { x.said(x.dom.get(at, "aria-describedby") ?? "") } else { "" }
+        // A field that asks for a password can also be shown as text.
+        let secret = kind == "password" || (x.dom.get(at, "autocomplete") ?? "").contains("password")
+        out.form.push(StartField { name: move name, text: if secret { "" } else { x.value(at) }, error: move error })
+    }
+    for at in x.under(form) { if (x.dom.get(at, "role") ?? "") == "alert" { out.problem.push(dom_text_of(x.dom.nodes, at)) } }
+    out
+}
+
+/// The text of the elements with these ids.
+priv fn Visit.said<S: std.Storable>(x: Visit<S>, ids: str) -> str {
+    let out = ""
+    for id in ids.split(" ") {
+        for at in x.under(0) { if id.len() > 0 && (x.dom.get(at, "id") ?? "") == id { out.push(dom_text_of(x.dom.nodes, at)) } }
+    }
+    out
+}
+
+/// Every element below `at`, in page order.
+priv fn Visit.under<S: std.Storable>(x: Visit<S>, at: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let left: Vec<u32> = [at]
+    loop {
+        let one = left.pop() ?? break
+        if one != at && x.dom.nodes[one.to_u64()].kind == .Element { out.push(one) }
+        let inside = x.dom.nodes[one.to_u64()].children.clone()
+        for i in 0..inside.len() { left.push(inside[inside.len() - 1 - i]) }
+    }
+    out
+}
+
+/// The form with this action, or 0.
+priv fn Visit.form_at<S: std.Storable>(x: Visit<S>, action: str) -> u32 {
+    for at in x.under(0) {
+        if x.dom.nodes[at.to_u64()].text == "form" && std.text.ascii_lower_str(x.dom.get(at, "method") ?? "") == "post" && (x.dom.get(at, "action") ?? "") == action { return at }
+    }
+    0
+}
+
+/// The controls that can be filled in.
+priv fn Visit.controls<S: std.Storable>(x: Visit<S>, action: str) -> Vec<u32> {
+    let form = x.form_at(action)
+    if form == 0 { return [] }
+    x.controls_of(form, false).filter { at =>
+        let kind = x.kind(at)
+        x.dom.has(at, "name") && !x.dom.has(at, "disabled") && !x.dom.has(at, "readonly") && kind != "hidden" && kind != "file" && kind != "submit"
+    }
+}
+
+priv fn Visit.controls_of<S: std.Storable>(x: Visit<S>, form: u32, buttons: bool) -> Vec<u32> {
+    x.under(form).filter { at =>
+        let tag = x.dom.nodes[at.to_u64()].text
+        tag == "input" || tag == "textarea" || tag == "select" || (buttons && tag == "button")
+    }
+}
+
+/// "submit" for every kind of button that sends.
+priv fn Visit.kind<S: std.Storable>(x: Visit<S>, at: u32) -> str {
+    let kind = std.text.ascii_lower_str(x.dom.get(at, "type") ?? "")
+    if x.dom.nodes[at.to_u64()].text == "button" { return if kind.is_empty() { "submit" } else { kind } }
+    if x.dom.nodes[at.to_u64()].text != "input" { return x.dom.nodes[at.to_u64()].text.clone() }
+    if kind == "image" || kind == "button" || kind == "reset" { "submit" } else { kind }
+}
+
+priv fn Visit.value<S: std.Storable>(x: Visit<S>, at: u32) -> str {
+    let n = at.to_u64()
+    if x.dom.nodes[n].value is .Some(v) { return v.clone() }
+    let tag = x.dom.nodes[n].text
+    if tag == "textarea" { return dom_text_of(x.dom.nodes, at) }
+    if tag == "select" { return x.options(at).get(0) ?? "" }
+    let kind = x.kind(at)
+    x.dom.get(at, "value") ?? (if kind == "checkbox" || kind == "radio" { "on" } else { "" })
+}
+
+priv fn Visit.options<S: std.Storable>(x: Visit<S>, at: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in x.under(at) { if x.dom.nodes[o.to_u64()].text == "option" && !x.dom.has(o, "disabled") { out.push(dom_option_value(x.dom.nodes, o.to_u64())) } }
+    out
+}
+
+/// Put in one control what was sent for it, if that is a change.
+priv fn Visit.enter<S: std.Storable>(mut x: Visit<S>, at: u32, name: str, nth: u64, form: Posted) {
+    let n = at.to_u64()
+    let kind = x.kind(at)
+    if kind == "checkbox" || kind == "radio" {
+        let on = form.has(name, x.value(at))
+        if on == x.dom.has(at, "checked") || (kind == "radio" && !on) { return }
+        if kind == "radio" {
+            for other in x.under(0) {
+                if x.kind(other) == "radio" && (x.dom.get(other, "name") ?? "") == name { dom_unset(mut x.dom.nodes[other.to_u64()].attrs, "checked") }
+            }
+        }
+        if on { dom_set(mut x.dom.nodes[n].attrs, "checked", "") } else { dom_unset(mut x.dom.nodes[n].attrs, "checked") }
+        let input = if kind == "radio" { x.value(at) } else if on { "true" } else { "false" }
+        for event in ["click", "input", "change"] { x.fire(at, event, input) }
+    } else {
+        let .Some(text) = form.nth(name, nth) else { return }
+        if text == x.value(at) || (kind == "select" && !x.options(at).contains(text)) { return }
+        // One line cannot hold a line break, whatever was sent.
+        if kind != "textarea" && (text.contains("\n") || text.contains("\r")) { return }
+        x.dom.nodes[n].value = .Some(text.clone())
+        for event in ["input", "change"] { x.fire(at, event, text) }
+    }
+    x.settle()
+}
+
+/// Run the handlers for an event, from the inside out.
+priv fn Visit.fire<S: std.Storable>(mut x: Visit<S>, from: u32, event: str, input: str) {
+    let hooks: Vec<(u32, DomHook)> = []
+    let at = from
+    loop {
+        for h in x.dom.nodes[at.to_u64()].hooks { if h.name == event { hooks.push((at, h.clone())) } }
+        if at == 0 { break }
+        at = x.dom.nodes[at.to_u64()].parent
+    }
+    // An earlier handler may have taken this one's element away.
+    for h in hooks { if (x.dom.ids.lookup(h.1.id) ?? 0) == h.0 { x.run(h.1.clone(), input, 0) } }
+}
+
+priv fn Visit.run<S: std.Storable>(mut x: Visit<S>, h: DomHook, input: str, status: u32) {
+    visit_event(mut x.v, x.app, h, input, status)
+    x.dom.apply(x.v.frame().view_of())
+}
+
+priv fn visit_event<S: std.Storable>(mut v: View<S>, app: fn(mut View<S>) -> (), h: DomHook, input: str, status: u32) {
+    v.event(h.scope, h.slot, status, input) { v => app(mut v) }
+}
+
+/// Do what the app asked for, until it asks for nothing more.
+priv fn Visit.settle<S: std.Storable>(mut x: Visit<S>) {
+    let rounds: u64 = 0
+    while x.dom.asks.len() > 0 && rounds < 100 {
+        rounds += 1
+        let asks = std.mem.take(mut x.dom.asks)
+        for a in asks {
+            match a {
+                .Route { hook } => {
+                    let (path, query) = split_address(x.start.address)
+                    x.run(hook, "$path\n$query", 0)
+                }
+                .Fetch { tag, method, url, body } => {
+                    if method != "GET" { x.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: [] }) }
+                }
+                .Go { path, .. } => {
+                    let to = in_ascii(path)
+                    if local_address(to) { x.gone = to.clone() }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// An address may have any letters, and a header only these.
+fn in_ascii(path: str) -> str {
+    let out = ""
+    for c: u32 in path.chars() {
+        if c < 128 { out.push(std.text.from_scalar(c)) } else { std.url.encode_component(mut out, std.text.from_scalar(c)) }
+    }
+    out
+}
+
+/// Does it lead to this site, and can it stand in a header?
+fn local_address(path: str) -> bool {
+    if !path.starts_with("/") || path.starts_with("//") || path.contains("\\") { return false }
+    for b in std.bytes.of_str(path) { if b <= 32 || b >= 127 { return false } }
+    true
+}

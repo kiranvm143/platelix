@@ -76,6 +76,51 @@ impl Named for Toasts {
         n.add("$path.close", x.close)
     }
 }
+impl Named for Sounds {
+    fn name_in(x: Sounds, mut n: Names, path: str) {
+        n.add("$path.cues", x.cues)
+        n.add("$path.next", x.next)
+        n.add("$path.volume", x.volume)
+        n.add("$path.muted", x.muted)
+    }
+}
+impl Named for DatePicker {
+    fn name_in(x: DatePicker, mut n: Names, path: str) {
+        n.add("$path.text", x.text)
+        n.add("$path.day", x.day)
+        n.add("$path.error", x.error)
+        n.add("$path.open", x.open)
+        n.add("$path.at", x.at)
+        n.add("$path.today", x.today)
+        n.add("$path.least", x.least)
+        n.add("$path.most", x.most)
+        n.add("$path.words", x.words)
+    }
+}
+impl Named for Tree {
+    fn name_in(x: Tree, mut n: Names, path: str) {
+        n.add("$path.nodes", x.nodes)
+        n.add("$path.keys", x.keys)
+        n.add("$path.rows", x.rows)
+        n.add("$path.at", x.at)
+        n.add("$path.chosen", x.chosen)
+    }
+}
+impl Named for Grid {
+    fn name_in(x: Grid, mut n: Names, path: str) {
+        n.add("$path.at", x.at)
+        n.add("$path.editing", x.editing)
+        n.add("$path.inside", x.inside)
+    }
+}
+impl Named for Outbox {
+    fn name_in(x: Outbox, mut n: Names, path: str) {
+        n.add("$path.online", x.online)
+        n.add("$path.unsent", x.unsent)
+        n.add("$path.held", x.held)
+        n.add("$path.newer", x.newer)
+    }
+}
 impl Named for LongList {
     fn name_in(x: LongList, mut n: Names, path: str) {
         n.add("$path.moved", x.moved)
@@ -95,4 +140,7 @@ impl<K: Eq + std.Hash + std.Show, T: Named> Named for Map<K, T> {
 }
 impl<T: Named> Named for Parts<T> {
     fn name_in(x: Parts<T>, mut n: Names, path: str) { n.add(path, x.all) }
+}
+impl Named for Screen {
+    fn name_in(x: Screen, mut n: Names, path: str) { n.add(path, x.now) }
 }

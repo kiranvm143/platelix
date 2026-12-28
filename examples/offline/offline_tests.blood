@@ -1,0 +1,85 @@
+namespace offline
+
+const TEA: str = "[{\"id\":1,\"title\":\"Tea\",\"done\":false}]"
+
+fn opened() -> platelix.Page<State> needs { std.test.Asserts } {
+    let p = platelix.Page.open(init, app, "/")
+    p.answer(LIST, 200, TEA)
+    p
+}
+
+test "without a connection the list is there, and changes wait their turn" {
+    let p = opened()
+    p.go_offline()
+    p.expect("No connection.")
+    p.press("Tea")
+    p.fill("New task", "Milk")
+    p.press("Add")
+    p.expect("No connection. 2 changes wait.")
+    assert p.waiting().is_empty()
+
+    // Closed and opened again, still without one.
+    p.reopen(init)
+    assert p.items() == ["Tea Remove", "Milk Remove"] && p.ticked("Tea") && !p.ticked("Milk")
+    p.expect("No connection. 2 changes wait.")
+
+    // They go one at a time, in order.
+    p.go_online()
+    assert p.waiting().len() == 1 && p.waiting()[0].url == "$LIST/1"
+    p.answer("$LIST/1", 204, "")
+    p.answer(p.waiting()[0].url, 204, "")
+    p.answer(LIST, 200, "[{\"id\":1,\"title\":\"Tea\",\"done\":true},{\"id\":7,\"title\":\"Milk\",\"done\":false}]")
+    p.expect("Saved")
+    assert p.items() == ["Tea Remove", "Milk Remove"] && p.waiting().is_empty()
+}
+
+test "a refusal takes back that change and no other" {
+    let p = opened()
+    p.go_offline()
+    p.press("Tea")
+    p.fill("New task", "Milk")
+    p.press("Add")
+    p.reopen(init)
+    p.go_online()
+    p.answer("$LIST/1", 409, "")
+    p.expect("The server refused that change. It is as it was.")
+    assert !p.ticked("Tea") && p.items() == ["Tea Remove", "Milk Remove"]
+    assert p.unsent().len() == 1
+}
+
+test "a change that was sent stays, though the kept list is older" {
+    let p = opened()
+    p.go_offline()
+    p.press("Tea")
+    p.fill("New task", "Milk")
+    p.press("Add")
+    p.go_online()
+    p.answer("$LIST/1", 204, "")
+    p.go_offline()
+    p.reopen(init)
+    assert p.ticked("Tea") && p.items() == ["Tea Remove", "Milk Remove"]
+    p.expect("1 change waits.")
+}
+
+test "a busy server, and one that wants a new sign-in, lose nothing" {
+    let p = opened()
+    p.press("Tea")
+    p.answer("$LIST/1", 503, "")
+    assert p.ticked("Tea") && p.unsent().len() == 1
+    p.answer("$LIST/1", 401, "")
+    p.expect("Sign in again to save. 1 change waits.")
+    p.answer("$LIST/1", 204, "")
+    p.expect("Saved")
+}
+
+test "nothing stays after clearing" {
+    let p = opened()
+    p.go_offline()
+    p.press("Tea")
+    p.press("Clear this browser")
+    p.expect("Changes that were not sent will be lost.")
+    p.press("Remove it")
+    assert p.unsent().is_empty() && !p.ticked("Tea")
+    p.reopen(init)
+    p.expect("there is no copy of it here")
+}

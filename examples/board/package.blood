@@ -1,0 +1,10 @@
+/// A board of cards to drag, a drawing, and the browser around them.
+Package {
+    name: "board"
+    src: "."
+    entry: "board.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

@@ -1,0 +1,127 @@
+// What `platelix build` adds for an app that works without a connection: a service worker that keeps
+// the files of one version together, and a manifest, with which browsers offer to install the app.
+import { createHash } from "node:crypto";
+import { readFile, readdir, writeFile } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+
+/** Larger files, such as films, come from the server each time. */
+const LARGEST = 2e6;
+
+/** The files in `dir`, as a browser asks for them. */
+async function walk(dir, top = dir) {
+  const all = await Promise.all((await readdir(dir, { withFileTypes: true })).map((e) => {
+    const path = join(dir, e.name);
+    return e.isDirectory() ? walk(path, top) : [[new URL("/" + relative(top, path).split(sep).map(encodeURIComponent).join("/"), "http://x").pathname, path]];
+  }));
+  return all.flat().sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
+
+/** Does the app load `/offline.js`? */
+export async function wanted(pub) {
+  for (const [path, file] of await walk(pub)) if (/\.(m?js|html)$/.test(path) && /["']\/offline\.js["']/.test(await readFile(file, "utf8"))) return true;
+  return false;
+}
+
+const attr = (tag, name) => new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((x) => x !== undefined);
+
+/** Complete the folder `dir`, which holds everything else. `script` is the text of `offline.js`. */
+export async function installable(dir, script, name) {
+  const page = join(dir, "index.html");
+  let html = await readFile(page, "utf8");
+  const paths = new Set((await walk(dir)).map(([p]) => p));
+  if (!/<link\b[^>]*\brel=["']?manifest\b/i.test(html)) {
+    const title = /<title>([^<]*)<\/title>/i.exec(html)?.[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim() || name;
+    const icons = [["/icon.svg", "any", "image/svg+xml"], ["/icon-192.png", "192x192", "image/png"], ["/icon-512.png", "512x512", "image/png"]].filter(([p]) => paths.has(p));
+    await writeFile(join(dir, "app.webmanifest"), JSON.stringify({ name: title, short_name: title, id: "/", start_url: "/", scope: "/", display: "standalone", icons: icons.map(([src, sizes, type]) => ({ src, sizes, type })) }, null, 1) + "\n");
+    const link = `<link rel="manifest" href="/app.webmanifest">`, at = /<\/title>/i.exec(html) ?? /<meta\b[^>]*>/i.exec(html);
+    html = at ? html.slice(0, at.index + at[0].length) + link + html.slice(at.index + at[0].length) : link + html;
+    await writeFile(page, html);
+  }
+  if (!script.includes('const WORKER = "";')) throw new Error("offline.js is not from this version of Platelix.");
+  await writeFile(join(dir, "offline.js"), script.replace('const WORKER = "";', 'const WORKER = "/sw.js";'));
+
+  const files = {};
+  for (const [path, file] of await walk(dir)) {
+    const body = await readFile(file);
+    if (path === "/app.wasm" || body.length <= LARGEST) files[path] = createHash("sha256").update(body).digest("hex");
+  }
+  const server = ["/api/"];
+  for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) if (attr(tag, "name") === "platelix-server") server.push(...(attr(tag, "content") ?? "").split(/\s+/).filter(Boolean));
+  for (const p of server) if (!p.startsWith("/") || p === "/") throw new Error(`platelix-server in index.html: "${p}" is not the start of a path, such as /auth/.`);
+  const version = createHash("sha256").update(JSON.stringify([files, server, String(worker)])).digest("hex").slice(0, 16);
+  await writeFile(join(dir, "sw.js"), `// Made by \`platelix build\`.\n(${worker})(${JSON.stringify(version)}, ${JSON.stringify(files, null, 1)}, ${JSON.stringify(server)});\n`);
+}
+
+// Runs in the browser, on its own.
+function worker(version, files, server) {
+  const START = "platelix ", NAME = START + version, PAGE = "/index.html";
+  const hash = async (body) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  // The right file or none: while a server is being updated it can send some old ones.
+  async function bring(cache, path) {
+    const from = [() => caches.match(path), () => fetch(path, { cache: "no-cache" }), () => fetch(path, { cache: "reload" })];
+    // Some servers send index.html for "/" only.
+    if (path === PAGE) from.push(() => fetch("/", { cache: "reload" }));
+    for (const get of from) {
+      const res = await get();
+      if (!res?.ok) continue;
+      const body = await res.arrayBuffer();
+      if (await hash(body) !== files[path]) continue;
+      const headers = new Headers(res.headers);
+      // The body is no longer compressed.
+      for (const h of ["content-encoding", "content-length"]) headers.delete(h);
+      return cache.put(path, new Response(body, { headers }));
+    }
+    throw new Error(`Platelix: the server does not send ${path} as it was built, so this version is not kept.`);
+  }
+  self.addEventListener("install", (e) => e.waitUntil((async () => {
+    const cache = await caches.open(NAME);
+    try { await Promise.all(Object.keys(files).map((path) => bring(cache, path))); } catch (error) {
+      await caches.delete(NAME);
+      throw error;
+    }
+  })()));
+  self.addEventListener("activate", (e) => e.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name.startsWith(START) && name !== NAME) await caches.delete(name);
+  })()));
+  self.addEventListener("message", (e) => { if (e.data === "platelix-start") self.skipWaiting(); });
+
+  // In the empty page between two versions. It starts the new one and loads the app when that is in
+  // charge. Loading sooner can reach the old one as it ends, and then nothing answers.
+  function change() {
+    const load = () => location.reload();
+    navigator.serviceWorker.addEventListener("controllerchange", load, { once: true });
+    setTimeout(load, 5000);
+    navigator.serviceWorker.getRegistration().then((r) => (r?.waiting ? r.waiting.postMessage("platelix-start") : load()));
+  }
+  let asked = false;
+  async function answer(request, path, page) {
+    // A page that is loaded again, with no other open, starts the version that waits. Nothing of
+    // the old one may follow, so the page is asked for once more when the new one is in charge.
+    // The page that goes still counts; when a new tab opens, the one that counts is staying.
+    const next = self.registration.waiting, going = (request.isReloadNavigation ?? request.cache !== "default") ? 1 : 0;
+    if (page && next && !asked && (await self.clients.matchAll({ type: "window" })).length <= going) {
+      asked = true;
+      return new Response(`<!doctype html><script>(${change})()</script>`, { headers: { "content-type": "text/html" } });
+    }
+    return (await (await caches.open(NAME)).match(path)) ?? fetch(request);
+  }
+  self.addEventListener("fetch", (e) => {
+    const { method, url, mode } = e.request, { origin, pathname } = new URL(url);
+    if (method !== "GET" || origin !== location.origin) return;
+    const page = mode === "navigate", bare = pathname.replace(/\/$/, "");
+    // A page that the build has made as HTML is itself, and not the front page.
+    const file = [pathname, ...(page ? [`${bare}/index.html`, `${bare}.html`] : [])].find((p) => Object.hasOwn(files, p)), own = file !== undefined;
+    if (!own && (!page || server.some((p) => pathname.startsWith(p)) || /\.[^/]+$/.test(pathname))) return;
+    e.respondWith(answer(e.request, file ?? PAGE, page));
+  });
+}
+
+/** For `/sw.js` while developing: takes off one that a build left on this address. */
+export const REMOVER = `self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  for (const name of await caches.keys()) if (name.startsWith("platelix ")) await caches.delete(name);
+  await self.registration.unregister();
+  for (const page of await self.clients.matchAll({ type: "window" })) page.navigate(page.url);
+})()));
+`;

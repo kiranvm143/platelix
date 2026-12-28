@@ -1,0 +1,137 @@
+namespace platelix
+
+// The [[Page]] driver's side of drawings, scenes and sounds: what was packed, as text again.
+
+// One name for each command, by number, and what follows it: `n` a number, `s` a string, `l` a list
+// of numbers, `d` raw data, `t` stops of colour, `p` a drawing inside this one.
+const DRAW_WORDS: str = "size:nn clear_rect:nnnn fill_rect:nnnn stroke_rect:nnnn begin_path: close_path: move_to:nn line_to:nn quadratic_curve_to:nnnn bezier_curve_to:nnnnnn arc:nnnnn ellipse:nnnnnnn rect:nnnn round_rect:nnnnn fill: stroke: clip: save: restore: translate:nn rotate:n scale:nn transform:nnnnnn fill_style:s stroke_style:s line_width:n line_cap:s line_join:s line_dash:l alpha:n blend:s font:s text_align:s text_baseline:s fill_text:snn stroke_text:snn shadow:snnn fill_linear:nnnnt fill_radial:nnnt draw_image:snnnn draw_image_part:snnnnnnnn pixels:nnnnnnd fill_rects:l layer:snnp use_layer:snnnn reset_transform:"
+const SCENE_WORDS: str = "program:sss screen_program:ss buffer:sl indices:sl texture:snnsd picture:sss volume:snnnsd target:snns clear:nnnn use_program:s attribute:ssnnnn uniform:sl uniform_int:sn uniform_matrix:sl uniform_array:snl sampler:ss blend:s depth:n draw:snnn draw_indices:ssn draw_screen: draw_to:s viewport:nnnn"
+const SOUND_WORDS: str = "volume:n load:is play:isssnnnnnnnn make:isnl stop:isn change:isnnn"
+
+struct Unpack { at: u64 }
+
+fn Unpack.bits(mut u: Unpack, b: [u8]) -> u32 {
+    let n: u32 = 0
+    for i in 0..5 { n += b[u.at + i].to_u32() << (i * 7).to_u32() }
+    u.at += 5
+    n
+}
+
+fn Unpack.num(mut u: Unpack, b: [u8]) -> str {
+    let n = std.f32.from_bits(u.bits(b)).to_f64()
+    // As it was written, and not with what an f32 adds at the end.
+    let whole = std.f64.round(n * 1000.0) / 1000.0
+    let text = "$whole"
+    if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text }
+}
+
+fn Unpack.str(mut u: Unpack, b: [u8]) -> str {
+    let left = u.bits(b).to_u64()
+    let from = u.at
+    while left > 0 {
+        let c = b[u.at]
+        let (long, units): (u64, u64) = if c < 128 { (1, 1) } else if c < 224 { (2, 1) } else if c < 240 { (3, 1) } else { (4, 2) }
+        u.at += long
+        left -= units
+    }
+    std.text.from_utf8_lossy(b[from..u.at])
+}
+
+/// Each command on a line, such as `fill_rect 0 0 10 20`. Texts are in quotes.
+fn unpack(text: str, words: str) -> Vec<str> {
+    let b = std.bytes.of_str(text)
+    let u = Unpack { at: 0 }
+    let all = words.split(" ")
+    let out: Vec<str> = []
+    while u.at < b.len() {
+        let op = b[u.at].to_u64()
+        u.at += 1
+        assert op >= 1 && op <= all.len()
+        let parts = all[op - 1].split(":")
+        let line = parts[0].clone()
+        for kind in std.bytes.of_str(parts[1]) {
+            // The letters n, i, s, l, d and t.
+            match kind {
+                110 => line.push(" ${u.num(b)}"),
+                105 => { let _ = u.bits(b) }
+                115 => line.push(" \"${u.str(b)}\""),
+                108 => {
+                    let n = u.bits(b)
+                    let some: Vec<str> = []
+                    for _ in 0..n { some.push(u.num(b)) }
+                    line.push(" [${std.text.join(some, " ")}]")
+                }
+                100 => {
+                    let n = u.bits(b)
+                    for _ in 0..(n + 3) / 4 { let _ = u.bits(b) }
+                    line.push(" ($n bytes)")
+                }
+                116 => {
+                    let n = u.bits(b)
+                    for _ in 0..n {
+                        line.push(" ${u.num(b)}")
+                        line.push(" ${u.str(b)}")
+                    }
+                }
+                _ => {
+                    let within = unpack(u.str(b), words)
+                    line.push(" { ${std.text.join(within, "; ")} }")
+                }
+            }
+        }
+        out.push(move line)
+    }
+    out
+}
+
+/// What the canvas or scene called `label` shows now: each call of the last drawing on a line, as
+/// `fill_rect 0 0 10 20` or `fill_text "Tea" 4 12`. For a scene, what `make` made comes first.
+pub fn Page.drawn<S: std.Storable>(p: Page<S>, label: str) -> Vec<str> needs { std.test.Asserts } {
+    let .Some(at) = p.canvas_at(label) else { return [] }
+    let .Some(w) = p.dom.nodes[at.to_u64()].widget else { return [] }
+    if w.name == "canvas" { return unpack(w.text, DRAW_WORDS) }
+    let out: Vec<str> = []
+    let up = p.dom.nodes[at.to_u64()].parent.to_u64()
+    let last = 0
+    for c in p.dom.nodes[up].children {
+        if c == at { break }
+        last = c.to_u64()
+    }
+    if p.dom.nodes[last].widget is .Some(parts) { out = unpack(parts.text, SCENE_WORDS) }
+    for line in unpack(w.text, SCENE_WORDS) { out.push(line.clone()) }
+    out
+}
+
+/// What the app has asked to be played and loaded, oldest first, such as `play "" "sine" "" 440 440 200
+/// 1 1 0 0 0`: the name, the kind, the address, the pitch from and to, milliseconds, volume, speed,
+/// side, whether it repeats, and the wait. The first line is how loud everything is.
+pub fn Page.sounds<S: std.Storable>(p: Page<S>) -> Vec<str> {
+    for n in p.dom.nodes { if n.widget is .Some(w) && w.name == "sounds" { return unpack(w.text, SOUND_WORDS) } }
+    []
+}
+
+/// Use a pointer on the canvas called `label`: `what` is `"down"`, `"move"` or `"up"`, and `x` and `y`
+/// are in the units of the drawing.
+pub fn Page.point<S: std.Storable>(mut p: Page<S>, label: str, what: str, x: f64, y: f64) needs { std.test.Asserts } {
+    let .Some(at) = p.canvas_at(label) else { return }
+    p.fire(at, "point", "$what $x $y ${if what == "up" { "0" } else { "1" }}")
+    p.settle()
+}
+
+/// This person now asks for less motion, or no longer does.
+pub fn Page.prefer_still<S: std.Storable>(mut p: Page<S>, still: bool) needs { std.test.Asserts } {
+    for at in p.under(0) { if p.dom.nodes[at.to_u64()].widget.is_some() { p.fire(at, "still", if still { "true" } else { "false" }) } }
+    p.settle()
+}
+
+fn Page.canvas_at<S: std.Storable>(p: Page<S>, label: str) -> Option<u32> needs { std.test.Asserts } {
+    let names: Vec<str> = []
+    for at in p.under(0) {
+        if p.dom.nodes[at.to_u64()].text != "canvas" { continue }
+        let name = p.dom.get(at, "aria-label") ?? ""
+        if name == label { return .Some(at) }
+        names.push(move name)
+    }
+    p.fail("There is no canvas called \"$label\". There is: ${quoted(names)}.")
+    .None
+}

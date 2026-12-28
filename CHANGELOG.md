@@ -1,5 +1,82 @@
 # Release notes
 
+## 0.15.0
+
+Five large pieces at once: offline use, a date picker with a tree and a grid, static sites, graphics and sound, and all that a pointer can do.
+
+**Offline**
+
+- **Apps work without a connection.** Give `mount` the option `offline` and `platelix build` adds a service worker and a manifest, so the app opens offline and can be installed.
+- **`cx.offline_cache`** keeps the last answers, and `cx.attempt` on it keeps changes, also after the page is closed. They are sent in order, by one tab, when the connection is back. `cx.outbox` says how many wait and why. `cx.request_later` is for other requests.
+- **A change whose answer was lost is sent again** with the same `Idempotency-Key`. The server must allow for that.
+- **An update is whole or not at all.** Every file is compared with the one that was built, and a page never gets files of two versions.
+- **`cx.clear_offline` and `cx.offline_owner`** are for signing out and shared computers. Request headers are never kept.
+- In tests, `p.go_offline`, `p.go_online`, `p.reopen` and `p.unsent`.
+- `examples/offline` is a to-do list that works without a connection.
+
+Not done: merging changes by two people, sending while the app is closed, notifications, encryption of what is kept. Tried in Chromium only; not on a phone, in Safari or in Firefox.
+
+**Components**
+
+- **`v.date_picker`**: a field to type a date in, and a calendar for the arrow keys, Page Up and Page Down, with a first and a last day.
+- **`v.tree`**: entries inside entries, which may load when they are opened.
+- **`v.grid`** and **`v.grid_cell`**: a table where the arrow keys go from cell to cell and Enter changes one. It works with `v.long_rows` and `v.sort_heading`.
+- All three work from right to left and in any language. `words.lang_calendar` has the names of months and days, the first day of the week and how a date is typed, compared with `Intl` for 38 languages.
+- `platelix.days_after`, `platelix.weekday` and `platelix.date_text` reckon with dates.
+- `examples/office` uses them in English and Arabic. The Arabic has not been checked by a native speaker, and none of it has been tried with a screen reader.
+
+**Static sites**
+
+- **`platelix build` writes pages as HTML** for the addresses that the app names in `site`, each with its own data, title, description, language and direction, and a `sitemap.xml`. The browser takes each page over as it stands.
+- **`site.plain_page`** is a page with no script and no WebAssembly at all.
+- The build refuses an address that would leave `dist/`, share a file with another or write over a file of `public/`. `platelix dev` shows the same pages.
+- `examples/site` is a complete one.
+
+**Forms without JavaScript**
+
+- **A form with a `method`, an `action` and names works before the app arrives, or without it.** On the server, `platelix.Visit` fills in and submits the app's own form, so its checks are used as they are, and gives the page to send back with what was typed and what was wrong. Passwords are never sent back.
+- **`platelix.read_form`** reads a posted form with limits, and **`platelix.same_origin`** tells a post from this site from one of another.
+- `examples/signup_server` answers such posts for `examples/signup`.
+
+Tested in Chromium with JavaScript off and on (`tests/static.mjs`). The 26 attacks of `tests/security.mjs` are now also tried on built pages and on forms that come back.
+
+**Graphics and sound**, none of which is in an app that does not use it
+
+- **`v.canvas`** draws from Blood: shapes, paths, text, images, gradients, shadows, pixels and layers. It is drawn again only when a value it read changes, is sharp on every screen, and has to say in words what it shows.
+- **`v.scene`** does the same with WebGL 2: shaders, buffers, textures, drawing to a texture and many copies at once. What has not changed is not sent again. If the browser drops the graphics, all of it is made again. A mistake in a shader is reported with its line.
+- **`v.on_point`** hears fingers, pens and the mouse, and **`v.on_still`** says that a person wants less motion.
+- **`v.sounds` and `cx.play`** play files, tones, noise and sounds made from numbers, with volume, speed, side, repeat and exact waits.
+- `platelix.Page` shows what was drawn and played as text, and `tests/draw.mjs` checks every command by its pixels, and sounds at the loudspeaker.
+- `examples/draw` has a game, a chart, a turning cube and sounds.
+
+**Pointers, keys and sizes**, in a file of 4 KB that only apps which use it load
+
+- `v.on_drag` with `v.drop_zone`, `v.on_hover`, `v.on_wheel`, `v.on_key`, `v.shortcut` and `v.on_drop_files`, for mouse, pen, finger and keyboard.
+- `v.on_frame` runs before each frame while you want it and the element is in view.
+- `v.on_seen`, `v.on_size`, `v.on_scroll` and `v.on_media`.
+- `cx.screen` follows the window's size, dark mode, less motion and touch.
+- `cx.scroll_to`, `cx.measure`, `cx.select_text`, `cx.share`, `cx.fullscreen`, `cx.await_fonts`, and `cx.broadcast` to the app's other tabs.
+- `v.popover`, `v.disclosure`, and `v.css_var` to place things under a strict content policy.
+- 52 more HTML and SVG elements by name.
+- `platelix.Page` can do all of it in a test without a browser.
+
+**HTML from text**
+
+- `platelix.clean_html` keeps the plain formatting of HTML that someone else wrote and drops the rest.
+- `platelix.trust_html_dangerously` takes HTML as it is. `platelix check --json` lists every use, under `trusted_html`.
+- `tests/security.mjs` now runs 50 attacks, 24 of them new, in 200 pages.
+
+New file: `platelix-browser.js` belongs beside `platelix.js`. `platelix new` and `platelix build` put it there; a project made earlier must copy it.
+
+**Size**: the benchmark app is 37.9 KB gzipped, 0.3 KB more than before. Drawing, sound, offline use and the pointer code are files of their own, which only apps that use them load.
+
+Fixed:
+
+- `cx.focus` on a row of a long list, or any element on a page with one, now scrolls to it. The list used to scroll back.
+- `p.leave` and moving the cursor in tests tell the new element that it has the cursor, also when none had it before.
+
+Changed: `ServerPage` has a new field, `live`.
+
 ## 0.14.0
 
 An app in several languages, checked when it is built.

@@ -1,11 +1,13 @@
 // What a project is, and the steps that `check`, `build` and `dev` share.
 import { spawn } from "node:child_process";
-import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lint, signatures } from "./lint.mjs";
+import { installable, wanted as wantsOffline } from "./offline.mjs";
+import { hasSite, runSite, siteFiles } from "./site.mjs";
 import { beside, styles } from "./styles.mjs";
 import { makeWords } from "./words.mjs";
 
@@ -127,6 +129,17 @@ export function print(found) {
   return found.map((f) => `${f.file ? `${f.file}:${f.line}: ` : ""}${f.code}: ${f.message}${f.source ? `\n    ${f.source}` : ""}${f.fix ? `\n  fix: ${f.fix}` : ""}`).join("\n\n") + `\n\n${found.length} ${found.length === 1 ? "error" : "errors"}`;
 }
 
+/** Every place where HTML is taken as it is, for a reviewer: `{ file, line, source }`. */
+export async function trusted(root) {
+  const out = [];
+  for (const path of await sources(root)) {
+    const text = await readFile(path, "utf8");
+    if (/^\s*namespace platelix\b/m.test(text)) continue;
+    text.split("\n").forEach((l, i) => { if (/\btrust_html_dangerously\b/.test(l.replace(/^\s*\/\/.*/, ""))) out.push({ file: relative(root, path), line: i + 1, source: l.trim() }); });
+  }
+  return out;
+}
+
 /** The findings as text; empty when the project is sound. */
 export async function check(root) {
   const found = await findings(root);
@@ -156,10 +169,22 @@ export async function compile(root, entry, out, small = false) {
 }
 
 /** The browser half must match the framework source, so the project's own copy comes first. */
-export function runtime(root) {
-  const own = join(root, "vendor", "platelix", "platelix.js");
-  return existsSync(own) ? own : join(home, "js", "platelix.js");
+export function runtime(root, name = "platelix.js") {
+  const own = join(root, "vendor", "platelix", name);
+  return existsSync(own) ? own : join(home, "js", name);
 }
+
+/** Browser files that only some apps need. The build adds those that a script or page in public/ names. */
+export const PARTS = ["platelix-draw.js", "platelix-sound.js"];
+
+async function wanted(pub) {
+  let all = "";
+  for (const f of await readdir(pub, { recursive: true })) if (/\.(m?js|html)$/i.test(f)) all += await readFile(join(pub, f), "utf8").catch(() => "");
+  return PARTS.filter((p) => all.includes(p));
+}
+
+/** The same for `offline.js`, which only some apps load. */
+export function offlineRuntime(root) { return join(dirname(runtime(root)), "offline.js"); }
 
 /** The style sheets that sit beside Blood files, joined into one. */
 export async function sheet(root) {
@@ -168,11 +193,28 @@ export async function sheet(root) {
 }
 
 const MADE = ["app.wasm", "platelix.js"];
+/** The browser half: the file every app loads, and one for what only some use. */
+export const BROWSER = ["platelix.js", "platelix-browser.js"];
+
+/**
+ * The HTML of the pages that the app's `site` names, as `{ files, notes }`, or null if it has none.
+ * `holds` is the folder whose files it may not write over. Only after [[check]].
+ */
+export async function pages(root, entry, holds) {
+  const space = entry.replace(/\.\w+$/, "");
+  const texts = await Promise.all((await sources(join(root, "app"))).map((f) => readFile(f, "utf8")));
+  if (!hasSite(texts, space)) return null;
+  const site = await runSite(root, space, blood);
+  if (site.error) throw new Stop(site.error);
+  const taken = (path, folder) => existsSync(join(holds, path)) && !(folder && statSync(join(holds, path)).isDirectory());
+  try { return siteFiles(site, await readFile(join(root, "public", "index.html"), "utf8"), taken); } catch (e) { throw new Stop(e.message); }
+}
 
 /** Write a folder any web server can host. */
-export async function build(root) {
+export async function build(root, log = () => {}) {
   const entry = findApp(root), pub = join(root, "public"), dist = join(root, "dist"), next = join(root, ".platelix", "dist");
-  for (const name of [...MADE, "app.css"]) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
+  const apart = await wantsOffline(pub);
+  for (const name of [...MADE, ...BROWSER, ...PARTS, "app.css", ...(apart ? ["offline.js", "sw.js", "app.webmanifest"] : [])]) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
   if (existsSync(dist)) {
     const inside = await readdir(dist);
     if (inside.length && !MADE.every((n) => inside.includes(n))) throw new Stop("dist/ holds files this command did not put there. Move them away first.");
@@ -181,10 +223,20 @@ export async function build(root) {
   if (wrong) throw new Stop(wrong);
   await rm(next, { recursive: true, force: true });
   await cp(pub, next, { recursive: true, dereference: true });
-  await cp(runtime(root), join(next, "platelix.js"));
+  for (const name of [...BROWSER, ...await wanted(pub)]) await cp(runtime(root, name), join(next, name));
   await writeFile(join(next, "app.css"), await sheet(root));
   const failed = await compile(root, entry, join(next, "app.wasm"), true);
   if (failed) throw new Stop(failed);
+  const site = await pages(root, entry, next);
+  for (const [name, text] of site?.files ?? []) {
+    await mkdir(dirname(join(next, name)), { recursive: true });
+    await writeFile(join(next, name), text);
+  }
+  if (site) log([`${site.files.size - (site.files.has("sitemap.xml") ? 1 : 0)} pages as HTML`, ...site.notes].join("\n"));
+  // Last, as it lists every file there is.
+  if (apart) {
+    try { await installable(next, await readFile(offlineRuntime(root), "utf8"), entry.split(".")[0]); } catch (e) { throw new Stop(e.message); }
+  }
   await rm(dist, { recursive: true, force: true });
   await rename(next, dist);
   return dist;
@@ -228,7 +280,7 @@ export async function create(name, parent = process.cwd()) {
   const vendor = join(root, "vendor", "platelix");
   await mkdir(vendor, { recursive: true });
   for (const f of framework) await cp(join(from, f), join(vendor, f));
-  await cp(join(home, "js", "platelix.js"), join(vendor, "platelix.js"));
+  for (const f of [...BROWSER, ...PARTS, "offline.js"]) await cp(join(home, "js", f), join(vendor, f));
   for (const f of ["LICENSE-MIT", "LICENSE-APACHE"]) await cp(join(home, f), join(vendor, f));
   return root;
 }

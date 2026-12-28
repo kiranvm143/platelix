@@ -25,7 +25,7 @@ pub struct LongList {
     priv go: str
     /// Changes with any of the above, for [[Cx.fit]] to follow.
     priv moved: Signal<u64>
-    priv shown: Signal<LongView>
+    shown: Signal<LongView>
 }
 
 /// The rows of a long list that exist now.
@@ -124,7 +124,7 @@ pub fn Cx.go_to_row(mut cx: Cx, mut l: LongList, key: u64) {
     cx.update(mut l.moved) { m => m += 1 }
 }
 
-priv fn place_of(ids: Vec<u64>, key: u64) -> Option<u64> {
+fn place_of(ids: Vec<u64>, key: u64) -> Option<u64> {
     for i in 0..ids.len() { if ids[i] == key { return .Some(i) } }
     .None
 }

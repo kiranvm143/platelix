@@ -1,0 +1,10 @@
+/// A small site of notes. `platelix build` writes each page as HTML.
+Package {
+    name: "site"
+    src: "."
+    entry: "site.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

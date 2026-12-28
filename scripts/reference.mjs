@@ -23,8 +23,8 @@ for (const f of files) {
       sig = sig.replace(/\s*\{(\s.*)?$/, "").replace(/^pub fn /, "").replaceAll(": std.Storable", "").replace(/ needs$| needs \{ std\.test\.Asserts \}/, "").replace(/\(\s+/, "(").replace(/,\s*\)/, ")");
       const owner = made[1] ?? "platelix";
       // Written as it is called: v.when(...), not View.when<S>(mut v: View<S>, ...).
-      const dot = { View: "v", Reader: "r", Cx: "cx", Page: "p", Parts: "parts", Names: "n" }[owner];
-      sig = sig.replace(/^(\w+)\.(\w+)(?:<[^>]*>)?\((mut )?_?\w+: (?:View|Reader|Cx|Page|Parts|Names)(?:<\w+>)?(?:, )?/, (_, o, n) => `${dot}.${n}(`);
+      const dot = { Pen: "p", Gpu: "g", View: "v", Reader: "r", Cx: "cx", Page: "p", Parts: "parts", Names: "n" }[owner];
+      sig = sig.replace(/^(\w+)\.(\w+)(?:<[^>]*>)?\((mut )?_?\w+: (?:Pen|Gpu|View|Reader|Cx|Page|Parts|Names)(?:<\w+>)?(?:, )?/, (_, o, n) => `${dot}.${n}(`);
       if (!fns.has(owner)) fns.set(owner, []);
       fns.get(owner).push({ name: made[2], sig, doc: doc.join(" ") });
     }
@@ -46,6 +46,10 @@ const GROUPS = [
   ["Reader", "`r`: reading, in bindings and `derive`", ""],
   ["Cx", "`cx`: changing things, in `init`, handlers and `derive`", ""],
   ["Parts", "`Parts`: state of a component's copies", ""],
+  ["Pen", "`p` in a `v.canvas`: drawing", "Colours, lines and what is moved hold for all that follows, until the end of a `p.with`."],
+  ["Gpu", "`g` in a `v.scene`: WebGL 2", "What `make` makes has a name, and `draw` uses it."],
+  ["Matrix", "`Matrix`: moving and turning in space", ""],
+  ["Sound", "`Sound`: what `cx.play` plays", ""],
   ["platelix", "Plain functions, called as `platelix.name(...)`", ""],
   ["Names", "`Names`: what `p.watch` gives you, to name signals", ""],
   ["Page", "`Page`: driving an app in a test", "The page an app shows, used by the names a person sees."],
@@ -82,7 +86,7 @@ if (process.argv.includes("--check")) {
   const owners = { v: "View", r: "Reader", cx: "Cx", p: "Page" };
   for (const page of ["README.md", "docs/guide.md", "docs/reference.head.md", "docs/how-it-works.md"]) {
     for (const [, who, name] of read(page).matchAll(/\b(v|r|cx|p)\.(\w+)(?=\(| \{|`)/g)) {
-      if (!tags.includes(name) && !fns.get(owners[who]).some((f) => f.name === name)) wrong.push(`${page} mentions ${who}.${name}, which does not exist.`);
+      if (!tags.includes(name) && !fns.get(owners[who]).some((f) => f.name === name) && !(who === "p" && fns.get("Pen").some((f) => f.name === name))) wrong.push(`${page} mentions ${who}.${name}, which does not exist.`);
     }
   }
   if (wrong.length) { console.log(wrong.join("\n")); process.exit(1); }

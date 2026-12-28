@@ -1,11 +1,14 @@
 // Every example against axe-core's rules, in the states a person meets, and then what the rules
 // cannot see: where the cursor goes, and what is announced. This is not a screen-reader test.
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { serve } from "../scripts/serve.mjs";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
+const repo = (p) => fileURLToPath(new URL("../" + p, import.meta.url));
 const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 const browser = await chromium.launch();
 const servers = [];
@@ -45,6 +48,12 @@ try {
   await button("Sign up").click();
   await page.getByText("Enter your email address.").waitFor();
   await audit("sign-up, with errors");
+  // As it comes back from a server without JavaScript.
+  const [, , ...refused] = execFileSync(repo("dist/signup_server"), ["/signup", "same-origin", "", "", repo("package.json")], { encoding: "utf8" }).split("\n");
+  await page.setContent(`<!doctype html><html lang=en><title>Sign up</title><meta name=viewport content="width=device-width">${refused.join("\n")}</html>`);
+  assert.equal(await page.locator("[aria-invalid=true]").count(), 2);
+  await audit("sign-up, refused by a server");
+
   await open("files");
   await page.getByText("Stored: 1").waitFor();
   await audit("files");
@@ -103,6 +112,47 @@ try {
   }
   await page.getByRole("tab").nth(1).click();
   await audit("market list, about");
+
+  await open("draw");
+  await button("Mute").click();
+  await button("Right").click();
+  await audit("game, chart and cube");
+  await open("office");
+  for (const lang of ["en", "ar"]) {
+    await page.getByRole("combobox").selectOption(lang);
+    await page.getByRole("treeitem").nth(1).click();
+    await audit(`order desk, ${lang}`);
+    await page.locator(".date-line button").click();
+    await audit(`order desk, calendar, ${lang}`);
+    await page.keyboard.press("Escape");
+    await page.getByRole("gridcell").nth(1).click();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("x");
+    await page.keyboard.press("Enter");
+    await page.locator(".grid-field .field-error").waitFor();
+    await audit(`order desk, a cell refused, ${lang}`);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button").last().click();
+    await audit(`order desk, no date, ${lang}`);
+  }
+  await open("board");
+  await page.locator("code").waitFor();
+  await page.emulateMedia({ colorScheme: "light" });
+  await audit("board");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await button("Light colours").waitFor();
+  await audit("board, dark");
+  await button("Help").click();
+  await button("Got it").waitFor();
+  await audit("board, help");
+  await page.emulateMedia({ colorScheme: null });
+  await page.route("**/api/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: `[{"id":1,"title":"Tea","done":false}]` }));
+  await open("offline");
+  await page.getByText("Tea").waitFor();
+  await audit("offline to-do");
+  await button("Clear this browser").click();
+  await audit("offline to-do, asking");
+  await button("Keep it").click();
 
   await open("motion");
   await audit("motion");

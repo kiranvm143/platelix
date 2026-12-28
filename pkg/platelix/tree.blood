@@ -1,0 +1,266 @@
+namespace platelix
+
+// A tree after the tree view of the ARIA Authoring Practices Guide. Its rows are one flat list that
+// says how deep each one is, so opening a branch adds rows and moves nothing.
+
+const PART_TREE_PRESS: u32 = 31
+const PART_TREE_KEY: u32 = 32
+
+/// One entry of a tree.
+@derive(Eq)
+pub struct TreeNode {
+    /// Any number but 0, and not above 2^62.
+    pub id: u64
+    /// The entry it is in, or 0 at the top. Entries with the same parent keep their order.
+    pub parent: u64
+    pub text: str
+    /// It has entries that are not here yet. Opening it answers [[TreeStep.Load]].
+    pub more: bool
+}
+
+/// What a person did in a tree that the app may want to act on.
+@derive(Eq)
+pub enum TreeStep {
+    /// Pressed this entry, or Enter or the space bar on it.
+    Pick { id: u64 }
+    /// Opened an entry whose own entries are still to come. Answer with [[Cx.tree_add]].
+    Load { id: u64 }
+}
+
+/// The state of a [[View.tree]].
+pub struct Tree {
+    priv nodes: Signal<Vec<TreeNode>>
+    priv open: Map<u64, bool>
+    /// The rows that show, from the top.
+    priv keys: Signal<Vec<u64>>
+    priv rows: Signal<Map<u64, TreeRow>>
+    /// The row the Tab key goes to, and the one picked last.
+    priv at: Choice
+    priv chosen: Choice
+}
+
+/// What a [[View.tree]] shows.
+pub struct TreeView {
+    pub id: str
+    pub keys: Vec<u64>
+    /// Only when it is asked about one row.
+    priv row: TreeRow
+    priv at: bool
+    priv chosen: bool
+}
+
+priv struct TreeRow { text: str, parent: u64, child: u64, level: u64, place: u64, all: u64, branch: bool, open: bool, waiting: bool }
+
+/// A tree with every branch closed.
+pub fn Cx.tree(mut cx: Cx, move nodes: Vec<TreeNode>) -> Tree {
+    let t = Tree { nodes: cx.signal(move nodes), open: Map.new(), keys: cx.signal([]), rows: cx.signal(Map.new()), at: cx.choice(), chosen: cx.choice() }
+    cx.grow(mut t)
+    t
+}
+
+/// Put in other entries. What was open stays open where it is still there.
+pub fn Cx.set_tree(mut cx: Cx, mut t: Tree, move nodes: Vec<TreeNode>) {
+    cx.set(mut t.nodes, move nodes)
+    cx.grow(mut t)
+}
+
+/// Add what was loaded for `parent`, which then has no more to come. With no entries it becomes one
+/// that cannot be opened.
+pub fn Cx.tree_add(mut cx: Cx, mut t: Tree, parent: u64, nodes: Vec<TreeNode>) {
+    cx.update(mut t.nodes) { all =>
+        for i in 0..all.len() { if all[i].id == parent { all[i].more = false } }
+        for n in nodes { all.push(n.clone()) }
+    }
+    cx.grow(mut t)
+}
+
+/// The entry picked last, or 0.
+pub fn Reader.tree_chosen(mut r: Reader, t: Tree) -> u64 { r.choice(t.chosen) }
+
+/// Mark an entry as picked, and open the branches that it is in.
+pub fn Cx.choose_in_tree(mut cx: Cx, mut t: Tree, id: u64) {
+    let nodes = cx.peek(t.nodes)
+    let up = id
+    // As many steps as there are entries, in case one is said to be inside itself.
+    for _ in 0..nodes.len() {
+        up = parent_of(nodes, up)
+        if up == 0 { break }
+        t.open.insert(up, true)
+    }
+    cx.choose(mut t.chosen, id)
+    cx.choose(mut t.at, id)
+    cx.grow(mut t)
+}
+
+priv fn parent_of(nodes: Vec<TreeNode>, id: u64) -> u64 {
+    for n in nodes { if n.id == id { return n.parent } }
+    0
+}
+
+/// What `v.tree` needs to know.
+pub fn Reader.tree(mut r: Reader, t: Tree) -> TreeView {
+    let id = tree_id(t)
+    let key = r.asked_about()
+    if key == 0 { return TreeView { id: move id, keys: r.get(t.keys), row: TreeRow.none(), at: false, chosen: false } }
+    let row = r.with(t.rows, { all => all.lookup(key) ?? TreeRow.none() })
+    TreeView { id: move id, keys: [], row: move row, at: r.chosen(t.at, key), chosen: r.chosen(t.chosen, key) }
+}
+
+priv fn TreeRow.none() -> TreeRow { TreeRow { text: "", parent: 0, child: 0, level: 1, place: 1, all: 1, branch: false, open: false, waiting: false } }
+
+priv fn tree_id(t: Tree) -> str { "tree-${t.keys.id}" }
+
+/// Work out which rows show.
+priv fn Cx.grow(mut cx: Cx, mut t: Tree) {
+    let nodes = cx.peek(t.nodes)
+    let inside: Map<u64, Vec<u64>> = Map.new()
+    for i in 0..nodes.len() {
+        let all = inside.lookup(nodes[i].parent) ?? []
+        all.push(i)
+        inside.insert(nodes[i].parent, move all)
+    }
+    let keys: Vec<u64> = []
+    let rows: Map<u64, TreeRow> = Map.new()
+    let left: Vec<(u64, u64, u64, u64)> = []
+    push_level(mut left, inside.lookup(0) ?? [], 1)
+    while left.len() > 0 {
+        let (i, level, place, all) = left.pop() ?? (0u64, 0u64, 0u64, 0u64)
+        let n = nodes[i]
+        if n.id == 0 || rows.contains(n.id) { continue }
+        let mine = inside.lookup(n.id) ?? []
+        let open = (n.more || mine.len() > 0) && (t.open.lookup(n.id) ?? false)
+        rows.insert(n.id, TreeRow {
+            text: n.text.clone(), parent: n.parent, child: if mine.len() > 0 { nodes[mine[0]].id } else { 0 }
+            level: level, place: place, all: all, branch: n.more || mine.len() > 0, open: open, waiting: open && n.more
+        })
+        keys.push(n.id)
+        if open { push_level(mut left, mine, level + 1) }
+    }
+    // The row with the cursor may have gone with its branch.
+    let at = cx.chosen(t.at)
+    let steps: u64 = 0
+    while at != 0 && !rows.contains(at) && steps < nodes.len() {
+        at = parent_of(nodes, at)
+        steps += 1
+    }
+    if !rows.contains(at) { at = if keys.len() > 0 { keys[0] } else { 0 } }
+    cx.choose(mut t.at, at)
+    cx.set(mut t.keys, move keys)
+    t.rows.value = move rows
+    cx.dirty.insert(t.rows.id.to_u64(), 0)
+}
+
+/// Last first, as they are taken from the end.
+priv fn push_level(mut left: Vec<(u64, u64, u64, u64)>, places: Vec<u64>, level: u64) {
+    for k in 0..places.len() {
+        let j = places.len() - 1 - k
+        left.push((places[j], level, j + 1, places.len()))
+    }
+}
+
+/// The handler of a [[View.tree]].
+///
+/// `match cx.tree_step(mut s.files) { .Some(.Pick { id }) => ..., .Some(.Load { id }) => ..., .None => {} }`
+pub fn Cx.tree_step(mut cx: Cx, mut t: Tree) -> Option<TreeStep> {
+    let input = cx.input()
+    if cx.part == PART_TREE_PRESS {
+        let id = std.num.parse_u64(input) ?? 0
+        if id == 0 { return .None }
+        cx.at_row(mut t, id)
+        return cx.pick_row(mut t, id)
+    }
+    let at = cx.chosen(t.at)
+    let row = t.rows.value.lookup(at) ?? TreeRow.none()
+    let keys = cx.peek(t.keys)
+    let place = place_of(keys, at) ?? 0
+    let key = if !cx.rtl { input } else if input == "ArrowLeft" { "ArrowRight" } else if input == "ArrowRight" { "ArrowLeft" } else { input }
+    match key {
+        "ArrowDown" => if place + 1 < keys.len() { cx.at_row(mut t, keys[place + 1]) },
+        "ArrowUp" => if place > 0 { cx.at_row(mut t, keys[place - 1]) },
+        "Home" => if keys.len() > 0 { cx.at_row(mut t, keys[0]) },
+        "End" => if keys.len() > 0 { cx.at_row(mut t, keys[keys.len() - 1]) },
+        "ArrowRight" => {
+            if row.branch && !row.open { return cx.turn(mut t, at, true) }
+            if row.open && row.child != 0 { cx.at_row(mut t, row.child) }
+        }
+        "ArrowLeft" => {
+            if row.open { return cx.turn(mut t, at, false) }
+            if row.parent != 0 { cx.at_row(mut t, row.parent) }
+        }
+        _ => {
+            let texts = [(t.rows.value.lookup(k) ?? TreeRow.none()).text.clone() for k in keys]
+            if starting_with(texts, input, place + 1) is .Some(to) { cx.at_row(mut t, keys[to - 1]) }
+        }
+    }
+    .None
+}
+
+/// Opens or closes a branch as well, as people expect of a folder. When it has to be loaded, that
+/// comes first, and the app can ask `r.tree_chosen` which one was picked.
+priv fn Cx.pick_row(mut cx: Cx, mut t: Tree, id: u64) -> Option<TreeStep> {
+    cx.choose(mut t.chosen, id)
+    let row = t.rows.value.lookup(id) ?? TreeRow.none()
+    if row.branch && cx.turn(mut t, id, !row.open) is .Some(step) { return .Some(step) }
+    .Some(.Pick { id: id })
+}
+
+priv fn Cx.turn(mut cx: Cx, mut t: Tree, id: u64, open: bool) -> Option<TreeStep> {
+    t.open.insert(id, open)
+    cx.grow(mut t)
+    if open && (t.rows.value.lookup(id) ?? TreeRow.none()).waiting { .Some(.Load { id: id }) } else { .None }
+}
+
+/// Put the cursor on this row.
+priv fn Cx.at_row(mut cx: Cx, mut t: Tree, id: u64) {
+    cx.choose(mut t.at, id)
+    cx.focus("${tree_id(t)}-$id")
+}
+
+/// Entries inside entries, such as folders.
+///
+/// `v.tree("Files", { s, r => r.tree(s.files) }) { s, cx => if cx.tree_step(mut s.files) is .Some(.Pick { id }) { ... } }`
+///
+/// Works with the arrow keys, Home, End, Enter and first letters. All rows that are open exist, so
+/// it is for hundreds of them and not for many thousands.
+pub fn View.tree<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> TreeView, act: (mut S, mut Cx) -> ()) {
+    let outer = v.open_el("ul")
+    v.attr("class", "tree")
+    v.attr("role", "tree")
+    v.attr("aria-label", label)
+    v.attr("data-keys", "ArrowLeft ArrowRight ArrowUp ArrowDown Home End")
+    v.on_part("click", PART_TREE_PRESS, "", [], act)
+    v.on_part("keydown", PART_TREE_KEY, "", [], act)
+    v.want({ s, r => read(s, mut r).keys })
+    v.rows({ v, id => v.tree_row(id, read) })
+    v.close_el(outer)
+}
+
+priv fn branch_at<S>(read: (S, mut Reader) -> TreeView, s: S, mut r: Reader, id: u64) -> TreeView {
+    r.ask_about(id)
+    read(s, mut r)
+}
+
+priv fn View.tree_row<S>(mut v: View<S>, id: u64, read: (S, mut Reader) -> TreeView) {
+    let line = v.open_el("li")
+    v.attr("role", "none")
+    // A button, as Enter and the space bar press it without scrolling the page.
+    let row = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("role", "treeitem")
+    v.attr("data-value", "$id")
+    v.bind("id") { s, r => "${branch_at(read, s, mut r, id).id}-$id" }
+    // `kit.css` indents by this.
+    v.bind("aria-level") { s, r => "${branch_at(read, s, mut r, id).row.level}" }
+    v.bind("aria-posinset") { s, r => "${branch_at(read, s, mut r, id).row.place}" }
+    v.bind("aria-setsize") { s, r => "${branch_at(read, s, mut r, id).row.all}" }
+    v.bind_opt("aria-expanded") { s, r =>
+        let b = branch_at(read, s, mut r, id).row
+        if !b.branch { .None } else if b.open { .Some("true") } else { .Some("false") }
+    }
+    v.bind_opt("aria-busy") { s, r => if branch_at(read, s, mut r, id).row.waiting { .Some("true") } else { .None } }
+    v.bind("aria-selected") { s, r => if branch_at(read, s, mut r, id).chosen { "true" } else { "false" } }
+    v.bind("tabindex") { s, r => if branch_at(read, s, mut r, id).at { "0" } else { "-1" } }
+    v.show { s, r => branch_at(read, s, mut r, id).row.text }
+    v.close_el(row)
+    v.close_el(line)
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<link rel="stylesheet" href="/css/kit.css">
+<style>
+  :root { color-scheme: light dark; }
+  /* The app only says which theme it is; the page follows. */
+  :root:has(main[data-theme=dark]) { color-scheme: dark; }
+  :root:has(main[data-theme=light]) { color-scheme: light; }
+  body { font: 18px/1.5 system-ui, sans-serif; margin: 0; background: light-dark(#f7f4ef, #1a1716); color: light-dark(#23201c, #efe9e2); }
+  main { max-width: 44rem; margin: 6vh auto; padding: 0 1.25rem 4rem; }
+  h1 { margin: 0; }
+  header { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: 1.5rem; }
+  header h1 { margin-inline-end: auto; }
+  button { font: inherit; padding: .4rem .8rem; }
+  .columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; }
+  .column { min-height: 10rem; min-width: 0; padding: .5rem; border: 1px solid #8d857a; border-radius: 8px; }
+  .column.on { outline: 3px solid light-dark(#a3172a, #ff8a96); }
+  .column h2 { margin: 0 0 .5rem; font-size: 1rem; }
+  .column ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+  .card { padding: .5rem; border: 1px solid #8d857a; border-radius: 6px; background: light-dark(#fff, #2a2523); cursor: grab; translate: var(--x, 0) var(--y, 0); overflow-wrap: anywhere; }
+  .card.held { cursor: grabbing; position: relative; z-index: 1; box-shadow: 0 6px 24px rgb(0 0 0 / .3); }
+  .card p { margin: 0; }
+  .drawing { height: 16rem; overflow: hidden; border: 1px solid #8d857a; border-radius: 8px; background: light-dark(#fff, #2a2523); cursor: crosshair; }
+  .drawing svg { display: block; width: 100%; height: 100%; }
+  .drawing path { fill: none; stroke: light-dark(#a3172a, #ff8a96); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 5rem; font: inherit; }
+  .preview { padding: .5rem 1rem; border-inline-start: 3px solid #8d857a; }
+  .inbox { padding: 1rem; border: 2px dashed #8d857a; border-radius: 8px; }
+  .inbox[data-over] { border-style: solid; }
+  .scroller { height: 8rem; overflow: auto; padding: 0 .75rem; border: 1px solid #8d857a; border-radius: 8px; }
+  .popover { max-width: 18rem; }
+</style>
+<div id="app"></div>
+<script type="module">
+  import { mount } from "/js/platelix.js";
+  window.app = await mount(document.getElementById("app"), "/dist/board.wasm");
+</script>
+</html>

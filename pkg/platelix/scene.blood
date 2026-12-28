@@ -1,0 +1,263 @@
+namespace platelix
+
+// Drawing with the graphics processor, through WebGL 2.
+
+const SCENE_PROGRAM: u8 = 1
+const SCENE_SCREEN_PROGRAM: u8 = 2
+const SCENE_BUFFER: u8 = 3
+const SCENE_INDICES: u8 = 4
+const SCENE_TEXTURE: u8 = 5
+const SCENE_PICTURE: u8 = 6
+const SCENE_VOLUME: u8 = 7
+const SCENE_TARGET: u8 = 8
+const SCENE_CLEAR: u8 = 9
+const SCENE_USE: u8 = 10
+const SCENE_ATTRIBUTE: u8 = 11
+const SCENE_UNIFORM: u8 = 12
+const SCENE_UNIFORM_INT: u8 = 13
+const SCENE_MATRIX: u8 = 14
+const SCENE_UNIFORMS: u8 = 15
+const SCENE_SAMPLER: u8 = 16
+const SCENE_BLEND: u8 = 17
+const SCENE_DEPTH: u8 = 18
+const SCENE_DRAW: u8 = 19
+const SCENE_DRAW_INDICES: u8 = 20
+const SCENE_DRAW_SCREEN: u8 = 21
+const SCENE_DRAW_TO: u8 = 22
+const SCENE_VIEWPORT: u8 = 23
+
+/// What draws in a [[View.scene]]: `g` in its closures. What `make` makes has a name, and `draw`
+/// uses it by that name.
+pub struct Gpu { priv p: Pack }
+
+/// A picture made by the graphics processor. `make` says what there is, such as shaders, shapes and
+/// textures, and `draw` draws one frame of it. Each runs again when a signal it read changes, so read
+/// what moves only in `draw`: then the shapes are sent once. What `make` no longer names is freed.
+/// `label`, `width` and `height` are as for [[View.canvas]], and so is the last closure.
+///
+/// If the browser takes the graphics away for a while, everything is made again by itself. Where
+/// there is no WebGL 2, or a shader has a mistake, [[View.on_trouble]] runs.
+pub fn View.scene<S>(
+    mut v: View<S>, label: str, width: f64, height: f64, make: (S, mut Reader, mut Gpu) -> (), draw: (S, mut Reader, mut Gpu) -> (), body: (mut View<S>) -> ()
+) {
+    // Two texts need two elements, and the canvas finds this one before it.
+    let parts = v.open_el("span")
+    v.attr("hidden", "")
+    v.hand("scene-parts") { s, r =>
+        let g = Gpu { p: Pack.new() }
+        make(s, mut r, mut g)
+        g.p.done()
+    }
+    v.close_el(parts)
+    let outer = v.open_canvas(label, width, height)
+    body(mut v)
+    v.hand("scene") { s, r =>
+        let g = Gpu { p: Pack.new() }
+        draw(s, mut r, mut g)
+        g.p.done()
+    }
+    v.close_el(outer)
+}
+
+// --- what there is ---
+
+/// A pair of shaders, in GLSL ES 3.00. `#version` and `precision` are added if they are missing.
+/// `uniform vec2 u_size`, if there is one, is the size in pixels of what is drawn to.
+pub fn Gpu.program(mut g: Gpu, name: str, vertex: str, fragment: str) {
+    g.p.named(SCENE_PROGRAM, name, [])
+    g.p.str(vertex)
+    g.p.str(fragment)
+}
+
+/// A shader for every pixel of the canvas, drawn with [[Gpu.draw_screen]]. `in vec2 uv` runs from
+/// 0, 0 at the bottom left to 1, 1.
+pub fn Gpu.screen_program(mut g: Gpu, name: str, fragment: str) {
+    g.p.named(SCENE_SCREEN_PROGRAM, name, [])
+    g.p.str(fragment)
+}
+
+/// Numbers for the points of a shape, as 32-bit floats. In `draw` it may be given again, for a shape
+/// that changes.
+pub fn Gpu.buffer(mut g: Gpu, name: str, all: Vec<f64>) {
+    g.p.named(SCENE_BUFFER, name, [])
+    g.p.list(all)
+}
+
+/// Which points make up each triangle or line, for [[Gpu.draw_indices]].
+pub fn Gpu.indices(mut g: Gpu, name: str, all: Vec<u32>) {
+    g.p.named(SCENE_INDICES, name, [])
+    let some: Vec<f64> = [i.to_f64() for i in all]
+    g.p.list(some)
+}
+
+/// A texture of `width` times `height` pixels, four bytes for each. `how` is `""`, or any of
+/// `"smooth"` and `"repeat"`, with a space between. The first row is at the bottom.
+pub fn Gpu.texture(mut g: Gpu, name: str, width: u32, height: u32, rgba: Vec<u8>, how: str) {
+    assert rgba.len() == width.to_u64() * height.to_u64() * 4
+    g.p.named(SCENE_TEXTURE, name, [width.to_f64(), height.to_f64()])
+    g.p.str(how)
+    g.p.data(rgba)
+}
+
+/// A texture from an image. It is see-through until it has loaded. An image from another origin
+/// must allow it, with CORS.
+pub fn Gpu.picture(mut g: Gpu, name: str, url: str, how: str) {
+    g.p.named(SCENE_PICTURE, name, [])
+    g.p.str(url)
+    g.p.str(how)
+}
+
+/// A texture with depth, one byte for each point, for a `sampler3D`.
+pub fn Gpu.volume(mut g: Gpu, name: str, width: u32, height: u32, depth: u32, all: Vec<u8>, how: str) {
+    assert all.len() == width.to_u64() * height.to_u64() * depth.to_u64()
+    g.p.named(SCENE_VOLUME, name, [width.to_f64(), height.to_f64(), depth.to_f64()])
+    g.p.str(how)
+    g.p.data(all)
+}
+
+/// A texture that can be drawn to, with [[Gpu.draw_to]], and then used like any other.
+pub fn Gpu.target(mut g: Gpu, name: str, width: u32, height: u32, how: str) {
+    g.p.named(SCENE_TARGET, name, [width.to_f64(), height.to_f64()])
+    g.p.str(how)
+}
+
+// --- a frame ---
+
+/// Paint everything in one colour, each part from 0 to 1.
+pub fn Gpu.clear(mut g: Gpu, red: f64, green: f64, blue: f64, alpha: f64) { g.p.op(SCENE_CLEAR, [red, green, blue, alpha]) }
+
+/// Draw with this program from here on. The calls below set its inputs.
+pub fn Gpu.use_program(mut g: Gpu, name: str) { g.p.named(SCENE_USE, name, []) }
+
+/// Fill the shader's `in` called `name` from a buffer: `size` numbers for each point, 1 to 4, the
+/// first after `offset` numbers, and the next `stride` numbers further on.
+pub fn Gpu.attribute(mut g: Gpu, name: str, buffer: str, size: u32, stride: u32, offset: u32) { g.attribute_part(name, buffer, size, stride, offset, 0.0) }
+
+/// The same with one value for each copy of a shape, for [[Gpu.draw_many]].
+pub fn Gpu.attribute_each(mut g: Gpu, name: str, buffer: str, size: u32, stride: u32, offset: u32) { g.attribute_part(name, buffer, size, stride, offset, 1.0) }
+
+priv fn Gpu.attribute_part(mut g: Gpu, name: str, buffer: str, size: u32, stride: u32, offset: u32, each: f64) {
+    g.p.named(SCENE_ATTRIBUTE, name, [])
+    g.p.str(buffer)
+    for n in [size.to_f64(), stride.to_f64(), offset.to_f64(), each] { g.p.num(n) }
+}
+
+/// Set a `float`, `vec2`, `vec3` or `vec4`, by how many numbers there are.
+pub fn Gpu.uniform(mut g: Gpu, name: str, all: Vec<f64>) {
+    assert all.len() >= 1 && all.len() <= 4
+    g.p.named(SCENE_UNIFORM, name, [])
+    g.p.list(all)
+}
+
+/// Set an `int` or a `bool`.
+pub fn Gpu.uniform_int(mut g: Gpu, name: str, value: i32) { g.p.named(SCENE_UNIFORM_INT, name, [value.to_f64()]) }
+
+/// Set a `mat4`.
+pub fn Gpu.uniform_matrix(mut g: Gpu, name: str, m: Matrix) {
+    g.p.named(SCENE_MATRIX, name, [])
+    g.p.list(m.all)
+}
+
+/// Set an array such as `float x[8]` or `vec4 x[8]`: `size` numbers for each.
+pub fn Gpu.uniform_array(mut g: Gpu, name: str, size: u32, all: Vec<f64>) {
+    assert size >= 1 && size <= 4 && all.len() % size.to_u64() == 0
+    g.p.named(SCENE_UNIFORMS, name, [size.to_f64()])
+    g.p.list(all)
+}
+
+/// Give a `sampler2D` or `sampler3D` one of the textures.
+pub fn Gpu.sampler(mut g: Gpu, name: str, texture: str) {
+    g.p.named(SCENE_SAMPLER, name, [])
+    g.p.str(texture)
+}
+
+/// How colours meet those below: `"none"`, as every frame begins, `"alpha"` or `"add"`.
+pub fn Gpu.blend(mut g: Gpu, how: str) { g.p.named(SCENE_BLEND, how, []) }
+
+/// Whether what is nearer hides what is behind it. Off as every frame begins.
+pub fn Gpu.depth(mut g: Gpu, on: bool) { g.p.op(SCENE_DEPTH, [if on { 1.0 } else { 0.0 }]) }
+
+/// Draw `count` points as `"triangles"`, `"triangle_strip"`, `"triangle_fan"`, `"lines"`,
+/// `"line_strip"`, `"line_loop"` or `"points"`.
+pub fn Gpu.draw(mut g: Gpu, shape: str, first: u32, count: u32) { g.draw_many(shape, first, count, 1) }
+
+/// Draw a shape many times at once. See [[Gpu.attribute_each]].
+pub fn Gpu.draw_many(mut g: Gpu, shape: str, first: u32, count: u32, copies: u32) {
+    g.p.named(SCENE_DRAW, shape, [first.to_f64(), count.to_f64(), copies.to_f64()])
+}
+
+/// Draw the points that an [[Gpu.indices]] names, all of it.
+pub fn Gpu.draw_indices(mut g: Gpu, shape: str, indices: str, copies: u32) {
+    g.p.named(SCENE_DRAW_INDICES, shape, [])
+    g.p.str(indices)
+    g.p.num(copies.to_f64())
+}
+
+/// Run a [[Gpu.screen_program]] for every pixel.
+pub fn Gpu.draw_screen(mut g: Gpu) { g.p.op(SCENE_DRAW_SCREEN, []) }
+
+/// Draw to a [[Gpu.target]] from here on, or to the canvas again with `""`.
+pub fn Gpu.draw_to(mut g: Gpu, target: str) { g.p.named(SCENE_DRAW_TO, target, []) }
+
+/// Draw in this part only: x and y of its lower left corner, width and height, each as a share of
+/// the whole from 0 to 1.
+pub fn Gpu.viewport(mut g: Gpu, x: f64, y: f64, width: f64, height: f64) { g.p.op(SCENE_VIEWPORT, [x, y, width, height]) }
+
+// --- matrices ---
+
+/// Sixteen numbers, column by column, that move and turn points in space. In
+/// `Matrix.perspective(...).translate(...).rotate_y(...)` a point is first turned, then moved, then
+/// seen.
+pub struct Matrix { pub all: Vec<f64> }
+
+/// Changes nothing.
+pub fn Matrix.identity() -> Matrix { Matrix { all: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] } }
+
+/// Farther things look smaller. `angle` is how much is seen from top to bottom, in radians, and
+/// `aspect` the width divided by the height. You look towards negative z.
+pub fn Matrix.perspective(angle: f64, aspect: f64, near: f64, far: f64) -> Matrix {
+    let f = 1.0 / std.f64.tan(angle / 2.0)
+    let d = near - far
+    Matrix { all: [f / aspect, 0.0, 0.0, 0.0, 0.0, f, 0.0, 0.0, 0.0, 0.0, (far + near) / d, -1.0, 0.0, 0.0, 2.0 * far * near / d, 0.0] }
+}
+
+/// First `b`, then `a`.
+pub fn Matrix.times(a: Matrix, b: Matrix) -> Matrix {
+    let all: Vec<f64> = []
+    for c in 0..4 {
+        for r in 0..4 {
+            let sum = 0.0
+            for k in 0..4 { sum += a.all[k * 4 + r] * b.all[c * 4 + k] }
+            all.push(sum)
+        }
+    }
+    Matrix { all: move all }
+}
+
+/// Move.
+pub fn Matrix.translate(m: Matrix, x: f64, y: f64, z: f64) -> Matrix {
+    m.times(Matrix { all: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, x, y, z, 1.0] })
+}
+
+/// Stretch.
+pub fn Matrix.scale(m: Matrix, x: f64, y: f64, z: f64) -> Matrix {
+    m.times(Matrix { all: [x, 0.0, 0.0, 0.0, 0.0, y, 0.0, 0.0, 0.0, 0.0, z, 0.0, 0.0, 0.0, 0.0, 1.0] })
+}
+
+/// Turn around the x axis, by radians.
+pub fn Matrix.rotate_x(m: Matrix, angle: f64) -> Matrix {
+    let (s, c) = std.f64.sin_cos(angle)
+    m.times(Matrix { all: [1.0, 0.0, 0.0, 0.0, 0.0, c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0] })
+}
+
+/// Turn around the y axis.
+pub fn Matrix.rotate_y(m: Matrix, angle: f64) -> Matrix {
+    let (s, c) = std.f64.sin_cos(angle)
+    m.times(Matrix { all: [c, 0.0, -s, 0.0, 0.0, 1.0, 0.0, 0.0, s, 0.0, c, 0.0, 0.0, 0.0, 0.0, 1.0] })
+}
+
+/// Turn around the z axis.
+pub fn Matrix.rotate_z(m: Matrix, angle: f64) -> Matrix {
+    let (s, c) = std.f64.sin_cos(angle)
+    m.times(Matrix { all: [c, s, 0.0, 0.0, -s, c, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] })
+}

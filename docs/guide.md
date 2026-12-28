@@ -310,6 +310,169 @@ await mount(root, "/app.wasm", { widgets: {
 - A server prints the element empty, and the browser fills it.
 - The text comes from your app and may hold what a person typed. A library that treats it as HTML undoes the protection you have elsewhere.
 
+## Graphics and sound
+
+`v.canvas` draws a picture from Blood, `v.scene` does it with WebGL 2, and `v.sounds` plays. An app that uses none of them carries nothing of them; one that does hands their browser half to `mount`:
+
+```js
+// start.js
+import { mount } from "/platelix.js";
+import { drawing } from "/platelix-draw.js";      // for v.canvas and v.scene
+import { sound } from "/platelix-sound.js";       // for v.sounds
+await mount(document.getElementById("app"), "/app.wasm", { widgets: { ...drawing, ...sound } });
+```
+
+`platelix dev` serves both files, and `platelix build` adds those that a script in `public/` names.
+
+### Drawing
+
+```blood
+v.canvas("Sales this week: 12, 30 and 25.", 320.0, 100.0, { s, r, p =>
+    let x = 0.0
+    p.fill_style("#c3152d")
+    for sold in r.get(s.sales) {
+        p.fill_rect(x, 100.0 - sold, 60.0, sold)
+        x += 80.0
+    }
+}) { v => v.attr("class", "chart") }
+```
+
+- **It is drawn again when a signal it read changes**, and only then. Each drawing begins empty and goes to the browser in one piece.
+- **The two numbers are the units you draw in**, not a size on the page. It is as wide as its place unless CSS says otherwise, keeps its shape, and is as sharp as the screen allows.
+- **The label is required**, as a picture says nothing to someone who cannot see it. Put in it what the picture shows, or point to the same numbers as text.
+- The calls are those of the browser's canvas in small letters: `begin_path`, `move_to`, `arc`, `fill_text`, `draw_image` and so on. `p.with { p => ... }` takes the place of saving and restoring. [PLATELIX-API.md](PLATELIX-API.md) has them all.
+- `p.layer` draws something once for many uses, and `p.fill_rects` many boxes at once. Use them where there are thousands.
+
+### Things that move
+
+The last closure takes handlers for the picture:
+
+```blood
+{ v =>
+    v.on_frame({ s, r => r.get(s.playing) }) { s, cx =>
+        let took = cx.frame()                                  // seconds since the last one
+        cx.update(mut s.x) { x => x += 90.0 * took }
+    }
+    v.on_point { s, cx => let at = cx.point() ... }            // at.x, at.y, at.what, at.held
+    v.on_still { s, cx => cx.set(mut s.still, cx.still()) }    // this person wants less motion
+}
+```
+
+`on_frame` runs before each frame while its condition holds and the picture is on the screen. Say `r.get(s.playing) && !r.get(s.still)` for what moves by itself, as motion makes some people ill. What can be done with `on_point` must also be possible with buttons, since a picture cannot be used by keyboard.
+
+### WebGL
+
+```blood
+v.scene("A turning cube", 200.0, 200.0, { _, _, g =>
+    g.program("lit", VERTEX, FRAGMENT)          // what there is
+    g.buffer("cube", points())
+}, { s, r, g =>
+    g.clear(0.0, 0.0, 0.0, 1.0)                 // one frame
+    g.use_program("lit")
+    g.uniform_matrix("turn", platelix.Matrix.identity().rotate_y(r.get(s.angle)))
+    g.attribute("at", "cube", 3, 3, 0)
+    g.draw("triangles", 0, 36)
+}) { _ => {} }
+```
+
+The first closure makes shaders, buffers and textures, and what has not changed is not sent again. So read what moves only in the second. Shaders are GLSL ES 3.00; `#version` and `precision` are added for you. `g.screen_program` and `g.draw_screen` run one shader for every pixel, without any shapes.
+
+- A mistake in a shader is in the console with its line, and runs `v.on_trouble`, as does a browser without WebGL 2. Offer something else there.
+- When a computer sleeps or its driver restarts, the browser drops all graphics. Platelix makes everything again.
+- Browsers allow about 16 scenes on a page at once.
+
+### Sound
+
+```blood
+v.sounds({ s, r => r.sounds(s.sounds) }) { s, cx => cx.sounded(mut s.sounds) }     // once, outside every page
+
+cx.play(mut s.sounds, platelix.Sound.file("/hit.mp3").volume(0.5))                // in any handler
+cx.play(mut s.sounds, platelix.Sound.tone(440.0, 200))
+cx.play(mut s.sounds, platelix.Sound.file("/song.mp3").repeat().called("song"))
+cx.stop_sound(mut s.sounds, "song", 500)
+```
+
+Browsers allow no sound before the person has pressed something. Until then short sounds are skipped, and one that repeats begins at the first press. Offer `cx.mute` wherever there is more than a click, and never let a sound be the only sign of something.
+
+### In a test
+
+```blood
+assert p.drawn("Sales this week: 12, 30 and 25.").contains("fill_rect 0 88 60 12")
+p.frames(1_000)                                 // a second passes
+p.point("The board", "down", 40.0, 20.0)
+assert p.sounds().contains("load \"/hit.mp3\"")
+```
+
+This shows what was asked for, and not how it looks: look at it once in a browser. `examples/draw` has a game, a chart, a cube and sounds.
+
+## Pointers, keys and sizes
+
+These are for what an ordinary button or field cannot do. Their JavaScript is about 4 KB in a file of its own, `platelix-browser.js`, which is loaded the first time an app uses one of them. Keep it beside `platelix.js`; `platelix build` does.
+
+| | Runs | In the handler |
+| --- | --- | --- |
+| `v.on_drag` | Pressed, moved and let go: mouse, pen or finger | `cx.pointer()` |
+| `v.on_hover` | The pointer comes, moves and goes | `cx.pointer()` |
+| `v.on_wheel` | The wheel, or a pinch on a touchpad | `cx.wheel()` |
+| `v.on_key` | A key, with those held beside it | `cx.key()` |
+| `v.shortcut("Mod+K")` | A key combination, anywhere on the page | |
+| `v.on_drop_files` | Files from outside are dropped | `cx.files()` |
+| `v.on_frame({ s, r => r.get(s.on) })` | Before every picture on the screen, while that holds and the element is in view | `cx.frame()`, in seconds |
+| `v.on_seen` | It comes into view, or goes | `cx.seen()` |
+| `v.on_size`, `v.on_scroll` | Its size changes; it is scrolled | `cx.rect()`, `cx.scrolled_to()` |
+| `v.on_media("(orientation: landscape)")` | At the start, and when the answer changes | `cx.matches()` |
+
+Moves, turns of the wheel and scrolling arrive once a frame at most, and the last one is never left out.
+
+**To drag something from one place to another**, name the places:
+
+```blood
+v.section { v => v.drop_zone("Done") ... }
+
+v.li { v =>
+    v.css_var("--x") { s, r => "${r.get(s.x)}px" }          // translate: var(--x, 0) in the CSS
+    v.on_drag { s, cx =>
+        let p = cx.pointer()
+        cx.set(mut s.x, if p.phase == .Move { p.dx } else { 0 })
+        if p.phase == .End && p.over.len() > 0 { put(mut s, mut cx, id, p.over) }
+    }
+}
+```
+
+`.Cancel` means that the browser took the pointer away, so put everything back. **Not everyone can drag**, so offer buttons that do the same, and say what happened with `cx.say`.
+
+**The screen.** Media queries in CSS are the first choice, as they work before the app has started. Where the app itself must know, keep a `platelix.Screen`:
+
+```blood
+v.follow_screen { s, cx => cx.screened(mut s.screen) }     // once, in v.main; s.screen is cx.screen() in init
+r.screen(s.screen).dark                                     // also width, height, still, touch and hidden
+```
+
+A server knows none of it, so the first page has the width 0 and light colours.
+
+**Asking the browser for something:** `cx.scroll_to(id)`, `cx.select_text(id)`, `cx.show_popover(id)` and `cx.hide_popover(id)`, and `cx.broadcast(topic, text)`, which the app's other tabs hear with `v.on_broadcast(topic)`. Four have an answer, in `v.on_reply(tag)`: `cx.measure`, `cx.share`, `cx.fullscreen` and `cx.await_fonts`. Sharing and full screen work only from a click, and many desktop browsers cannot share.
+
+**Things that open.** `v.popover("filters", "Filters") { v => ... }` is a button and what it opens. `v.disclosure("Details") { v => ... }` is a line that shows and hides what is under it.
+
+In a test: `p.drag`, `p.drag_to("Tea", "Done")`, `p.hover`, `p.wheel`, `p.shortcut`, `p.frames`, `p.see`, `p.resize`, `p.scroll_in`, `p.set_screen`, `p.set_media`, `p.broadcast`, `p.drop_file`, and `p.did()` for what the app asked for. `examples/board` uses all of this.
+
+## HTML from text
+
+Text in Platelix is only ever text. When you do have HTML, there are two ways to show it:
+
+```blood
+v.trusted_html("div") { s, r => platelix.clean_html(r.get(s.comment)) }
+v.trusted_html("div") { s, r => platelix.trust_html_dangerously(r.get(s.page)) }
+```
+
+**`clean_html` is for HTML that someone else wrote**, such as a comment. It keeps paragraphs, headings, lists, quotes, code, emphasis and links to ordinary addresses, and writes the result afresh. Everything else goes, pictures and styles included.
+
+**`trust_html_dangerously` takes the HTML as it is.** Use it only for what your own build or server made. Whoever writes that text can show a false sign-in form, load pictures that report who is reading, and cover the page. Scripts, frames, style sheets, `on...` attributes and `javascript:` addresses are taken out even then, but do not lean on that. `platelix check --json` lists every use under `trusted_html`, and the name is easy to search for in a review.
+
+`tests/security.mjs` runs 50 attacks through both, in the browser and from a server. Nobody outside has reviewed it. Keep a strict content policy as well.
+
+Nothing in Blood can listen to what is inside such an element. A server prints the HTML too, but leaves out what `trust_html_dangerously` was given if there is anything unusual in it; the browser then adds it.
+
 ## Request headers
 
 ```blood
@@ -332,6 +495,62 @@ cx.forget("theme")
 ```
 
 `on_saved` runs straight after the first page, before it is painted unless a server printed it, and again when another tab changes the value. `cx.saved()` is `.None` when there is nothing. Put it above an `on_route` that needs the value, and make a first request that needs it inside `on_saved`. Where storage is full or not allowed, nothing is kept, the console says so and the app goes on. Any script on your site can read what is saved, so an `HttpOnly` cookie is safer for a session.
+
+## Offline
+
+An app can open and be used without a connection, and can be installed like any other app on a phone or computer. Changes wait in the browser and are sent when the connection is back. In `start.js`:
+
+```js
+import { mount } from "/platelix.js";
+import { offline } from "/offline.js";
+await mount(document.getElementById("app"), "/app.wasm", { offline });
+```
+
+That is enough for `platelix build` to add a service worker (`sw.js`), which keeps the app's files, and a manifest, which lets browsers offer to install it. Put `icon.svg`, or `icon-192.png` and `icon-512.png`, in `public/`; some browsers offer it only with the PNG files. With a manifest of your own, link it in `index.html` and none is made. The site must use HTTPS. `platelix dev` keeps no files.
+
+**In the app**, use `cx.offline_cache` in place of `cx.cache`, and an outbox:
+
+```blood
+pub struct State { pub out: platelix.Outbox, pub todos: platelix.Cache<Vec<Todo>> }
+// in init: State { out: cx.outbox(), todos: cx.offline_cache("todos") }
+
+v.on_outbox { s, cx =>
+    cx.outbox_news(mut s.out)
+    cx.resume(mut s.todos, changed)      // one for each offline_cache
+}
+v.derive { s, _, cx => cx.want(mut s.todos, "/api/todos") }
+```
+
+The last answer for each address is kept, and shown when there is no newer one. `cx.attempt` works [as before](#changes-that-show-at-once), but its change waits, also after the page has been closed. `changed`, the same function that `attempt` gets, puts waiting changes back on the page. For a request that belongs to no cache use `cx.request_later`. Give new things an id with `cx.new_id(mut s.out)`, as the server cannot be asked for one.
+
+| To show | |
+| --- | --- |
+| `r.online(s.out)` | Did the last request get through? A browser cannot know sooner |
+| `r.unsent(s.out)` | How many changes wait |
+| `r.held(s.out)` | 401 if the server wants a new sign-in; then call `cx.send_outbox()`. 429, 502, 503 or 504 if it is busy |
+| `r.new_version(s.out)` | A newer version of the app is ready |
+
+**Sending.** One change at a time, in order, by one tab for all. No answer, 401, 429, 502, 503 and 504 leave it waiting. Any other answer that is not a success is a refusal: only that change is taken back, and `on_attempt` hears of it.
+
+**A change can arrive twice.** If the answer is lost, nobody can tell whether the server did it, so it is sent again with the same `Idempotency-Key` header. The server must remember the keys it has done and answer those again without doing them. Or make requests that can be repeated, such as `PUT /api/todos/7` with the whole item. Platelix cannot do this part for you.
+
+**Two people changing the same thing** are not merged. The server decides, as it sees the changes in the order they arrive.
+
+**Updates.** The files of one version stay together: each is compared with the one that was built, and if any differs the new version is not used. It starts when the page is loaded again with no other tab open, or after all have been closed. Files over 2 MB, other than the app itself, are not kept. Send `sw.js` with `Cache-Control: no-cache`.
+
+**Paths that belong to the server.** Addresses without a dot show the app, except those that start with `/api/`. Name others in `index.html`, or a sign-in link will show the app instead: `<meta name="platelix-server" content="/auth/ /files/">`.
+
+### Shared computers and signing out
+
+Kept answers and waiting changes are in the browser's `localStorage`, unencrypted. Anyone who can use that browser profile can read them, and so can any script on your page. So use `offline_cache` only for what may stay there.
+
+- When a person signs out, call `cx.clear_offline()`. It removes everything, so ask first if `r.unsent` is not 0. Requests under way cannot be called back.
+- Before asking for anything, call `cx.offline_owner(account)`. What another account left is then neither shown nor sent.
+- Headers from `cx.header`, such as `Authorization`, are never kept. Those of the moment are used when a change is sent. Do not put secrets in an address or a body.
+
+There is room for about 5 MB in all. When it is full, `attempt` is refused at once with status 507 and the change is taken back.
+
+In a test, `p.go_offline()`, `p.go_online()` and `p.reopen(init)` play it through, and `p.unsent()` lists what waits. `examples/offline` is a complete app.
 
 ## Copying
 
@@ -507,7 +726,7 @@ Numbers are whole, and dates are of the Gregorian calendar without a time. For m
 
 ## Ready-made components
 
-A menu, a combobox, tabs, sortable headings and toasts, with the keys and roles of the [ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/). Dialogs are [below](#accessibility). An app that uses none of them does not carry their code. New projects have `public/kit.css` for their looks; change the values at its top, or replace it.
+A menu, a combobox, tabs, sortable headings, toasts, a date picker, a tree and a grid, with the keys and roles of the [ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/). Dialogs are [below](#accessibility). An app that uses none of them does not carry their code. New projects have `public/kit.css` for their looks; change the values at its top, or replace it.
 
 | | State, in `init` | Keys |
 | --- | --- | --- |
@@ -516,6 +735,9 @@ A menu, a combobox, tabs, sortable headings and toasts, with the keys and roles 
 | `v.tabs`, `v.tab_panel` | any text signal, or the address | Left, Right, Home, End |
 | `v.sort_heading` | `cx.order("Name")` | It is a button |
 | `v.toasts` | `cx.toasts()` | Its buttons |
+| `v.date_picker` | `cx.date_picker(.None, today)` | Arrows, Home, End, Page Up, Page Down, Enter, Escape |
+| `v.tree` | `cx.tree(nodes)` | Arrows, Home, End, Enter, first letters |
+| `v.grid`, `v.grid_cell` | `cx.grid()` | Arrows, Home, End, Page Up, Page Down, Enter, F2, Escape |
 
 Each takes a closure that reads its state and a handler that passes the event on:
 
@@ -531,7 +753,50 @@ v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
 
 **To keep the order in the address**, give `v.sort_heading` a `platelix.OrderView` made from `r.query`, and use `cx.input()`, the column's label, in the handler.
 
-`examples/kit` uses all of them.
+**A date picker** is a field that can be typed in, with a calendar beside it. `r.date(s.due)` is the date, or `.None` while there is none or it is not allowed. `cx.date_range` sets the first and last day. The app has no clock, so give it today's date with the data the page starts from: `data: new Date().toLocaleDateString("sv")` in `mount`, and `platelix.date_of(cx.input())` in `init`. The field shows its own errors; `cx.refuse_date` shows yours, such as for a date that is missing.
+
+It speaks English until `cx.date_words` gives it other words. `words.lang_calendar(lang)` has the names of months and days, the day a week starts with and how a date is typed; the few sentences are yours.
+
+```blood
+v.derive { s, r, cx =>
+    let lang = r.get(s.lang)
+    cx.date_words(mut s.due, platelix.DateWords {
+        calendar: words.lang_calendar(lang), choose: words.choose(lang), earlier: words.earlier(lang), later: words.later(lang)
+        wrong: words.wrong(lang, "{date}"), outside: words.outside(lang, "{date}")
+    })
+}
+```
+
+**A tree** is made from a flat list of `platelix.TreeNode { id, parent, text, more }`. `more: true` is for a branch whose entries come later: opening it answers `.Load`, and `cx.tree_add` puts them in. Every open row is on the page, so use it for hundreds of entries.
+
+```blood
+v.tree("Files", { s, r => r.tree(s.files) }) { s, cx =>
+    match cx.tree_step(mut s.files) {
+        .Some(.Pick { id }) => cx.set(mut s.shown, id),
+        .Some(.Load { id }) => cx.fetch("files", "/api/files/$id"),
+        .None => {}
+    }
+}
+```
+
+**A grid** is a table whose cells are reached with the arrow keys. Enter, F2 or a second press asks to change one. Your handler decides: `cx.grid_edit` opens a field with a text, and `.Save` brings back what was typed. Leaving the cell saves too, and `cx.grid_refuse` keeps the field open with an error.
+
+```blood
+v.derive { s, r, cx => cx.grid_rows(mut s.grid, r.get(s.ids)) }
+v.grid("Stock", ["Item", "Price"], { s, r => r.grid(s.grid) }, { s, cx => change(mut s, mut cx) }) { v =>
+    v.thead { v => v.tr { v => heading(mut v, "Item"); heading(mut v, "Price") } }
+    v.tbody { v => v.each({ s, r => r.get(s.ids) }) { v, id =>
+        v.tr { v =>
+            v.grid_cell(id, 1) { s, r => name(s, mut r, id) }
+            v.grid_cell(id, 2) { s, r => price(s, mut r, id) }
+        }
+    } }
+}
+```
+
+For thousands of rows use `v.long_rows` as its body, and end the handler with `cx.grid_follow(s.grid, mut s.rows)`. Only whole cells of text can be changed so far: there is no selection of several cells, and no copying of them.
+
+`examples/kit` uses the first five, and `examples/office` the other three, in English and Arabic.
 
 ## Long lists
 
@@ -652,6 +917,88 @@ The app does not change: it uses `cx.want` or `cx.fetch` as ever, and shows its 
 - What someone typed before the app was ready is kept, and its `on_input` or `on_change` runs.
 - Browsers add a `<tbody>` to tables that lack one, which does not match, so write it yourself.
 - Requests and timers started in `init` do not run on the server.
+
+## Forms without JavaScript
+
+A form can also be sent before the app has arrived, or in a browser that will never run it. The server then does with your own app what the person would have done, so there is one set of checks and one page.
+
+In the app, give the form an address, its inputs names, and `init` what came back:
+
+```blood
+pub fn init(mut cx: platelix.Cx) -> State {
+    let start = cx.start()
+    State { email: cx.field_from(start, "email"), form: cx.form_from(start) }
+}
+
+v.form { v =>
+    v.attr("method", "post")
+    v.attr("action", "/signup")
+    v.on_submit { s, cx => send(mut s, mut cx) }          // as ever
+    v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v => v.attr("name", "email") }
+}
+```
+
+On the server, for a `POST` to that address:
+
+```blood
+if !platelix.same_origin(fetch_site, origin, host) { return forbidden() }       // three request headers
+let .Some(form) = platelix.read_form(body, 10_000) else { return bad_request() }
+let visit = platelix.Visit.open(signup.init, platelix.start_data(path, ""), signup.app)
+if !visit.post("/signup", form) { return not_found() }
+if visit.request() is .Some(ask) {
+    let (status, said) = handle(ask)                      // what serves POST /api/signup already
+    if status == 200 { return see_other("/welcome") }     // status 303, so that reloading does not send again
+    visit.answer(status, said)
+}
+let data = visit.data("/signup")                          // status 422: render_page and data_script with this
+```
+
+`visit.post` fills in the form and submits it. If the app's checks pass, `visit.request` is the request the app would have sent. If they do not, or the answer is no, `visit.data` holds what was typed and what was wrong, and the page made from it shows both. A password is never sent back. When the app itself moves on with `cx.go`, `visit.redirect` says where to, and only ever within the site.
+
+**What the server must do itself:**
+
+- **Refuse posts from other sites.** Any page on the web can have a visitor's browser send a form to yours, with their cookies. `same_origin` looks at `Sec-Fetch-Site`, and at `Origin` in browsers without it. When both are missing it says no. Behind a proxy, give it the host that people see.
+- **Stop reading a body that is too long.** `read_form` refuses more than the length you name, more than 200 fields, and anything not validly written, but by then the text is in memory.
+- **Handle `visit.request` as it would from a browser,** with its own checks of who is asking and what. A post can hold anything, whatever the page offers. `visit` fills in only controls that are there and enabled, and a drop-down only with one of its options.
+
+Files cannot be sent this way. A handler that needs an answer to a `GET` finds none, so give what it needs as data. `examples/signup` and `examples/signup_server` are a complete pair.
+
+## Static sites
+
+`platelix build` can write pages as HTML files, for any host that serves a folder. Name them in a function next to `init` and `app`:
+
+```blood
+pub fn site(content: str) -> platelix.Site {
+    let site = platelix.Site.new("https://example.org")
+    site.page("/", content)
+    for n in notes_in(content) { site.page("/notes/${n.id}", std.json.encode(n)) }
+    site.plain_page("/about", "")
+    site.plain_page("/404", "")
+    site
+}
+```
+
+`content` is the text of `app/content.json`, if there is one. Each page has an address and its own data, both of which `init` reads:
+
+```blood
+let start = cx.start()
+State { at: cx.route(start.address), note: read(start.data) }
+```
+
+| | |
+| --- | --- |
+| `site.page` | HTML that shows at once. The browser then loads the app and takes the page over as it stands |
+| `site.plain_page` | HTML and CSS only, with no script and no WebAssembly. Links work, handlers do not |
+
+The files are made from `public/index.html`. Each gets its own title, `v.meta`, language and direction in place of those there. `/notes/tea` becomes `notes/tea/index.html`, and `/404` becomes `404.html`, which most hosts show for an address that is not there. With an address in `Site.new` there is a `sitemap.xml` too.
+
+The build stops if an address would leave the folder, share a file with another, or write over something in `public/`. It says so when a plain page has a handler, and when a page asks for data as it starts, since its HTML would show the waiting state. `platelix dev` shows the same pages, made again after every save.
+
+- `site` runs on your computer, during the build. It has no access to files or the network, so fetch what it needs into `content.json` first.
+- Between static pages use ordinary links, `v.a`, so that each brings its own data. `v.link` stays within the page that is open.
+- What is in a page's data can be read by anyone who opens it. Give each page only what it shows.
+
+`examples/site` is a complete one.
 
 ## Seeing why something ran
 

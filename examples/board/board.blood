@@ -1,0 +1,338 @@
+namespace board
+
+@derive(Eq)
+pub struct Card { pub id: u64, pub text: str, pub column: str }
+
+pub struct State {
+    pub cards: platelix.Signal<Vec<Card>>
+    /// The card being dragged, 0 for none, how far it is, and the column under it.
+    pub held: platelix.Choice
+    pub at: platelix.Signal<(i64, i64)>
+    pub over: platelix.Signal<str>
+    /// Each line is the `d` of a path.
+    pub lines: platelix.Signal<Vec<str>>
+    pub zoom: platelix.Signal<i64>
+    pub screen: platelix.Screen
+    /// "" follows the person's settings.
+    pub theme: platelix.Signal<str>
+    pub comment: platelix.Signal<str>
+    pub clock: platelix.Signal<f64>
+    pub running: platelix.Signal<bool>
+    pub read: platelix.Signal<bool>
+    pub notes: platelix.Signal<str>
+    /// What the last section has heard.
+    pub far: platelix.Signal<i64>
+    pub wide: platelix.Signal<i64>
+    pub spot: platelix.Signal<str>
+    pub key: platelix.Signal<str>
+    pub lying: platelix.Signal<bool>
+}
+
+fn columns() -> Vec<str> { ["To do", "Doing", "Done"] }
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let cards: Vec<Card> = [
+        Card { id: 1, text: "Sharpen pencils", column: "To do" }
+        Card { id: 2, text: "Sketch the cover", column: "To do" }
+        Card { id: 3, text: "Choose a title", column: "Doing" }
+    ]
+    State {
+        cards: cx.signal(move cards), held: cx.choice(), at: cx.signal((0i64, 0i64)), over: cx.signal(""), lines: cx.signal([]), zoom: cx.signal(100),
+        screen: cx.screen(), theme: cx.signal(""), comment: cx.signal("Some <b>bold</b> words"), clock: cx.signal(0.0), running: cx.signal(false), read: cx.signal(false), notes: cx.signal("")
+        far: cx.signal(0), wide: cx.signal(0), spot: cx.signal(""), key: cx.signal(""), lying: cx.signal(false)
+    }
+}
+
+fn card_of(cards: Vec<Card>, id: u64) -> Card {
+    for c in cards { if c.id == id { return c.clone() } }
+    Card { id: 0, text: "", column: "" }
+}
+
+fn put(mut s: State, mut cx: platelix.Cx, id: u64, column: str) {
+    let name = card_of(cx.peek(s.cards), id).text
+    cx.update(mut s.cards) { all => for i in 0..all.len() { if all[i].id == id { all[i].column = column.clone() } } }
+    cx.say("$name is now in $column")
+}
+
+/// One column along, to the left or the right.
+fn step(mut s: State, mut cx: platelix.Cx, id: u64, right: bool) {
+    let all = columns()
+    let from = card_of(cx.peek(s.cards), id).column
+    for i in 0..all.len() {
+        if all[i] != from { continue }
+        if right && i + 1 < all.len() { put(mut s, mut cx, id, all[i + 1]) } else if !right && i > 0 { put(mut s, mut cx, id, all[i - 1]) }
+        return
+    }
+}
+
+fn theme(s: State, mut r: platelix.Reader) -> str {
+    let mine = r.get(s.theme)
+    if mine.len() > 0 { mine } else if r.screen(s.screen).dark { "dark" } else { "light" }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.follow_screen { s, cx => cx.screened(mut s.screen) }
+        v.bind("data-theme") { s, r => theme(s, mut r) }
+        v.shortcut("?") { _, cx => cx.show_popover("help") }
+        v.shortcut("Mod+Shift+L") { s, cx => cx.set(mut s.lines, []) }
+        v.header { v =>
+            v.attr("id", "top")
+            v.h1 { v => v.text("Board") }
+            v.button { v =>
+                v.attr("type", "button")
+                v.on_click { s, cx =>
+                    let dark = cx.peek(s.theme) == "dark" || (cx.peek(s.theme).is_empty() && cx.peek_screen(s.screen).dark)
+                    cx.set(mut s.theme, if dark { "light" } else { "dark" })
+                }
+                v.show { s, r => if theme(s, mut r) == "dark" { "Light colours" } else { "Dark colours" } }
+            }
+            v.popover("help", "Help") { v =>
+                v.p { v => v.text("Drag a card to another column, or use its arrow buttons. Draw with the mouse, a pen or a finger, and turn the wheel to zoom.") }
+                v.p { v =>
+                    v.kbd { v => v.text("?") }
+                    v.text(" opens this.")
+                }
+                v.button { v =>
+                    v.attr("type", "button")
+                    v.on_click { _, cx => cx.hide_popover("help") }
+                    v.text("Got it")
+                }
+            }
+        }
+        cards(mut v)
+        drawing(mut v)
+        comment(mut v)
+        senses(mut v)
+        rest(mut v)
+    }
+}
+
+fn cards(mut v: platelix.View<State>) {
+    v.div { v =>
+        v.attr("class", "columns")
+        // platelix: fixed
+        for name in columns() {
+            v.section { v =>
+                v.drop_zone(name)
+                v.attr("aria-label", name)
+                v.bind("class") { s, r => if r.get(s.over) == name { "column on" } else { "column" } }
+                v.h2 { v => v.text(name) }
+                v.ul { v =>
+                    v.each({ s, r => [c.id for c in r.get(s.cards) if c.column == name] }) { v, id => card(mut v, id) }
+                }
+            }
+        }
+    }
+}
+
+fn card(mut v: platelix.View<State>, id: u64) {
+    v.li { v =>
+        v.bind("aria-label") { s, r => card_of(r.get(s.cards), id).text }
+        v.bind("class") { s, r => if r.chosen(s.held, id) { "card held" } else { "card" } }
+        v.css_var("--x") { s, r => if r.chosen(s.held, id) { "${r.get(s.at).0}px" } else { "0px" } }
+        v.css_var("--y") { s, r => if r.chosen(s.held, id) { "${r.get(s.at).1}px" } else { "0px" } }
+        v.on_drag { s, cx =>
+            let p = cx.pointer()
+            let done = p.phase == .End || p.phase == .Cancel
+            cx.choose(mut s.held, if done { 0 } else { id })
+            cx.set(mut s.at, (p.dx, p.dy))
+            cx.set(mut s.over, if done { "" } else { p.over.clone() })
+            if p.phase == .End && p.over.len() > 0 { put(mut s, mut cx, id, p.over) }
+        }
+        v.p { v => v.show { s, r => card_of(r.get(s.cards), id).text } }
+        arrow(mut v, id, false)
+        arrow(mut v, id, true)
+    }
+}
+
+/// Dragging needs a hand that can hold and move, so there is another way.
+fn arrow(mut v: platelix.View<State>, id: u64, right: bool) {
+    v.button { v =>
+        v.attr("type", "button")
+        v.attr("id", if right { "right-$id" } else { "left-$id" })
+        v.bind("aria-label") { s, r => "Move ${card_of(r.get(s.cards), id).text} ${if right { "right" } else { "left" }}" }
+        v.flag("disabled") { s, r => card_of(r.get(s.cards), id).column == (if right { "Done" } else { "To do" }) }
+        v.on_click { s, cx =>
+            step(mut s, mut cx, id, right)
+            cx.focus(if right { "right-$id" } else { "left-$id" })
+        }
+        v.text(if right { "→" } else { "←" })
+    }
+}
+
+fn drawing(mut v: platelix.View<State>) {
+    v.section { v =>
+        v.h2 { v => v.text("Drawing") }
+        v.div { v =>
+            v.attr("class", "drawing")
+            v.attr("id", "drawing")
+            v.attr("role", "img")
+            v.bind("aria-label") { s, r => "A drawing of ${r.get(s.lines).len()} lines" }
+            v.on_wheel { s, cx =>
+                let next = cx.peek(s.zoom) - cx.wheel().dy / 5
+                cx.set(mut s.zoom, if next < 50 { 50 } else if next > 400 { 400 } else { next })
+            }
+            v.on_drag { s, cx =>
+                let p = cx.pointer()
+                let zoom = cx.peek(s.zoom)
+                let point = "${p.x * 100 / zoom} ${p.y * 100 / zoom}"
+                cx.update(mut s.lines) { all =>
+                    if p.phase == .Start { all.push("M$point L$point") } else if p.phase == .Move && all.len() > 0 { all[all.len() - 1].push(" L$point") }
+                }
+            }
+            v.svg { v =>
+                v.attr("aria-hidden", "true")
+                v.g { v =>
+                    v.bind("transform") { s, r => "scale(${r.get(s.zoom) / 100}.${(r.get(s.zoom) % 100) / 10}${r.get(s.zoom) % 10})" }
+                    v.each({ s, r => [i + 1 for i in 0..r.get(s.lines).len()] }) { v, n =>
+                        v.path { v => v.bind("d") { s, r =>
+                            let all = r.get(s.lines)
+                            if n <= all.len() { all[n - 1].clone() } else { "" }
+                        } }
+                    }
+                }
+            }
+        }
+        v.div { v =>
+            v.attr("class", "row")
+            v.button { v =>
+                v.attr("type", "button")
+                v.on_click { s, cx => cx.set(mut s.lines, []) }
+                v.text("Clear")
+            }
+            v.button { v =>
+                v.attr("type", "button")
+                v.on_click { _, cx => cx.fullscreen("big", "drawing") }
+                v.text("Full screen")
+            }
+            v.on_reply("big") { s, cx => if !cx.ok() { cx.set(mut s.notes, "This browser has no full screen.") } }
+            v.button { v =>
+                v.attr("type", "button")
+                v.on_click { _, cx => cx.share("sent", "Board", "My board", "/") }
+                v.text("Share")
+            }
+            v.on_reply("sent") { s, cx => cx.set(mut s.notes, if cx.ok() { "Shared." } else { "Not shared." }) }
+            v.button { v =>
+                v.attr("type", "button")
+                // A font that arrives later may change the size.
+                v.on_click { _, cx => cx.await_fonts("fonts") }
+                v.text("Measure")
+            }
+            v.on_reply("fonts") { _, cx => cx.measure("size", "drawing") }
+            v.on_reply("size") { s, cx => cx.set(mut s.notes, "The drawing is ${cx.rect().width} by ${cx.rect().height}.") }
+        }
+        v.p { v =>
+            v.attr("role", "status")
+            v.show { s, r => r.get(s.notes) }
+        }
+    }
+}
+
+fn comment(mut v: platelix.View<State>) {
+    v.section { v =>
+        v.h2 { v => v.text("Comment") }
+        v.label { v =>
+            v.text("HTML")
+            v.textarea { v =>
+                v.attr("id", "comment")
+                v.value { s, r => r.get(s.comment) }
+                v.on_input { s, cx => cx.set(mut s.comment, cx.input()) }
+            }
+        }
+        v.div { v =>
+            v.attr("class", "preview")
+            v.trusted_html("div") { s, r => platelix.clean_html(r.get(s.comment)) }
+        }
+        // This is written here, in the source, so nobody else can change it.
+        v.trusted_html("p") { _, _ => platelix.trust_html_dangerously("Written as <code>&lt;b&gt;bold&lt;/b&gt;</code>.") }
+    }
+}
+
+/// What an element can hear.
+fn senses(mut v: platelix.View<State>) {
+    v.section { v =>
+        v.h2 { v => v.text("Senses") }
+        v.div { v =>
+            v.attr("class", "scroller")
+            v.attr("role", "region")
+            v.attr("aria-label", "Long text")
+            v.attr("tabindex", "0")
+            v.on_scroll { s, cx =>
+                let at = cx.scrolled_to()
+                cx.set(mut s.far, at.y * 100 / std.num.max(1, at.height - at.shown_height))
+            }
+            v.on_size { s, cx => cx.set(mut s.wide, cx.rect().width) }
+            // platelix: fixed
+            for n in 1..13u64 { v.p { v => v.text("Line $n of a text that is longer than its box.") } }
+        }
+        v.p { v => v.show { s, r => "Read: ${r.get(s.far)}%. The box is ${r.get(s.wide)} wide." } }
+        v.p { v =>
+            v.attr("class", "inbox")
+            v.on_hover { s, cx =>
+                let p = cx.pointer()
+                cx.set(mut s.spot, if p.phase == .End { "" } else { "${p.x}, ${p.y}" })
+            }
+            v.show { s, r => if r.get(s.spot).is_empty() { "Point here" } else { "Point here: ${r.get(s.spot)}" } }
+        }
+        v.label { v =>
+            v.text("Press a key ")
+            v.input { v => v.on_key { s, cx =>
+                let k = cx.key()
+                cx.set(mut s.key, "${if k.keys.ctrl { "Ctrl+" } else { "" }}${if k.keys.shift { "Shift+" } else { "" }}${k.name}")
+            } }
+        }
+        v.p { v => v.show { s, r => "Key: ${r.get(s.key)}" } }
+        v.p { v =>
+            v.on_media("(orientation: landscape)") { s, cx => cx.set(mut s.lying, cx.matches()) }
+            v.show { s, r => if r.get(s.lying) { "The window is wider than it is tall." } else { "The window is taller than it is wide." } }
+        }
+        v.div { v =>
+            v.attr("class", "row")
+            v.on_broadcast("hello") { s, cx => cx.set(mut s.notes, "Another tab says: ${cx.input()}") }
+            v.button { v =>
+                v.attr("type", "button")
+                v.on_click { _, cx => cx.broadcast("hello", "good morning") }
+                v.text("Greet other tabs")
+            }
+            v.button { v =>
+                v.attr("type", "button")
+                v.on_click { _, cx => cx.select_text("comment") }
+                v.text("Select the comment")
+            }
+        }
+    }
+}
+
+fn rest(mut v: platelix.View<State>) {
+    v.section { v =>
+        v.h2 { v => v.text("More") }
+        v.p { v =>
+            v.on_frame({ s, r => r.get(s.running) }) { s, cx =>
+                let took = cx.frame()
+                cx.update(mut s.clock) { t => t += took }
+            }
+            v.show { s, r => "Clock: ${r.get(s.clock).to_i64()} s" }
+        }
+        v.button { v =>
+            v.attr("type", "button")
+            v.on_click { s, cx => cx.set(mut s.running, !cx.peek(s.running)) }
+            v.show { s, r => if r.get(s.running) { "Stop" } else { "Start" } }
+        }
+        v.disclosure("What is this?") { v => v.p { v => v.text("An example of what a browser can do besides showing a page.") } }
+        v.div { v =>
+            v.attr("class", "inbox")
+            v.on_drop_files { s, cx => cx.set(mut s.notes, std.text.join([f.name.clone() for f in cx.files()], ", ")) }
+            v.text("Drop files here")
+        }
+        v.p { v =>
+            v.on_seen { s, cx => if cx.seen() { cx.set(mut s.read, true) } }
+            v.show { s, r => if r.get(s.read) { "The end. You have seen it all." } else { "The end." } }
+        }
+        v.button { v =>
+            v.attr("type", "button")
+            v.on_click { _, cx => cx.scroll_to("top") }
+            v.text("Back to the top")
+        }
+    }
+}

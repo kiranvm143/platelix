@@ -1,0 +1,60 @@
+namespace platelix
+
+/// The pages that `platelix build` writes as HTML. An app names them in a function of its own:
+///
+/// `pub fn site(content: str) -> platelix.Site { ... }`
+///
+/// `content` is the text of `app/content.json`, or "" without one.
+pub struct Site {
+    priv address: str
+    priv pages: Vec<SitePage>
+}
+
+priv struct SitePage { address: str, data: str, plain: bool }
+
+/// `address` is where the site will be, such as "https://example.org", for `sitemap.xml`; "" for no
+/// sitemap.
+pub fn Site.new(address: str) -> Site { Site { address: address.clone(), pages: [] } }
+
+/// Write the page at `address`, which starts with "/". Its `init` reads the address and `data` with
+/// [[Cx.start]], and the browser takes the page over as it stands. "/404" becomes `404.html`, which
+/// most hosts show for an address that is not there.
+pub fn Site.page(mut site: Site, address: str, data: str) {
+    site.pages.push(SitePage { address: address.clone(), data: data.clone(), plain: false })
+}
+
+/// The same for a page that needs no script and gets none. Links work and handlers do not.
+pub fn Site.plain_page(mut site: Site, address: str, data: str) {
+    site.pages.push(SitePage { address: address.clone(), data: data.clone(), plain: true })
+}
+
+/// One page as it goes to the build.
+@derive(std.Json)
+priv struct SiteFile {
+    address: str
+    plain: bool
+    /// Whether anything on it runs on an event.
+    live: bool
+    html: str
+    head: str
+    attrs: str
+    script: str
+    needs: Vec<str>
+}
+
+@derive(std.Json)
+priv struct SiteFiles { address: str, pages: Vec<SiteFile> }
+
+/// What `platelix build` reads: every page as HTML, as JSON.
+pub fn render_site<S>(site: Site, init: fn(mut Cx) -> S, app: fn(mut View<S>) -> ()) -> str {
+    let out = SiteFiles { address: site.address.clone(), pages: [] }
+    for p in site.pages {
+        let data = start_data(p.address, p.data)
+        let page = render_page({ cx => init(mut cx) }, data) { v => app(mut v) }
+        out.pages.push(SiteFile {
+            address: p.address.clone(), plain: p.plain, live: page.live, html: page.html.clone(), head: page.head.clone(),
+            attrs: page.html_attrs.clone(), script: data_script(data), needs: page.needs.clone(),
+        })
+    }
+    std.json.encode(out)
+}

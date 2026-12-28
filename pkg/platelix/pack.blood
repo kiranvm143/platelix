@@ -1,0 +1,66 @@
+namespace platelix
+
+// How drawings, scenes and sounds travel. All that is to be done for one frame is a single text for
+// one of the `widgets` in `js/platelix-draw.js` and `js/platelix-sound.js`, so the ops know nothing
+// of it, and an app without them carries nothing. Change the numbers of the commands together with
+// the tables there and in `draw_page.blood`; `tests/draw.mjs` compares them.
+//
+// A command is one byte, then its values. To be sound text every byte is below 128, so a number is
+// the 32 bits of an f32 in five parts of seven bits, lowest first. A string is its length in UTF-16
+// units, which is how JavaScript counts, and the text. A list has its length first. Four bytes of
+// raw data go as one number.
+
+/// Commands being written down.
+struct Pack { priv out: std.bytes.Bytes }
+
+fn Pack.new() -> Pack { Pack { out: std.bytes.Bytes.new() } }
+
+fn Pack.bits(mut p: Pack, n: u32) {
+    p.out.push_byte((n & 127).to_u8())
+    p.out.push_byte(((n >> 7) & 127).to_u8())
+    p.out.push_byte(((n >> 14) & 127).to_u8())
+    p.out.push_byte(((n >> 21) & 127).to_u8())
+    p.out.push_byte((n >> 28).to_u8())
+}
+
+fn Pack.num(mut p: Pack, n: f64) { p.bits(std.f32.to_bits(n.to_f32())) }
+
+fn Pack.op(mut p: Pack, op: u8, all: [f64]) {
+    p.out.push_byte(op)
+    for n in all { p.num(n) }
+}
+
+fn Pack.str(mut p: Pack, s: str) {
+    let units: u32 = 0
+    for b in std.bytes.of_str(s) {
+        // The bytes that go on with a letter do not count, and one of four bytes takes two units.
+        if b < 128 || b > 191 { units += if b > 239 { 2 } else { 1 } }
+    }
+    p.bits(units)
+    p.out.push_str(s)
+}
+
+/// A command that begins with a string.
+fn Pack.named(mut p: Pack, op: u8, name: str, all: [f64]) {
+    p.out.push_byte(op)
+    p.str(name)
+    for n in all { p.num(n) }
+}
+
+fn Pack.list(mut p: Pack, all: Vec<f64>) {
+    p.bits(all.len().to_u32())
+    for n in all { p.num(n) }
+}
+
+fn Pack.data(mut p: Pack, all: Vec<u8>) {
+    p.bits(all.len().to_u32())
+    let i = 0
+    while i < all.len() {
+        let four: u32 = 0
+        for k in 0..4 { if i + k < all.len() { four += all[i + k].to_u32() << (k * 8).to_u32() } }
+        p.bits(four)
+        i += 4
+    }
+}
+
+fn Pack.done(move p: Pack) -> str { std.text.from_utf8_lossy(p.out.view_of()) }

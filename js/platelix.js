@@ -26,8 +26,9 @@ const refused = (tag, k, value) =>
  * `widgets` holds, by name, what draws inside the elements made with `v.widget`: a function
  * `(element, { send }) => ({ update(text), destroy() })`, or an async one. `update` gets the text at
  * the start and whenever it changes; `send(text)` runs the app's `on_widget`.
+ * `offline` is what `offline.js` exports, for an app that works without a connection.
  */
-export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "", fadePages = false, widgets = {}, stopped = "This page has stopped working. Load it again?" } = {}) {
+export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "", fadePages = false, widgets = {}, offline, stopped = "This page has stopped working. Load it again?" } = {}) {
   const code = source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer();
   const { instance, module } = await WebAssembly.instantiate(code, {});
 
@@ -236,6 +237,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     es.onerror = () => { if (es.readyState === 2) { requests.delete(tag); reply(tag, "", 0); } };
   }
 
+  const later = offline?.({ reply, carried, requests, stop });
   const soon = (f, ...given) => queueMicrotask(() => f(...given));
 
   // A WebSocket that is opened again when it is lost. The statuses are those `Cx.socket` reads.
@@ -513,6 +515,10 @@ export async function mount(root, source, { data = document.getElementById("plat
     if (n) draw();
   }
 
+  // What only some apps need is in a file of its own, loaded when one first uses it.
+  let extra;
+  const more = async (run) => run(await (extra ??= import(new URL("platelix-browser.js", import.meta.url)).then((m) => m.open({ at: (id) => nodes[id], root, send, reply, choose, refused }))));
+
   let names = [""];
   let stack = [root];
   let view, bytes, at = 0;
@@ -546,6 +552,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     if (key === "data-top") node.style.top = value + "px";
     if (key === "data-go" && value) queueMicrotask(() => node.querySelector(`:scope > [data-key="${value.split(" ")[0]}"]`)?.scrollIntoView({ block: "center" }));
     if (spot && node.getAttribute(key) === value) return;
+    if (key.startsWith("--")) return node.style.setProperty(key, value);
     if (key === "class" && node.namespaceURI === HTML) { node.className = value; return; }
     const k = key.toLowerCase();
     if (refused(node.localName, k, value)) {
@@ -572,7 +579,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     const text = e.type.startsWith("key") ? e.key
       : e.type === "focusout" && !("value" in n) ? (n.contains(e.relatedTarget) ? "inside" : "")
       : n.type === "file" && e.type === "change" ? choose(n)
-      : n.type === "checkbox" ? String(n.checked) : String(n.value ?? e.target.closest?.("[data-value]")?.dataset.value ?? "");
+      : n.type === "checkbox" ? String(n.checked) : String(n.value ?? (e.type === "input" ? e.target.value : e.target.closest?.("[data-value]")?.dataset.value) ?? "");
     send(n.$id, n.$scope, slot, text);
   }
   // Tell a long list what part of it can be seen, how tall its rows turned out, and which of them
@@ -619,6 +626,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     node.$id = id;
     node.$scope = scope;
     if (type === "widget") { node.$hears = slot; return; }
+    if (type[0] === "+") return void more((m) => m.listen(node, id, scope, slot, type));
     if (type === "viewport") { watch(node, id, scope, slot); return; }
     if (BUBBLES.has(type)) {
       // A second handler for the same event on one element gets a listener of its own.
@@ -796,7 +804,12 @@ export async function mount(root, source, { data = document.getElementById("plat
         case 24: {
           const id = str();
           const n = id ? document.getElementById(id) : root.querySelector('[aria-invalid="true"]');
-          if (n && root.contains(n)) n.focus();
+          if (n && root.contains(n)) {
+            // A long list puts back what moves while the page changes, so scroll after that.
+            n.focus({ preventScroll: lists.size > 0 });
+            if (lists.size) queueMicrotask(() => n.scrollIntoView({ block: "nearest" }));
+            if ("all" in n.dataset) n.select();
+          }
           break;
         }
         case 40: widget(u32(), name(), str()); break;
@@ -808,6 +821,18 @@ export async function mount(root, source, { data = document.getElementById("plat
         case 46: {
           const tag = str(), s = str();
           if (!requests.get(tag)?.send?.(s)) soon(reply, tag, s, 503);
+          break;
+        }
+        case 100: { const all = [1, 2, 3, 4, 5].map(() => str()); more((m) => m.run(...all)); break; }
+        case 101: {
+          const n = nodes[u32()], s = str();
+          // The server has printed it.
+          if (spot?.at(-1)) spot[spot.length - 1] = null; else more((m) => m.html(n, s));
+          break;
+        }
+        case 60: case 61: case 62: case 63: case 64: {
+          if (!later) throw new Error("Platelix: mount needs the option offline, from offline.js");
+          later[op - 60](...Array.from({ length: [0, 5, 2, 1, 0][op - 60] }, str));
           break;
         }
         case 23: names.push(str()); break;

@@ -1,0 +1,10 @@
+/// An order desk: a date picker, a tree and a grid, in English and Arabic.
+Package {
+    name: "office"
+    src: "."
+    entry: "office.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

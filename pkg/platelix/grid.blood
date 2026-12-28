@@ -1,0 +1,341 @@
+namespace platelix
+
+// A table whose cells can be reached and changed by keyboard, after the grid pattern of the ARIA
+// Authoring Practices Guide. The app draws the rows, so they can be sorted, or be a long list.
+
+const PART_GRID_PRESS: u32 = 41
+const PART_GRID_KEY: u32 = 43
+const PART_GRID_IN: u32 = 44
+const PART_GRID_OUT: u32 = 45
+const PART_GRID_TEXT: u32 = 46
+
+/// How many texts [[View.grid]] keeps for its cells.
+const GRID_KEPT: u64 = 4
+
+/// What a person did in a grid that the app must act on. Columns count from 1.
+@derive(Eq)
+pub enum GridStep {
+    /// Wants to change this cell. If they may, call [[Cx.grid_edit]] with what is in it.
+    Edit { row: u64, column: u64 }
+    /// Is done, and this is the new text. Store it, or call [[Cx.grid_refuse]].
+    Save { row: u64, column: u64, text: str }
+}
+
+/// The state of a [[View.grid]].
+pub struct Grid {
+    priv rows: Vec<u64>
+    /// The cell the Tab key goes to, and the one that is being changed.
+    priv at: Choice
+    priv editing: Choice
+    priv draft: str
+    priv error: str
+    /// The cell that [[GridStep.Save]] was about, and a number that changes with every field shown.
+    priv saved: u64
+    priv turn: u64
+    /// The cursor is in a cell, and not in a heading.
+    priv inside: Signal<bool>
+    /// The cursor came to this cell with the press that is still to be told.
+    priv new: bool
+    /// Leaving the cell has been refused, so say it once.
+    priv told: bool
+    /// The row that a key led to in this event.
+    priv went: u64
+}
+
+/// What a [[View.grid]] needs to know.
+pub struct GridView {
+    priv at_id: u32
+    priv edit_id: u32
+    priv at: u64
+    priv editing: u64
+    priv turn: u64
+    priv draft: str
+    priv error: str
+    priv inside: bool
+}
+
+/// A grid with no rows yet. [[Cx.grid_rows]] says which there are.
+pub fn Cx.grid(mut cx: Cx) -> Grid {
+    Grid { rows: [], at: cx.choice(), editing: cx.choice(), draft: "", error: "", saved: 0, turn: 0, inside: cx.signal(false), new: false, told: false, went: 0 }
+}
+
+/// Say which rows there are, in the order they show. Call it in a `derive` that reads the same keys
+/// as the `each`. Keys must be below 2^48.
+pub fn Cx.grid_rows(mut cx: Cx, mut g: Grid, rows: Vec<u64>) {
+    g.rows = rows.clone()
+    let (row, column) = split_cell(cx.chosen(g.at))
+    if rows.len() == 0 { cx.choose(mut g.at, 0) }
+    else if column == 0 || !rows.contains(row) { cx.choose(mut g.at, cell_key(rows[0], if column == 0 { 1 } else { column })) }
+    let (row, _) = split_cell(cx.chosen(g.editing))
+    if row != 0 && !rows.contains(row) { cx.choose(mut g.editing, 0) }
+}
+
+/// Let the person change the cell they asked for. The field starts with `text`.
+pub fn Cx.grid_edit(mut cx: Cx, mut g: Grid, text: str) {
+    g.draft = text.clone()
+    g.error = ""
+    g.told = false
+    g.turn += 1
+    let at = cx.chosen(g.at)
+    cx.choose(mut g.editing, 0)
+    cx.choose(mut g.editing, at)
+    cx.focus("${cell_id(g.at.id, at)}-text")
+}
+
+/// Keep the field open, with this error under it. Escape still gives up the change.
+pub fn Cx.grid_refuse(mut cx: Cx, mut g: Grid, error: str) {
+    let cell = g.saved
+    if cell == 0 { return }
+    g.error = error.clone()
+    // The field is made again, so that it starts out with its error.
+    g.turn += 1
+    cx.choose(mut g.editing, cell)
+    if !g.told { cx.focus("${cell_id(g.at.id, cell)}-text") }
+    // The browser says that the old field was left as it goes, which is no reason to save.
+    g.told = true
+    cx.say(error)
+}
+
+/// The handler of a [[View.grid]].
+///
+/// `match cx.grid_step(mut s.stock) { .Some(.Edit { row, column }) => ..., .Some(.Save { row, column, text }) => ..., .None => {} }`
+pub fn Cx.grid_step(mut cx: Cx, mut g: Grid) -> Option<GridStep> {
+    g.went = 0
+    let input = cx.input()
+    let at = cx.chosen(g.at)
+    let editing = cx.chosen(g.editing)
+    match cx.part {
+        PART_GRID_TEXT => {
+            g.draft = input
+            g.told = false
+        }
+        PART_GRID_IN => {
+            let cell = read_cell(input)
+            if cell != 0 && (cell != at || !cx.peek(g.inside)) { g.new = true }
+            if cell != 0 { cx.choose(mut g.at, cell) }
+            cx.set(mut g.inside, cell != 0)
+            if editing != 0 && cell != editing && !g.told { return .Some(cx.done(mut g, true)) }
+        }
+        PART_GRID_OUT => {
+            if input == "inside" { return .None }
+            cx.set(mut g.inside, false)
+            if editing != 0 && !g.told { return .Some(cx.done(mut g, true)) }
+        }
+        PART_GRID_PRESS => {
+            let again = !g.new
+            g.new = false
+            // The first press goes to a cell, and the next one changes it.
+            if again && read_cell(input) == at && at != 0 && editing != at { return .Some(wish(at)) }
+        }
+        PART_GRID_KEY => {
+            if !cx.peek(g.inside) || at == 0 { return .None }
+            g.new = false
+            if editing == at {
+                if input == "Enter" { return .Some(cx.done(mut g, false)) }
+                if input == "Escape" {
+                    cx.choose(mut g.editing, 0)
+                    cx.focus(cell_id(g.at.id, at))
+                }
+                return .None
+            }
+            if input == "Enter" || input == "F2" { return .Some(wish(at)) }
+            cx.walk(mut g, at)
+        }
+        _ => {}
+    }
+    .None
+}
+
+/// After [[Cx.grid_step]], when the rows are a long list: see that the row a key led to exists.
+///
+/// `cx.grid_follow(s.stock, mut s.log)`
+pub fn Cx.grid_follow(mut cx: Cx, g: Grid, mut rows: LongList) {
+    if g.went != 0 && !cx.peek(rows.shown).keys.contains(g.went) { cx.go_to_row(mut rows, g.went) }
+}
+
+priv fn wish(at: u64) -> GridStep {
+    let (row, column) = split_cell(at)
+    .Edit { row: row, column: column }
+}
+
+priv fn Cx.done(mut cx: Cx, mut g: Grid, left: bool) -> GridStep {
+    let cell = cx.chosen(g.editing)
+    g.saved = cell
+    g.told = left
+    cx.choose(mut g.editing, 0)
+    if !left { cx.focus(cell_id(g.at.id, cell)) }
+    let (row, column) = split_cell(cell)
+    .Save { row: row, column: column, text: g.draft.clone() }
+}
+
+/// Go where a key leads. It stops at the edges.
+priv fn Cx.walk(mut cx: Cx, mut g: Grid, at: u64) {
+    let (row, column) = split_cell(at)
+    let columns = cx.items.len()
+    let place = place_of(g.rows, row) ?? 0
+    let last = if g.rows.len() > 0 { g.rows.len() - 1 } else { 0 }
+    let key = if !cx.rtl { cx.input() } else if cx.input == "ArrowLeft" { "ArrowRight" } else if cx.input == "ArrowRight" { "ArrowLeft" } else { cx.input() }
+    match key {
+        "ArrowLeft" => if column > 1 { column -= 1 },
+        "ArrowRight" => if column < columns { column += 1 },
+        "ArrowUp" => if place > 0 { place -= 1 },
+        "ArrowDown" => if place < last { place += 1 },
+        "PageUp" => place = if place > 10 { place - 10 } else { 0 },
+        "PageDown" => place = std.num.min(place + 10, last),
+        "Home" => column = 1,
+        "End" => column = columns,
+        _ => return,
+    }
+    if place >= g.rows.len() { return }
+    let to = cell_key(g.rows[place], column)
+    cx.choose(mut g.at, to)
+    g.went = g.rows[place]
+    cx.focus(cell_id(g.at.id, to))
+}
+
+/// What `v.grid` needs to know.
+pub fn Reader.grid(mut r: Reader, g: Grid) -> GridView {
+    GridView { at_id: g.at.id, edit_id: g.editing.id, at: r.choice(g.at), editing: r.choice(g.editing), turn: g.turn, draft: g.draft.clone(), error: g.error.clone(), inside: r.get(g.inside) }
+}
+
+priv fn cell_key(row: u64, column: u64) -> u64 { column << 48 | row }
+priv fn split_cell(cell: u64) -> (u64, u64) { (cell & 0xffff_ffff_ffff, cell >> 48) }
+priv fn cell_id(grid: u32, cell: u64) -> str {
+    let (row, column) = split_cell(cell)
+    "grid-$grid-$column-$row"
+}
+
+/// The cell in a `data-value`, or 0 for a heading.
+priv fn read_cell(text: str) -> u64 {
+    let parts = text.split(" ")
+    if parts.len() != 3 || parts[0] != "cell" { return 0 }
+    cell_key(std.num.parse_u64(parts[1]) ?? 0, std.num.parse_u64(parts[2]) ?? 0)
+}
+
+/// A `<table>` in which the arrow keys go from cell to cell, and Enter, F2 or a second press changes
+/// one. `columns` are the names of the columns, which the headings show too.
+///
+/// ```
+/// v.grid("Stock", ["Item", "Price"], { s, r => r.grid(s.stock) }, { s, cx => stock_step(mut s, mut cx) }) { v =>
+///     v.thead { v => ... }
+///     v.tbody { v => v.each({ s, r => r.get(s.ids) }) { v, id =>
+///         v.tr { v =>
+///             v.grid_cell(id, 1) { s, r => name(s, mut r, id) }
+///             v.grid_cell(id, 2) { s, r => price(s, mut r, id) }
+///         }
+///     } }
+/// }
+/// ```
+///
+/// It needs [[Cx.grid_rows]] in a `derive`. The headings can be [[View.sort_heading]], and the body
+/// [[View.long_rows]], and then the handler also calls [[Cx.grid_follow]].
+pub fn View.grid<S>(mut v: View<S>, label: str, columns: Vec<str>, read: (S, mut Reader) -> GridView, act: (mut S, mut Cx) -> (), body: (mut View<S>) -> ()) {
+    let outer = v.open_el("table")
+    v.attr("class", "grid")
+    v.attr("role", "grid")
+    v.attr("aria-label", label)
+    v.attr("aria-colcount", "${columns.len()}")
+    v.bind("data-keys") { s, r =>
+        let g = read(s, mut r)
+        if !g.inside { "" } else if g.editing != 0 && g.editing == g.at { "Enter Escape" } else { "ArrowLeft ArrowRight ArrowUp ArrowDown Home End PageUp PageDown Enter F2" }
+    }
+    v.on_part("focusin", PART_GRID_IN, "", [], act)
+    v.on_part("focusout", PART_GRID_OUT, "", [], act)
+    v.on_part("click", PART_GRID_PRESS, "", [], act)
+    v.on_part("input", PART_GRID_TEXT, "", [], act)
+    v.on_part("keydown", PART_GRID_KEY, "", columns, act)
+    // The cells are the caller's, and have only this to go by.
+    let telling = v.mode is .Build | .Update
+    if telling {
+        let g = v.grid_view(read)
+        let (_, column) = split_cell(g.editing)
+        v.kept.push("${g.at_id} ${g.at} ${g.edit_id} ${g.editing} ${g.turn}")
+        v.kept.push(if column > 0 && column <= columns.len() { columns[column - 1].clone() } else { "" })
+        v.kept.push(g.draft.clone())
+        v.kept.push(g.error.clone())
+    }
+    body(mut v)
+    if telling { for _ in 0..GRID_KEPT { let _ = v.kept.pop() ?? "" } }
+    v.close_el(outer)
+}
+
+priv fn View.grid_view<S>(v: View<S>, read: (S, mut Reader) -> GridView) -> GridView {
+    let r = Reader { deps: [] }
+    read(v.state, mut r)
+}
+
+@derive(Copy)
+priv struct CellNow { at_dep: u64, at: bool, edit_dep: u64, editing: bool, turn: u64, grid: u32 }
+
+/// What the next binding of this cell needs to know, worked out only if it is going to run.
+priv fn View.cell_now<S>(v: View<S>, cell: u64) -> CellNow {
+    if !(v.mode is .Build) && !v.stale(v.cursor) { return CellNow { at_dep: 0, at: false, edit_dep: 0, editing: false, turn: 0, grid: 0 } }
+    // A cell belongs inside a [[View.grid]].
+    assert v.kept.len() >= GRID_KEPT
+    let n = [std.num.parse_u64(x) ?? 0 for x in v.kept[v.kept.len() - GRID_KEPT].split(" ")]
+    assert n.len() == 5
+    CellNow { at_dep: choice_dep(n[0].to_u32(), cell), at: n[1] == cell, edit_dep: choice_dep(n[2].to_u32(), cell), editing: n[3] == cell, turn: n[4], grid: n[0].to_u32() }
+}
+
+/// One cell of a [[View.grid]], in the row with this key and the column with this number, from 1.
+/// Give every column one, or the arrow keys stop short.
+pub fn View.grid_cell<S>(mut v: View<S>, row: u64, column: u64, text: (S, mut Reader) -> str) {
+    let cell = cell_key(row, column)
+    let outer = v.open_el("td")
+    v.attr("role", "gridcell")
+    v.attr("data-value", "cell $row $column")
+    let now = v.cell_now(cell)
+    v.attr("id", if v.mode is .Build { cell_id(now.grid, cell) } else { "" })
+    v.bind("tabindex") { _, r =>
+        r.track(now.at_dep)
+        if now.at { "0" } else { "-1" }
+    }
+    let above = v.open_el("span")
+    let now = v.cell_now(cell)
+    v.flag("hidden") { _, r =>
+        r.track(now.edit_dep)
+        now.editing
+    }
+    v.show(text)
+    v.close_el(above)
+    let now = v.cell_now(cell)
+    v.want({ _, r =>
+        r.track(now.edit_dep)
+        if now.editing { [now.turn] } else { [] }
+    })
+    v.rows({ v, _ => v.cell_field() })
+    v.close_el(outer)
+}
+
+priv fn View.cell_field<S>(mut v: View<S>) {
+    let outer = v.open_el("div")
+    if v.mode is .Build {
+        let last = v.kept.len() - 1
+        let error = v.kept[last].clone()
+        let draft = v.kept[last - 1].clone()
+        let label = v.kept[last - 2].clone()
+        let n = v.kept[last - 3].split(" ")
+        let id = "${cell_id((std.num.parse_u64(n[0]) ?? 0).to_u32(), std.num.parse_u64(n[3]) ?? 0)}-text"
+        v.attr("class", "grid-field")
+        let above = v.open_el("input")
+        v.attr("id", id)
+        v.attr("aria-label", label)
+        v.attr("autocomplete", "off")
+        v.attr("value", draft)
+        // Typing replaces what is there, as after the Tab key.
+        v.attr("data-all", "")
+        if error.len() > 0 {
+            v.attr("aria-invalid", "true")
+            v.attr("aria-describedby", "$id-error")
+        }
+        v.close_el(above)
+        if error.len() > 0 {
+            let above = v.open_el("p")
+            v.attr("id", "$id-error")
+            v.attr("class", "field-error")
+            v.text(error)
+            v.close_el(above)
+        }
+    }
+    v.close_el(outer)
+}

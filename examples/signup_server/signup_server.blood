@@ -1,0 +1,38 @@
+namespace signup_server
+
+/// Prints the status, the `Location` or an empty line, and the page. A web server written in any
+/// language can run this, or a Blood one can call [[answer]].
+pub fn main() fails { std.sys.IoError, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let out = if args.len() == 5 { answer(args[0], args[1], args[2], args[3], std.sys.Fs.read_text(args[4])?) } else { page(200, platelix.start_data(args[0], "")) }
+        std.sys.Stdio.write_out(out)?
+    }
+}
+
+fn page(status: u32, data: str) -> str {
+    let page = platelix.render_page(signup.init, data, signup.app)
+    "$status\n\n<div id=\"app\">${page.html}</div>\n${platelix.data_script(data)}\n"
+}
+
+fn answer(path: str, fetch_site: str, origin: str, host: str, body: str) -> str {
+    // Another site can send a form here in a visitor's name.
+    if !platelix.same_origin(fetch_site, origin, host) { return "403\n\nThis form was sent from another site." }
+    let .Some(form) = platelix.read_form(body, 10_000) else { return "400\n\nThis form cannot be read." }
+    let visit = platelix.Visit.open(signup.init, platelix.start_data(path, ""), signup.app)
+    if !visit.post("/signup", form) { return "404\n\nThere is no such form." }
+    if visit.request() is .Some(ask) {
+        // The very request a browser with JavaScript would send, for the same code to handle.
+        let (status, said) = create_account(ask.body)
+        if status == 200 { return "303\n/welcome\n" }
+        visit.answer(status, said)
+    }
+    page(422, visit.data("/signup"))
+}
+
+/// What `POST /api/signup` does. Here one address is taken.
+fn create_account(json: str) -> (u32, str) {
+    if json.contains("\"taken@example.com\"") { return (422, "{\"field\":\"email\",\"message\":\"That address already has an account.\"}") }
+    if json.contains("\"slow@example.com\"") { return (500, "") }
+    (200, "{}")
+}

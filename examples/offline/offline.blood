@@ -1,0 +1,150 @@
+namespace offline
+
+const LIST: str = "/api/todos"
+
+@derive(Eq, std.Json)
+pub struct Todo {
+    pub id: u64
+    pub title: str
+    pub done: bool
+}
+
+pub struct State {
+    pub out: platelix.Outbox
+    pub todos: platelix.Cache<Vec<Todo>>
+    pub title: platelix.Signal<str>
+    pub toasts: platelix.Toasts
+    pub leaving: platelix.Signal<bool>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { out: cx.outbox(), todos: cx.offline_cache("todos"), title: cx.signal(""), toasts: cx.toasts(), leaving: cx.signal(false) }
+}
+
+/// Does to the list what the server will do with the same request.
+fn changed(mut all: Vec<Todo>, sent: platelix.Request) {
+    if sent.method == "DELETE" {
+        let kept = all.filter { t => "$LIST/${t.id}" != sent.url }
+        all = move kept
+        return
+    }
+    let .Some(new) = (try std.json.decode<Todo>(sent.body)).ok() else { return }
+    for t in mut all {
+        if t.id == new.id {
+            t = move new
+            return
+        }
+    }
+    all.push(move new)
+}
+
+fn save(mut s: State, mut cx: platelix.Cx, todo: Todo) {
+    cx.attempt(mut s.todos, LIST, "PUT", "$LIST/${todo.id}", std.json.encode(todo), changed)
+}
+
+fn add(mut s: State, mut cx: platelix.Cx) {
+    let title = cx.peek(s.title).trim()
+    if title.is_empty() { return }
+    let id = cx.new_id(mut s.out)
+    save(mut s, mut cx, Todo { id: id, title: title, done: false })
+    cx.set(mut s.title, "")
+}
+
+fn find(s: State, mut r: platelix.Reader, id: u64) -> Todo {
+    r.data(s.todos, LIST, Todo { id: 0, title: "", done: false }) { all =>
+        for t in all { if t.id == id { return t.clone() } }
+        Todo { id: 0, title: "", done: false }
+    }
+}
+
+fn state_of_things(s: State, mut r: platelix.Reader) -> str {
+    let n = r.unsent(s.out)
+    let left = if n == 1 { "1 change waits" } else { "$n changes wait" }
+    if r.held(s.out) == 401 { return "Sign in again to save. $left." }
+    if !r.online(s.out) { return if n == 0 { "No connection." } else { "No connection. $left." } }
+    if n == 0 { "Saved" } else { "Saving" }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_outbox { s, cx =>
+            cx.outbox_news(mut s.out)
+            cx.resume(mut s.todos, changed)
+        }
+        v.on_data("todos") { s, cx => cx.received(mut s.todos) { move t => (try std.json.decode<Vec<Todo>>(t)).ok() } }
+        v.on_attempt("todos") { s, cx =>
+            let sent = cx.attempted(mut s.todos, changed)
+            if sent.is_some() && !cx.ok() { cx.toast(mut s.toasts, "The server refused that change. It is as it was.") }
+        }
+        v.derive { s, _, cx => cx.want(mut s.todos, LIST) }
+
+        v.title { _, _ => "To do" }
+        v.h1 { v => v.text("To do") }
+        v.p { v =>
+            v.attr("role", "status")
+            v.show { s, r => state_of_things(s, mut r) }
+        }
+        v.when({ s, r => r.new_version(s.out) }) { v => v.p { v => v.text("A new version is ready. Load the page again to use it.") } }
+        v.form { v =>
+            v.on_submit { s, cx => add(mut s, mut cx) }
+            v.label { v =>
+                v.text("New task ")
+                v.input { v =>
+                    v.value { s, r => r.get(s.title) }
+                    v.on_input { s, cx => cx.set(mut s.title, cx.input()) }
+                }
+            }
+            v.button { v => v.text("Add") }
+        }
+        v.when({ s, r => r.failed(s.todos, LIST) }) { v => v.p { v => v.text("The list could not be loaded, and there is no copy of it here.") } }
+        v.ul { v =>
+            v.each({ s, r => r.data(s.todos, LIST, [], { all => [t.id for t in all] }) }) { v, id =>
+                v.li { v =>
+                    v.label { v =>
+                        v.input { v =>
+                            v.attr("type", "checkbox")
+                            v.flag("checked") { s, r => find(s, mut r, id).done }
+                            v.on_change { s, cx =>
+                                let todo = cx.data(s.todos, LIST, Todo { id: 0, title: "", done: false }) { all =>
+                                    for t in all { if t.id == id { return t.clone() } }
+                                    Todo { id: 0, title: "", done: false }
+                                }
+                                todo.done = cx.input() == "true"
+                                save(mut s, mut cx, todo)
+                            }
+                        }
+                        v.text(" ")
+                        v.show { s, r => find(s, mut r, id).title }
+                    }
+                    v.text(" ")
+                    v.button { v =>
+                        v.attr("type", "button")
+                        v.on_click { s, cx => cx.attempt(mut s.todos, LIST, "DELETE", "$LIST/$id", "", changed) }
+                        v.text("Remove")
+                    }
+                }
+            }
+        }
+        v.button { v =>
+            v.attr("type", "button")
+            v.on_click { s, cx => cx.set(mut s.leaving, true) }
+            v.text("Clear this browser")
+        }
+        v.dialog("Remove what is kept here?", { s, r => r.get(s.leaving) }) { v =>
+            v.on_dismiss { s, cx => cx.set(mut s.leaving, false) }
+            v.p { v => v.show { s, r => if r.unsent(s.out) == 0 { "Everything has been saved on the server." } else { "Changes that were not sent will be lost." } } }
+            v.button { v =>
+                v.on_click { s, cx =>
+                    cx.set(mut s.leaving, false)
+                    cx.clear_offline()
+                }
+                v.text("Remove it")
+            }
+            v.button { v =>
+                v.on_click { s, cx => cx.set(mut s.leaving, false) }
+                v.text("Keep it")
+            }
+        }
+        v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toasts) }
+    }
+}
