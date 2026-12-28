@@ -1,0 +1,10 @@
+/// A part that fails by itself, changes that show at once, unsaved work, and what link previews read.
+Package {
+    name: "steady"
+    src: "."
+    entry: "steady.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

@@ -18,9 +18,16 @@ pub struct Page<S> {
     priv cursor: Option<u32>
     priv edited: bool
     priv files: u32
+    priv metas: Vec<DomMeta>
+    /// Where the person was going when a [[View.unsaved]] dialog came up, and what had the cursor.
+    priv held: Option<Held>
 }
 
-/// A request that is waiting for [[Page.answer]].
+struct Held { to: Going, cursor: u32 }
+
+enum Going { Address { path: str }, Step { at: u64 } }
+
+/// A request the app has made: one from [[Cx.attempt]], or in a test one that waits for [[Page.answer]].
 pub struct Request {
     pub tag: str
     pub method: str
@@ -39,7 +46,7 @@ pub fn Page.open<S: std.Storable>(init: (mut Cx) -> S, app: fn(mut View<S>) -> (
 pub fn Page.open_with<S: std.Storable>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), address: str) -> Page<S> needs { std.test.Asserts } {
     let p = Page<S> {
         v: View.with_data(init, data), app: app, dom: Dom.new(), steps: [dom_address(address)], step: 0, title: "", said: [],
-        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0,
+        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0, metas: [], held: .None,
     }
     p.v.mount { v => app(mut v) }
     p.dom.apply(p.v.frame().view_of())
@@ -143,7 +150,7 @@ pub fn Page.key<S: std.Storable>(mut p: Page<S>, name: str) needs { std.test.Ass
     }
     if name == "Escape" {
         let over = p.over()
-        if over != 0 { p.fire(over, "cancel", "") }
+        if over != 0 && over == p.asking() { p.decide(false) } else if over != 0 { p.fire(over, "cancel", "") }
     }
     if name == "Enter" && p.dom.nodes[at.to_u64()].text == "input" { p.submit(at) }
     let tag = p.dom.nodes[at.to_u64()].text.clone()
@@ -193,8 +200,7 @@ pub fn Page.back<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
         p.fail("There is no earlier page to go back to.")
         return
     }
-    p.step -= 1
-    p.arrive()
+    p.turn_to(p.step - 1)
     p.settle()
 }
 
@@ -204,8 +210,7 @@ pub fn Page.forward<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } 
         p.fail("There is no later page to go forward to.")
         return
     }
-    p.step += 1
-    p.arrive()
+    p.turn_to(p.step + 1)
     p.settle()
 }
 
@@ -262,6 +267,14 @@ pub fn Page.wait<S: std.Storable>(mut p: Page<S>, ms: u32) needs { std.test.Asse
         p.settle()
     }
     for i in 0..p.timers.len() { p.timers[i].left -= left }
+}
+
+/// Run [[View.on_crash]], as after a real failure. A real one cannot be tried here, as it ends the
+/// test, so this does not show that the event before it is undone.
+pub fn Page.crash<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
+    if !p.dom.replies.any({ h => h.name == "!" }) { p.fail("The app has no on_crash.") }
+    p.reply("!", "", 1)
+    p.settle()
 }
 
 // --- looking ---
@@ -340,6 +353,15 @@ pub fn Page.address<S: std.Storable>(p: Page<S>) -> str { p.steps[p.step].clone(
 
 /// The title in the browser's tab.
 pub fn Page.title<S: std.Storable>(p: Page<S>) -> str { p.title.clone() }
+
+/// A detail from [[View.meta]], such as `p.meta("description")`, or "".
+pub fn Page.meta<S: std.Storable>(p: Page<S>, name: str) -> str {
+    for m in p.metas { if m.name == name { return m.value.clone() } }
+    ""
+}
+
+/// Would the browser ask before a reload or before the tab is closed? See [[View.unsaved]].
+pub fn Page.unsaved<S: std.Storable>(p: Page<S>) -> bool { p.asking() != 0 }
 
 /// What was announced with [[Cx.say]], oldest first.
 pub fn Page.said<S: std.Storable>(p: Page<S>) -> Vec<str> { p.said.clone() }
@@ -657,6 +679,10 @@ priv fn Page.submit<S: std.Storable>(mut p: Page<S>, from: u32) needs { std.test
     let form = from
     while form != 0 && p.dom.nodes[form.to_u64()].text != "form" { form = p.dom.nodes[form.to_u64()].parent }
     if form == 0 { return }
+    if (p.dom.get(form, "method") ?? "") == "dialog" {
+        p.decide(!(p.dom.get(from, "value") ?? "").is_empty())
+        return
+    }
     for at in p.under(form) {
         // Enter does nothing while the form's button is disabled.
         if p.role(at) == "button" && (p.dom.get(at, "type") ?? "submit") == "submit" {
@@ -808,6 +834,7 @@ priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {
             p.timers.push(Timer { tag: tag.clone(), left: ms })
         }
         .Title { text } => p.title = text.clone(),
+        .Meta { .. } => dom_meta(mut p.metas, a),
         .Say { text } => p.said.push(text.clone()),
         .Focus { id } => {
             let found: Option<u32> = if id.len() > 0 { p.by_id(id) } else { p.first_error() }
@@ -837,6 +864,11 @@ priv fn Page.go<S: std.Storable>(mut p: Page<S>, address: str, replace: bool) {
     if !address.starts_with("/") && !address.starts_with("?") { return }
     if address.starts_with("//") || address.starts_with("/\\") { return }
     let to = if address.starts_with("?") { "${split_address(p.steps[p.step]).0}$address" } else { address.clone() }
+    if !replace && split_address(to).0 != split_address(p.steps[p.step]).0 && p.hold(.Address(to.clone())) { return }
+    p.enter(to, replace)
+}
+
+priv fn Page.enter<S: std.Storable>(mut p: Page<S>, to: str, replace: bool) {
     if replace { p.steps[p.step] = dom_address(to) } else {
         let kept = p.steps.slice(0, p.step + 1)
         p.steps = move kept
@@ -846,6 +878,54 @@ priv fn Page.go<S: std.Storable>(mut p: Page<S>, address: str, replace: bool) {
         }
     }
     p.arrive()
+}
+
+priv fn Page.turn_to<S: std.Storable>(mut p: Page<S>, at: u64) {
+    if split_address(p.steps[at]).0 != split_address(p.steps[p.step]).0 && p.hold(.Step(at)) { return }
+    p.step = at
+    p.arrive()
+}
+
+/// The dialog of a [[View.unsaved]] that has something to ask, open or not, or 0.
+priv fn Page.asking<S: std.Storable>(p: Page<S>) -> u32 {
+    for n in 0..p.dom.nodes.len() {
+        let at = n.to_u32()
+        if p.dom.has(at, "data-unsaved") && p.is_shown(at) { return at }
+    }
+    0
+}
+
+/// Ask first, if there is unsaved work. True when the person has to answer.
+priv fn Page.hold<S: std.Storable>(mut p: Page<S>, move to: Going) -> bool {
+    let at = p.asking()
+    if at == 0 { return false }
+    let cursor = if p.held is .Some(h) { h.cursor } else { p.cursor ?? 0 }
+    p.held = .Some(Held { to: move to, cursor: cursor })
+    p.dom.nodes[at.to_u64()].modal = true
+    for n in p.under(at) {
+        if p.role(n) == "button" {
+            p.move_to(n)
+            break
+        }
+    }
+    true
+}
+
+/// The person has answered.
+priv fn Page.decide<S: std.Storable>(mut p: Page<S>, leave: bool) {
+    let over = p.over()
+    p.dom.nodes[over.to_u64()].modal = false
+    let was = std.mem.replace(mut p.held, .None)
+    let .Some(h) = was else { return }
+    p.move_to(h.cursor)
+    if !leave { return }
+    match h.to {
+        .Address { path } => p.enter(path, false),
+        .Step { at } => {
+            p.step = at
+            p.arrive()
+        }
+    }
 }
 
 priv fn Page.arrive<S: std.Storable>(mut p: Page<S>) {

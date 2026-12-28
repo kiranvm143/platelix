@@ -14,6 +14,9 @@ fn hit(mut v: platelix.View<State>, tag: str, attr: str) {
 
 pub fn app(mut v: platelix.View<State>) {
     v.div { v =>
+        v.title { s, r => r.get(s.x) }
+        v.meta("description") { s, r => r.get(s.x) }
+        v.meta("canonical") { s, r => r.get(s.x) }
         v.bind("title") { s, r => r.get(s.x) }
         v.bind("class") { s, r => r.get(s.x) }
         v.p { v => v.show { s, r => r.get(s.x) } }

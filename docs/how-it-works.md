@@ -35,6 +35,19 @@ Changes travel as one block of bytes, described in [`ops.blood`](../pkg/platelix
 - **Listeners are shared.** Events that bubble, such as `click` and `input`, have one listener on the mount element, and each element holds only its slot number. Other events get a listener on the element.
 - **Events wait their turn.** Changing the DOM can cause events: removing a focused field blurs it. Those wait until the current change is finished, and are dropped if their element has gone.
 
+## When the app fails
+
+A failed `assert`, an index out of range or a division by zero is a trap: WebAssembly stops where it stands. The app's memory is then half changed, and its state was in the middle of being moved, so nothing may run on that instance again. Catching the error and carrying on would only look safe.
+
+So the instance is thrown away, and a new one is brought to where the old one was before the event that failed. This is exact, because an app imports nothing: no clock, no random numbers, no page. The same events in the same order always give the same state.
+
+- `js/platelix.js` keeps the events since the last copy of the app's memory, and copies the memory again after about 200 of them, or sooner if they carry a lot of text.
+- After a trap it makes a new instance, puts the copy in it and runs the kept events again, without the one that failed. Their changes to the page are not applied, as the page has them.
+- The page needs no repair. Changes, requests and navigation leave the app as one block at the end of an event, and the event that failed never got that far. If it was opening an address, the browser goes back to the address before.
+- Then `v.on_crash` runs, so that the app can say so.
+
+What this does not do: an endless loop is not a trap and still freezes the page. What the failed event was meant to do is lost, so a request whose answer could not be handled still counts as under way, and a field can hold text the app has not taken in. An app that fails while it starts has no state to return to. If the new instance cannot be made, as when memory has run out, the app stops, and the browser asks the person whether to load the page again at the same address.
+
 ## Server rendering
 
 `render_html` runs the first render natively and turns the same bytes into HTML, escaping text and refusing the same unsafe attributes as the browser side.

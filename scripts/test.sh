@@ -16,9 +16,11 @@ node tests/kit.mjs
 node tests/log.mjs
 node tests/motion.mjs
 node tests/files.mjs
+node tests/steady.mjs
 node tests/access.mjs
 node tests/server.mjs
 node tests/stream.mjs
 node tests/security.mjs
 node tests/cli.mjs
 for seed in 1 2 3; do SEED=$seed node tests/stress.mjs; done
+CRASH=1 SEED=4 node tests/stress.mjs

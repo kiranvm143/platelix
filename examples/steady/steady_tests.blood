@@ -1,0 +1,117 @@
+namespace steady
+
+const TWO: str = "[{\"id\":1,\"name\":\"Tea\",\"done\":false},{\"id\":2,\"name\":\"Milk\",\"done\":false}]"
+
+fn opened(address: str) -> platelix.Page<State> needs { std.test.Asserts } {
+    let p = platelix.Page.open(init, app, address)
+    p.answer(TASKS, 200, TWO)
+    p
+}
+
+test "a change shows at once, and goes if the server refuses" {
+    let p = opened("/")
+    p.press("Tea")
+    assert p.ticked("Tea")
+    p.expect("Saving")
+    assert p.waiting()[0].body == "{\"name\":\"Tea\",\"done\":true}"
+    p.answer("PUT /api/tasks/1", 409, "")
+    assert !p.ticked("Tea")
+    p.expect("Could not save that change. It is as it was.")
+    p.expect("Saved")
+    assert p.waiting().is_empty()
+}
+
+test "a refusal takes back its own change and no other, whatever the order of the answers" {
+    let p = opened("/")
+    p.press("Tea")
+    p.press_in("Milk", "Remove")
+    p.press("Tea")
+    assert !p.ticked("Tea") && p.items() == ["Tea Remove"]
+    // The last is answered first: the two before it are still open.
+    p.answer("DELETE /api/tasks/2", 200, "")
+    assert !p.ticked("Tea") && p.items() == ["Tea Remove"]
+    // The first change of Tea is refused. The second one still holds.
+    p.answer("PUT /api/tasks/1", 500, "")
+    assert !p.ticked("Tea") && p.items() == ["Tea Remove"]
+    p.answer("PUT /api/tasks/1", 200, "")
+    assert !p.ticked("Tea") && p.items() == ["Tea Remove"]
+    // After a 500 the truth is asked for, once nothing is open.
+    p.answer("GET /api/tasks", 200, "[{\"id\":1,\"name\":\"Tea\",\"done\":true}]")
+    assert p.ticked("Tea")
+    assert p.waiting().is_empty()
+}
+
+test "a list that could not load says so and can be asked for again" {
+    let p = platelix.Page.open(init, app, "/")
+    p.answer(TASKS, 503, "")
+    p.expect("Could not load the tasks.")
+    assert p.items().is_empty()
+    p.press("Try again")
+    p.expect_gone("Could not load the tasks.")
+    p.answer(TASKS, 200, TWO)
+    assert p.items().len() == 2
+}
+
+test "leaving with something typed asks first" {
+    let p = opened("/")
+    p.press("New task")
+    assert !p.unsaved()
+    p.fill("Name", "Bread")
+    assert p.unsaved()
+    // A link: stay, with Escape and with the button.
+    p.press("Report")
+    p.expect("Leave without saving?")
+    assert p.focused() == "Stay" && p.address() == "/new"
+    p.press("Stay")
+    p.expect_gone("Leave without saving?")
+    assert p.focused() == "Report"
+    // Back: the address stays too.
+    p.back()
+    assert p.address() == "/new"
+    p.key("Escape")
+    assert p.heading() == "New task" && p.value("Name") == "Bread"
+    p.back()
+    p.press("Leave")
+    assert p.address() == "/" && p.heading() == "Tasks" && !p.unsaved()
+    // It was left behind.
+    p.forward()
+    assert p.heading() == "New task" && p.value("Name") == ""
+}
+
+test "saving is not leaving" {
+    let p = opened("/new")
+    p.fill("Name", "Bread")
+    p.press("Add")
+    assert p.heading() == "Tasks"
+    assert p.items() == ["Tea Remove", "Milk Remove", "Bread Remove"]
+    p.answer("PUT /api/tasks/1001", 201, "")
+    assert p.items().len() == 3
+}
+
+test "a report that cannot be made leaves the rest alone" {
+    let p = opened("/report")
+    p.fill("Numbers", "4 6 x")
+    p.press("Work out")
+    p.expect("\"x\" is not a number.")
+    p.expect_gone("Average")
+    p.fill("Numbers", "4 6")
+    p.press("Try again")
+    p.expect("Average: 5")
+    p.expect_gone("not a number")
+}
+
+test "the app says when something it did not foresee was undone" {
+    let p = opened("/")
+    p.crash()
+    p.expect("That did not work. Nothing has changed.")
+    assert p.items().len() == 2
+}
+
+test "link previews follow the page" {
+    let p = opened("/")
+    assert p.meta("description") == "What is left to do."
+    assert p.meta("canonical") == "https://tasks.example/"
+    p.press("Report")
+    assert p.meta("description") == "" && p.meta("og:title") == "Report"
+    assert p.meta("canonical") == "https://tasks.example/report"
+}

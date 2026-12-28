@@ -18,13 +18,13 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `ToastsView`: What a `View.toasts` shows. Fields: `id: str`, `all: Vec<Toast>`.
 - `LongList`: The state of a `View.long_list` or `View.long_rows`.
 - `LongView`:  Fields: `keys: Vec<u64>`, `places: Vec<u64>`, `before: str`, `after: str`, `total: u64`, `held: u64`, `held_top: str`, `go: str`.
-- `Request`: A request that is waiting for `Page.answer`. Fields: `tag: str`, `method: str`, `url: str`, `body: str`.
+- `Request`: A request the app has made: one from `Cx.attempt`, or in a test one that waits for `Page.answer`. Fields: `tag: str`, `method: str`, `url: str`, `body: str`.
 - `Route`: Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a search box that lives in the address does not touch parts that only follow the path.
 - `Signal`: A value the page can depend on. Fields are private, so every write goes through `Cx` and every tracked read goes through `Reader`; a change cannot be missed.
 - `Choice`: Which one of many is selected, open or current. Keys are the `u64` keys of a list; 0 is none.
 - `Part`: 
 - `Parts`: State owned by the running copies of a component. Keep one in the app's state per component, and fill it from `View.component`. A closed part's state is dropped when its place is reused.
-- `ServerPage`: A page a server has rendered, and what it is still waiting for. Fields: `html: str`, `needs: Vec<str>`.
+- `ServerPage`: A page a server has rendered, and what it is still waiting for. Fields: `html: str`, `head: str`, `needs: Vec<str>`.
 
 ## `v`: building the page
 
@@ -34,6 +34,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A dialog over the page while `open` holds, named by `title`. The rest of the page cannot be reached until it closes, and then the cursor goes back to where it was.  Put `v.on_dismiss` in the body to let the person leave with the Escape key.
 - `v.on_dismiss(run: (mut S, mut Cx) -> ())`  
   Runs when the person asks to leave the dialog with the Escape key. Close it here, or not: without this, or if it does nothing, the dialog stays.
+- `v.on_attempt(name: str, run: (mut S, mut Cx) -> ())`  
+  Runs for each answer to a `Cx.attempt` on the cache called `name`. Put it on an element that is always there: `v.on_attempt("items") { s, cx => let _ = cx.attempted(mut s.items, changed) }`.
 - `v.on_data(name: str, run: (mut S, mut Cx) -> ())`  
   Runs for each answer to a cache called `name`. Put it on an element that is always there: `v.on_data("items") { s, cx => cx.received(mut s.items) { move text => decode(text) } }`.
 - `v.on_progress(tag: str, run: (mut S, mut Cx) -> ())`  
@@ -76,6 +78,14 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A list of any length, of which only the rows near the visible part exist. The body fills one `<li>`. It scrolls with whatever it is in: a `View.scroll_area`, or the page.  `v.long_list({ s, r => r.long_list(s.log) }, { s, cx => cx.scrolled(mut s.log) }) { v, id => ... }`  It needs `Cx.fit` in a `derive`, and `kit.css`.
 - `v.long_rows(read: (S, mut Reader) -> LongView, act: (mut S, mut Cx) -> (), row: (mut View<S>, u64) -> ())`  
   The same for a table: a `<tbody>`, where the body fills one `<tr>`. Give the `<table>` `v.bind("aria-rowcount") { s, r => "${r.long_list(s.log).total + 1}" }`, and `table-layout: fixed` in CSS, so that columns keep their width as rows come and go.
+- `v.guard(label: str, read: (S, mut Reader) -> str, again: (mut S, mut Cx) -> (), body: (mut View<S>) -> ())`  
+  A part of the page that can fail by itself. While `read` answers "" the part is there. While it answers a message, that is shown in its place, with a button called `label` that runs `again`: clear the message there, or ask the server again. The part is then built afresh.  This is for failures the app knows of: an answer it cannot read, a request that failed. For those it does not know of, see `View.on_crash`.  `v.guard("Try again", { s, r => r.get(s.trouble) }, { s, cx => cx.set(mut s.trouble, "") }) { v => ... }`
+- `v.on_crash(run: (mut S, mut Cx) -> ())`  
+  Runs after something in the app has failed in a way it did not foresee, such as a failed `assert` or a number divided by zero. The event that failed has been undone as a whole: state, page and address are as they were before it, and whatever it was about to send was not sent. So say that it did not work: `v.on_crash { s, cx => cx.toast(mut s.toasts, "That did not work.") }`. Put it on an element that is always there. A failure in here is only logged.
+- `v.unsaved(title: str, stay: str, go: str, read: (S, mut Reader) -> bool)`  
+  Ask before the person leaves while `read` holds, with a dialog called `title` whose buttons are called `stay` and `go`. Put it in the page it is about. It asks for links, `Cx.go`, Back and Forward when they lead to another path, and not for `Cx.redirect` or a change of the query. Before a reload, a closed tab or another site, the browser asks in its own words.  `v.unsaved("Leave without saving?", "Stay", "Leave") { s, r => r.changed(s.name) }`
+- `v.meta(name: str, read: (S, mut Reader) -> str)`  
+  A detail of the page for search engines and link previews, which follows signals: "description", "canonical" for the page's own full address, or a tag such as "og:title", "og:image" or "twitter:card". "" takes it away. Like `View.title` it stays when its part of the page goes, so put it at the top and have it follow the address.  `v.meta("description") { s, r => about(s, mut r) }`
 - `v.page(read: (S, mut Reader) -> Option<str>, body: (mut View<S>) -> ())`  
   Part of the page that is there while `read` answers something, usually `Reader.at`. A different answer is a different page and is built afresh. Pages may hold pages: a frame at `/settings/*` stays put while the page inside it changes.
 - `v.title(read: (S, mut Reader) -> str)`  
@@ -119,6 +129,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
 
 ## `r`: reading, in bindings and `derive`
 
+- `r.saving(c: Cache<T>, address: str) -> bool`  
+  Has the server yet to agree to a change of this address? For a "Saving" note, or for `View.unsaved`.
 - `r.data(c: Cache<T>, url: str, move missing: R, f: T -> R) -> R`  
   Read an answer in place. `missing` is for when there is none yet.
 - `r.waiting(c: Cache<T>, url: str) -> bool`  
@@ -129,6 +141,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A request for this address is on its way.
 - `r.text(f: Field) -> str`  
   The text, in a binding or a `derive`.
+- `r.changed(f: Field) -> bool`  
+  Has the person changed it since `Cx.field` or `Cx.reset`? For `View.unsaved`. After a save, call `cx.reset` with the text that was saved.
 - `r.field(f: Field) -> FieldView`  
   What `v.field` needs to know.
 - `r.busy(f: Form) -> bool`  
@@ -170,6 +184,10 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
 
 - `cx.say(text: str)`  
   Have a screen reader say something, once it has finished what it is saying: "3 results", or "Saved". It does not show on the page, so show it as well if everyone should know.
+- `cx.attempt(mut c: Cache<T>, address: str, method: str, url: str, body: str, change: (mut T, Request) -> ())`  
+  Send a change and show it at once. `change` does to the answer for `address` what the server will do. It gets the request, so that it can read `method`, `url` and `body`. If the server refuses, this change goes and those made after it stay. Needs `View.on_attempt`.  `cx.attempt(mut s.items, "/api/items", "DELETE", "/api/items/$id", "", changed)`  `fn changed(mut all: Vec<Item>, sent: platelix.Request) { ... }`
+- `cx.attempted(mut c: Cache<T>, change: (mut T, Request) -> ()) -> Option<Request>`  
+  The handler of `View.on_attempt`: keeps the change, or takes it back if the server refused. `change` is the same as for `Cx.attempt`, as what was changed since is worked out afresh. Answers what had been sent. Then `Cx.ok` says which it was, and `Cx.input` is the server's answer. After no answer, or a 5xx, nobody knows what the server did, so the address is asked for again once no other change is open.
 - `cx.cache(name: str) -> Cache<T>`  
   `name` ties the cache to its `View.on_data`. Give each cache its own.
 - `cx.want(mut c: Cache<T>, url: str)`  
@@ -179,7 +197,7 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
 - `cx.data(c: Cache<T>, url: str, move missing: R, f: T -> R) -> R`  
   Read an answer in a handler. `missing` is for when there is none.
 - `cx.edit_data(mut c: Cache<T>, url: str, f: (mut T) -> ())`  
-  Change an answer that is here, such as adding what was just saved. Nothing is sent.
+  Change an answer that is here, such as adding what was just saved. Nothing is sent. While a change from `Cx.attempt` is open, `f` runs twice: on what shows, and on what is left if that change is refused.
 - `cx.refresh(mut c: Cache<T>, prefix: str)`  
   Ask again for every address here that starts with `prefix`, after a save, say. What is already shown stays until the new answer is in.
 - `cx.received(mut c: Cache<T>, decode: (move str) -> Option<T>)`  
@@ -367,6 +385,8 @@ The page an app shows, used by the names a person sees.
   Send a server-sent event on the connection to `url`.
 - `p.wait(ms: u32)`  
   Let `ms` pass, so that timers from `Cx.after` run.
+- `p.crash()`  
+  Run `View.on_crash`, as after a real failure. A real one cannot be tried here, as it ends the test, so this does not show that the event before it is undone.
 - `p.sees(text: str) -> bool`  
   Is `text` somewhere on the page? Text split between elements is joined, and runs of spaces count as one.
 - `p.expect(text: str)`  
@@ -395,6 +415,10 @@ The page an app shows, used by the names a person sees.
   The path and query in the address bar.
 - `p.title() -> str`  
   The title in the browser's tab.
+- `p.meta(name: str) -> str`  
+  A detail from `View.meta`, such as `p.meta("description")`, or "".
+- `p.unsaved() -> bool`  
+  Would the browser ask before a reload or before the tab is closed? See `View.unsaved`.
 - `p.said() -> Vec<str>`  
   What was announced with `Cx.say`, oldest first.
 - `p.waiting() -> Vec<Request>`  

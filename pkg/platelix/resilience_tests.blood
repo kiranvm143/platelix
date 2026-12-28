@@ -1,0 +1,255 @@
+namespace platelix
+
+const ALL: str = "/all"
+
+/// A list of words. Each change adds its body to the end, so that the order can be seen.
+struct Words { words: Cache<Vec<str>>, n: u64, last: str }
+
+fn words(mut cx: Cx) -> Words { Words { words: cx.cache("w"), n: 0, last: "" } }
+
+fn add_word(mut all: Vec<str>, sent: Request) { all.push(sent.body.clone()) }
+
+fn words_page(mut v: View<Words>) {
+    v.div { v =>
+        v.on_data("w") { s, cx => cx.received(mut s.words) { move t => .Some(t.split(" ")) } }
+        v.on_attempt("w") { s, cx =>
+            let sent = cx.attempted(mut s.words, add_word)
+            s.last = if sent is .Some(x) { "${x.body} ${cx.status()} ${cx.input()}" } else { "stray" }
+        }
+        v.derive { s, _, cx => cx.want(mut s.words, ALL) }
+        v.button { v =>
+            v.on_click { s, cx =>
+                s.n += 1
+                cx.attempt(mut s.words, ALL, "POST", "/add/${s.n}", "${s.n}", add_word)
+            }
+            v.text("Add")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.edit_data(mut s.words, ALL) { all => all.push("e") } }
+            v.text("Edit")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.put(mut s.words, ALL, ["p"]) }
+            v.text("Put")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.refresh(mut s.words, ALL) }
+            v.text("Refresh")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.attempt(mut s.words, "/other", "POST", "/add/x", "x", add_word) }
+            v.text("Elsewhere")
+        }
+        v.p { v => v.show { s, r => "[${r.data(s.words, ALL, "none", { all => std.text.join(all, " ") })}]${if r.saving(s.words, ALL) { " saving" } else { "" }}" } }
+    }
+}
+
+fn worded() -> Page<Words> needs { std.test.Asserts } {
+    let p = Page.open(words, words_page, "/")
+    p.answer(ALL, 200, "a b")
+    p
+}
+
+test "changes keep their order when answers do not" {
+    let p = worded()
+    p.press("Add")
+    p.press("Add")
+    p.press("Add")
+    p.expect("[a b 1 2 3] saving")
+    p.answer("/add/3", 200, "fine")
+    assert p.state().last == "3 200 fine"
+    p.expect("[a b 1 2 3] saving")
+    p.answer("/add/1", 422, "no")
+    assert p.state().last == "1 422 no"
+    p.expect("[a b 2 3] saving")
+    p.answer("/add/2", 200, "")
+    p.expect("[a b 2 3]")
+    p.expect_gone("saving")
+    assert p.waiting().is_empty()
+}
+
+test "an answer from before a change cannot undo it" {
+    let p = worded()
+    p.press("Refresh")
+    p.press("Add")
+    // The refresh was given up, and is made again when the change is through.
+    assert p.waiting().len() == 1 && p.waiting()[0].method == "POST"
+    p.press("Refresh")
+    assert p.waiting().len() == 1
+    p.answer("/add/1", 200, "")
+    p.expect("[a b 1]")
+    p.answer(ALL, 200, "a b 1 c")
+    p.expect("[a b 1 c]")
+}
+
+test "a change made before the list is here is sent, and the list follows" {
+    let p = Page.open(words, words_page, "/")
+    p.press("Add")
+    p.expect("[none] saving")
+    p.answer("/add/1", 200, "")
+    p.answer(ALL, 200, "a 1")
+    p.expect("[a 1]")
+    p.press("Elsewhere")
+    p.answer("/add/x", 400, "")
+    assert p.state().last == "x 400 "
+}
+
+test "after no answer the server is asked what it has" {
+    let p = worded()
+    p.press("Add")
+    p.press("Add")
+    p.answer("/add/1", 0, "")
+    p.expect("[a b 2] saving")
+    assert p.waiting().len() == 1
+    p.answer("/add/2", 200, "")
+    p.answer(ALL, 200, "a b 1 2")
+    p.expect("[a b 1 2]")
+}
+
+test "edits of the app's own stay when a change is refused" {
+    let p = worded()
+    p.press("Add")
+    p.press("Edit")
+    p.expect("[a b 1 e]")
+    p.answer("/add/1", 400, "")
+    p.expect("[a b e]")
+    p.press("Add")
+    p.press("Put")
+    p.expect("[p]")
+    p.answer("/add/2", 200, "")
+    p.expect("[p 2]")
+}
+
+test "a stray answer to a change does nothing" {
+    let v = View.new(words)
+    v.mount(words_page)
+    v.event(0, 1, 200, "7\n", words_page)
+    v.event(0, 1, 200, "", words_page)
+    assert v.state().last == "stray"
+    assert v.frame().len() == 0
+}
+
+test "any mix of changes and answers ends as if each had been known at once" {
+    let seed: u64 = 7
+    for _ in 0..40 {
+        let p = worded()
+        // What was sent, and whether it has been refused.
+        let sent: Vec<u64> = []
+        let refused: Vec<u64> = []
+        for _ in 0..25 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            let roll = (seed / 65536) % 5
+            if roll < 2 || p.waiting().is_empty() {
+                p.press("Add")
+                sent.push(sent.len() + 1)
+            } else {
+                let url = p.waiting()[(seed / 1024) % p.waiting().len()].url.clone()
+                p.answer(url, if roll == 2 { 409 } else { 200 }, "")
+                if roll == 2 { refused.push(std.num.parse_u64(url[5..]) ?? 0) }
+            }
+            let want = "[a b"
+            for n in sent { if !refused.contains(n) { want.push(" $n") } }
+            p.expect("$want]")
+        }
+    }
+}
+
+struct Trip { at: Route, open: Signal<bool>, trouble: Signal<str>, text: Field, about: Signal<str>, tries: Signal<u64> }
+
+fn trip(mut cx: Cx) -> Trip {
+    Trip { at: cx.route("/a"), open: cx.signal(false), trouble: cx.signal(""), text: cx.field("x"), about: cx.signal(cx.input()), tries: cx.signal(0) }
+}
+
+fn trip_page(mut v: View<Trip>) {
+    v.div { v =>
+        v.on_route { s, cx => cx.arrive(mut s.at) }
+        v.title { s, r => r.get(s.about) }
+        v.meta("description") { s, r => r.get(s.about) }
+        v.meta("og:title") { s, r => r.get(s.about) }
+        v.meta("twitter:card") { s, r => r.get(s.about) }
+        v.meta("canonical") { s, r => r.get(s.about) }
+        v.meta("author") { _, _ => "" }
+        v.unsaved("Really?", "No", "Yes") { s, r => r.changed(s.text) }
+        v.field("Text", { s, r => r.field(s.text) }, { s, cx => cx.enter(mut s.text) }) { _ => {} }
+        v.button { v =>
+            v.on_click { s, cx => cx.reset(mut s.text, cx.text(s.text)) }
+            v.text("Keep")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.go("/b") }
+            v.text("Go")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.redirect("/c") }
+            v.text("Redirect")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.set_query(s.at, "q", "1") }
+            v.text("Query")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.set(mut s.trouble, "Out of paper") }
+            v.text("Break")
+        }
+        v.guard("Again", { s, r => r.get(s.trouble) }, { s, cx =>
+            cx.update(mut s.tries) { n => n += 1 }
+            if cx.peek(s.tries) > 1 { cx.set(mut s.trouble, "") }
+        }) { v => v.p { v => v.text("The part") } }
+    }
+}
+
+test "only what leads to another path is asked about" {
+    let p = Page.open(trip, trip_page, "/a")
+    p.press("Go")
+    p.back()
+    p.fill("Text", "y")
+    p.press("Query")
+    assert p.address() == "/a?q=1"
+    p.press("Go")
+    p.expect("Really?")
+    // Another try before the answer: the last one counts.
+    p.visit("/d")
+    p.press("Yes")
+    assert p.address() == "/d"
+    assert p.unsaved()
+    p.press("Redirect")
+    assert p.address() == "/c"
+    // Typing it back, or keeping it, is as good as saving.
+    p.fill("Text", "x")
+    assert !p.unsaved()
+    p.fill("Text", "z")
+    assert p.unsaved()
+    p.press("Keep")
+    assert !p.unsaved()
+    p.press("Go")
+    assert p.address() == "/b"
+}
+
+test "a guarded part gives way to its message and comes back" {
+    let p = Page.open(trip, trip_page, "/a")
+    p.expect("The part")
+    assert !p.has("Again")
+    p.press("Break")
+    p.expect("Out of paper")
+    p.expect_gone("The part")
+    assert p.html().contains("role=\"alert\"")
+    p.press("Again")
+    p.expect("Out of paper")
+    p.press("Again")
+    p.expect_gone("Out of paper")
+    p.expect("The part")
+}
+
+test "what the server writes in the head is only ever text" {
+    let bad = "</title><script>x</script>\"><img src=x onerror=x>"
+    let head = render_page(trip, bad, trip_page).head
+    assert !head.contains("<script") && !head.contains("<img")
+    let safe = "&lt;/title&gt;&lt;script&gt;x&lt;/script&gt;"
+    assert head.contains("<title>$safe")
+    assert head.contains("<meta name=\"description\" content=\"$safe&quot;&gt;&lt;img")
+    assert head.contains("<meta property=\"og:title\" content=")
+    assert head.contains("<meta name=\"twitter:card\" content=")
+    assert head.contains("<link rel=\"canonical\" href=")
+    assert !head.contains("author")
+    assert render_page(trip, "", trip_page).head == ""
+}

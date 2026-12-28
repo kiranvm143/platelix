@@ -1,0 +1,104 @@
+namespace platelix
+
+/// A change that shows before the server has agreed to it.
+struct Try {
+    sent: Request
+    /// Agreed to, but an earlier one is still open. It waits, so that the order stays.
+    agreed: bool
+}
+
+/// Send a change and show it at once. `change` does to the answer for `address` what the server
+/// will do. It gets the request, so that it can read `method`, `url` and `body`. If the server
+/// refuses, this change goes and those made after it stay. Needs [[View.on_attempt]].
+///
+/// `cx.attempt(mut s.items, "/api/items", "DELETE", "/api/items/$id", "", changed)`
+///
+/// `fn changed(mut all: Vec<Item>, sent: platelix.Request) { ... }`
+pub fn Cx.attempt<T: std.Clone + std.Storable>(
+    mut cx: Cx, mut c: Cache<T>, address: str, method: str, url: str, body: str, change: (mut T, Request) -> (),
+) {
+    if !c.places.contains(address) { cx.entry(mut c, address, .None, false) }
+    let at = c.places.lookup(address) ?? 0
+    c.sent += 1
+    let sent = Request { tag: "${c.name}!:${c.sent}", method: method.clone(), url: url.clone(), body: body.clone() }
+    cx.request(sent.tag, method, url, body)
+    // An answer that was asked for before may or may not have this change in it. Ask again later.
+    if cx.peek(c.all[at].busy) || c.all[at].value.value.is_none() {
+        cx.stop("${c.name}:$address")
+        c.all[at].again = true
+    }
+    if c.all[at].tries.value.is_empty() { c.all[at].base = c.all[at].value.value.clone() }
+    c.all[at].tries.value.push(Try { sent: move sent, agreed: false })
+    cx.replay(mut c.all[at], change)
+}
+
+/// What to show: what the server is known to have, with the open changes on top, in order.
+fn Cx.replay<T: std.Clone + std.Storable>(mut cx: Cx, mut e: Entry<T>, change: (mut T, Request) -> ()) {
+    let settled: u64 = 0
+    while settled < e.tries.value.len() && e.tries.value[settled].agreed { settled += 1 }
+    let old = std.mem.replace(mut e.base, .None)
+    match move old {
+        .Some(x) => {
+            let next = move x
+            for t in e.tries.value.slice(0, settled) { change(mut next, t.sent) }
+            let rest = e.tries.value.slice(settled, e.tries.value.len())
+            if rest.len() > 0 { e.base = .Some(next.clone()) }
+            for t in rest { change(mut next, t.sent) }
+            e.tries.value = move rest
+            e.value.value = .Some(move next)
+        }
+        .None => {
+            let rest = e.tries.value.slice(settled, e.tries.value.len())
+            e.tries.value = move rest
+        }
+    }
+    cx.dirty.insert(e.value.id.to_u64(), 0)
+    cx.dirty.insert(e.tries.id.to_u64(), 0)
+}
+
+/// Runs for each answer to a [[Cx.attempt]] on the cache called `name`. Put it on an element that
+/// is always there: `v.on_attempt("items") { s, cx => let _ = cx.attempted(mut s.items, changed) }`.
+pub fn View.on_attempt<S>(mut v: View<S>, name: str, run: (mut S, mut Cx) -> ()) {
+    v.on_reply("$name!:*", run)
+}
+
+/// The handler of [[View.on_attempt]]: keeps the change, or takes it back if the server refused.
+/// `change` is the same as for [[Cx.attempt]], as what was changed since is worked out afresh.
+/// Answers what had been sent. Then [[Cx.ok]] says which it was, and [[Cx.input]] is the server's
+/// answer. After no answer, or a 5xx, nobody knows what the server did, so the address is asked
+/// for again once no other change is open.
+pub fn Cx.attempted<T: std.Clone + std.Storable>(mut cx: Cx, mut c: Cache<T>, change: (mut T, Request) -> ()) -> Option<Request> {
+    let whole = cx.input()
+    let cut = whole.find("\n") ?? whole.len()
+    let tag = "${c.name}!:${whole[..cut]}"
+    cx.input = whole[std.num.min(cut + 1, whole.len())..].clone()
+    for i in 0..c.all.len() {
+        for j in 0..c.all[i].tries.value.len() {
+            if c.all[i].tries.value[j].sent.tag != tag { continue }
+            let sent = c.all[i].tries.value[j].sent.clone()
+            if cx.ok() { c.all[i].tries.value[j].agreed = true } else {
+                let rest = c.all[i].tries.value.filter { t => t.sent.tag != tag }
+                c.all[i].tries.value = move rest
+            }
+            if cx.status == 0 || cx.status >= 500 { c.all[i].again = true }
+            cx.replay(mut c.all[i], change)
+            if c.all[i].tries.value.is_empty() && c.all[i].again {
+                c.all[i].again = false
+                cx.set(mut c.all[i].busy, true)
+                cx.ask(c, c.all[i].url)
+            }
+            return .Some(move sent)
+        }
+    }
+    .None
+}
+
+/// Has the server yet to agree to a change of this address? For a "Saving" note, or for
+/// [[View.unsaved]].
+pub fn Reader.saving<T>(mut r: Reader, c: Cache<T>, address: str) -> bool {
+    let .Some(at) = c.places.lookup(address) else {
+        r.track(c.known.id.to_u64())
+        return false
+    }
+    r.with(c.all[at].tries) { all => all.len() > 0 }
+}

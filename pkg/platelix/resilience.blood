@@ -1,0 +1,93 @@
+namespace platelix
+
+// What the browser half does about failures, unsaved work and the page's head is in
+// `js/platelix.js`. An app that uses none of this carries none of it.
+
+/// A part of the page that can fail by itself. While `read` answers "" the part is there. While it
+/// answers a message, that is shown in its place, with a button called `label` that runs `again`:
+/// clear the message there, or ask the server again. The part is then built afresh.
+///
+/// This is for failures the app knows of: an answer it cannot read, a request that failed. For
+/// those it does not know of, see [[View.on_crash]].
+///
+/// `v.guard("Try again", { s, r => r.get(s.trouble) }, { s, cx => cx.set(mut s.trouble, "") }) { v => ... }`
+pub fn View.guard<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> str, again: (mut S, mut Cx) -> (), body: (mut View<S>) -> ()) {
+    let id = v.fresh_id("guard")
+    let outer = v.open_el("div")
+    v.attr("id", id)
+    v.attr("tabindex", "-1")
+    // Always there, so that a screen reader notices when it fills.
+    let alert = v.open_el("div")
+    v.attr("role", "alert")
+    v.attr("class", "guard")
+    v.flag("hidden") { s, r => read(s, mut r).is_empty() }
+    // The button is about to go, and the cursor should not go with it.
+    v.on_part("click", 0, id, []) { _, cx => cx.focus(cx.whose.clone()) }
+    let line = v.open_el("p")
+    v.show(read)
+    v.close_el(line)
+    let button = v.open_el("button")
+    v.attr("type", "button")
+    v.on("click", again)
+    v.text(label)
+    v.close_el(button)
+    v.close_el(alert)
+    v.when({ s, r => read(s, mut r).is_empty() }, body)
+    v.close_el(outer)
+}
+
+/// Runs after something in the app has failed in a way it did not foresee, such as a failed
+/// `assert` or a number divided by zero. The event that failed has been undone as a whole: state,
+/// page and address are as they were before it, and whatever it was about to send was not sent.
+/// So say that it did not work: `v.on_crash { s, cx => cx.toast(mut s.toasts, "That did not work.") }`.
+/// Put it on an element that is always there. A failure in here is only logged.
+pub fn View.on_crash<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on_reply("!", run) }
+
+/// Ask before the person leaves while `read` holds, with a dialog called `title` whose buttons are
+/// called `stay` and `go`. Put it in the page it is about. It asks for links, [[Cx.go]], Back and
+/// Forward when they lead to another path, and not for [[Cx.redirect]] or a change of the query.
+/// Before a reload, a closed tab or another site, the browser asks in its own words.
+///
+/// `v.unsaved("Leave without saving?", "Stay", "Leave") { s, r => r.changed(s.name) }`
+pub fn View.unsaved<S>(mut v: View<S>, title: str, stay: str, go: str, read: (S, mut Reader) -> bool) {
+    let id = if v.mode is .Build { v.fresh_id("unsaved") } else { "" }
+    let outer = v.open_el("dialog")
+    v.attr("class", "dialog")
+    v.attr("aria-labelledby", id)
+    v.bind_opt("data-unsaved") { s, r => if read(s, mut r) { .Some("") } else { .None } }
+    let above = v.open_el("h2")
+    v.attr("id", id)
+    v.text(title)
+    v.close_el(above)
+    // The browser closes the dialog by itself and says which button it was.
+    let above = v.open_el("form")
+    v.attr("method", "dialog")
+    for (label, value) in [(stay.clone(), ""), (go.clone(), "go")] {
+        let button = v.open_el("button")
+        v.attr("value", value)
+        v.text(label)
+        v.close_el(button)
+    }
+    v.close_el(above)
+    v.close_el(outer)
+}
+
+/// A detail of the page for search engines and link previews, which follows signals: "description",
+/// "canonical" for the page's own full address, or a tag such as "og:title", "og:image" or
+/// "twitter:card". "" takes it away. Like [[View.title]] it stays when its part of the page goes, so
+/// put it at the top and have it follow the address.
+///
+/// `v.meta("description") { s, r => about(s, mut r) }`
+pub fn View.meta<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str) {
+    let at = v.slot(0)
+    if v.refresh(at, read) {
+        let link = name == "canonical"
+        let property = name.contains(":") && !name.starts_with("twitter:")
+        v.ops.op(OP_META)
+        v.ops.str(if link { "link" } else { "meta" })
+        v.ops.str(if link { "rel" } else if property { "property" } else { "name" })
+        v.ops.str(name)
+        v.ops.str(if link { "href" } else { "content" })
+        v.push_last(at)
+    }
+}
