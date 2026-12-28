@@ -34,7 +34,7 @@ try {
   assert.equal(await page.getByRole("status").textContent(), "1 in cart");
   await page.goBack();
   await page.getByRole("link", { name: "Jaggery" }).waitFor();
-  assert.equal(await page.getByRole("heading").count(), 0);
+  assert.deepEqual(await page.getByRole("heading").allTextContents(), ["Products"]);
   assert.equal(await page.getByRole("status").textContent(), "1 in cart");
   assert.equal(loads, 1, "links must not reload the page");
 

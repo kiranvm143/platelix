@@ -1,5 +1,6 @@
 #!/bin/sh
-# Everything that must pass before a change goes in. The browser tests need Playwright.
+# Everything that must pass before a change goes in. The browser tests need
+# Playwright and axe-core: npm install.
 set -eu
 cd "$(dirname "$0")/.."
 blood test pkg/platelix/*_tests.blood
@@ -9,6 +10,7 @@ node tests/shop.mjs
 node tests/signup.mjs
 node tests/pages.mjs
 node tests/files.mjs
+node tests/access.mjs
 node tests/server.mjs
 node tests/security.mjs
 node tests/cli.mjs

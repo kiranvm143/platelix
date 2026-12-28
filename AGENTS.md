@@ -16,6 +16,7 @@ Read [docs/guide.md](docs/guide.md) before writing a Platelix app. `examples/tod
 - For pages use `platelix.Route`, `cx.arrive` and `v.page`; copy `examples/pages/pages.blood`.
 - For data from a server use `platelix.Cache`, `cx.want` and `v.on_data`; copy `examples/files/files.blood`.
 - For forms use `platelix.Field` and `v.field`; copy `examples/signup/signup.blood`.
+- Give each page one `v.h1` and the app one `v.main`. Ask before destroying anything with `v.dialog`.
 - For lists, keep items in a `Map<u64, Item>` and their order in a `Signal<Vec<u64>>`. Remove the item and its key in the same handler. In a row, handle a missing item.
 - Put `on_reply` and `on_route` on an element that is always there.
 

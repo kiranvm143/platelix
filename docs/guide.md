@@ -271,6 +271,31 @@ v.input { v =>
 
 `examples/files` uses all of this, and `tests/files.mjs` has a server for it.
 
+## Accessibility
+
+Some of it needs nothing from you:
+
+- After a page change the cursor goes to the new page's `<h1>`, as it would after a page load, so give each page one. It stays put when the heading and the pressed link both remain, as with tabs inside a page, or when your handler moved it.
+- `v.field` ties its label and error to the input, and `cx.focus_error()` goes to the first problem.
+
+**Dialogs.** The rest of the page cannot be reached while one is open, and closing it returns the cursor.
+
+```blood
+v.dialog("Delete this list?", { s, r => r.get(s.asking) }) { v =>
+    v.on_dismiss { s, cx => cx.set(mut s.asking, false) }   // the Escape key
+    v.button { v =>
+        v.on_click { s, cx => delete(mut s, mut cx) }
+        v.text("Delete")
+    }
+}
+```
+
+**Announcements.** `cx.say("3 results")` has a screen reader say something that changed out of sight.
+
+Give a page one `v.main`, and an `aria-label` to each `v.nav` when there are several.
+
+Every example passes the axe-core rules for WCAG 2.2 A and AA in `tests/access.mjs`, which also checks where the cursor goes. Such rules find only part of what can be wrong. **Nobody has tried Platelix with a screen reader yet**; reports are very welcome.
+
 ## Rendering on a server
 
 A native Blood program can print the first page, and the browser then takes that HTML over without rebuilding it:

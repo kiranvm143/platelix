@@ -195,6 +195,10 @@ priv fn View.send_commands<S>(mut v: View<S>) {
                 v.ops.str(tag)
                 v.ops.str(url)
             }
+            .Say { text } => {
+                v.ops.op(OP_SAY)
+                v.ops.str(text)
+            }
             .Stop { tag } => {
                 v.ops.op(OP_STOP)
                 v.ops.str(tag)

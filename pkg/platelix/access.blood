@@ -1,0 +1,34 @@
+namespace platelix
+
+/// Have a screen reader say something, once it has finished what it is saying: "3 results", or
+/// "Saved". It does not show on the page, so show it as well if everyone should know.
+pub fn Cx.say(mut cx: Cx, text: str) { cx.commands.push(.Say(text.clone())) }
+
+/// A dialog over the page while `open` holds, named by `title`. The rest of the page cannot be
+/// reached until it closes, and then the cursor goes back to where it was.
+///
+/// Put `v.on_dismiss` in the body to let the person leave with the Escape key.
+pub fn View.dialog<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool, body: (mut View<S>) -> ()) {
+    v.when(open) { v =>
+        v.el("dialog") { v =>
+            let name = if v.mode is .Build { "dialog-${v.named_element()}" } else { "" }
+            v.modal()
+            v.attr("aria-labelledby", name)
+            let outer = v.open_el("h2")
+            v.attr("id", name)
+            v.text(title)
+            v.close_el(outer)
+            body(mut v)
+        }
+    }
+}
+
+fn View.modal<S>(mut v: View<S>) {
+    if !(v.mode is .Build) { return }
+    let id = v.named_element()
+    v.ops.id(OP_MODAL, id)
+}
+
+/// Runs when the person asks to leave the dialog with the Escape key. Close it here, or not:
+/// without this, or if it does nothing, the dialog stays.
+pub fn View.on_dismiss<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("cancel", run) }

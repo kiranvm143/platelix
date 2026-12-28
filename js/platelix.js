@@ -212,13 +212,58 @@ export async function mount(root, source, { data = document.getElementById("plat
     function done() { for (const s of signs) removeEventListener(s, stop); }
   }
 
+  // After a page change, start reading at the new page's heading, as a page load would. Not if the
+  // app has moved the cursor itself, nor if the heading and what was pressed are both still there,
+  // as with tabs inside a page.
+  const heading = () => root.querySelector("dialog[open] h2") ?? root.querySelector("h1") ?? root;
+  let lastPath = location.pathname;
+  function turned() {
+    const was = document.activeElement, title = heading();
+    return () => {
+      const now = document.activeElement, next = heading();
+      const same = lastPath === location.pathname;
+      lastPath = location.pathname;
+      if (same || (now !== was && now !== document.body)) return;
+      if (next === title && root.contains(was)) return;
+      focusOn(next);
+    };
+  }
+  function focusOn(n) {
+    if (n.tabIndex < 0) n.tabIndex = -1;
+    n.focus({ preventScroll: true });
+  }
+
+  let speaker;
+  function say(text) {
+    speaker ??= document.body.appendChild(document.createElement("div"));
+    if (!speaker.role) {
+      speaker.role = "status";
+      speaker.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap";
+    }
+    // Emptied first, so that the same words twice are said twice.
+    speaker.textContent = "";
+    setTimeout(() => { speaker.textContent = text; }, 100);
+  }
+
+  const modals = new Map(); // id -> what had the cursor before it opened
+  function openModal(id) {
+    const n = nodes[id];
+    n.$tagged = true;
+    modals.set(id, document.activeElement);
+    n.addEventListener("cancel", (e) => e.preventDefault());
+    // The browser closes it on a second Escape whatever the app says; the app decides here.
+    n.addEventListener("close", () => { if (nodes[id] === n && n.isConnected) n.showModal(); });
+    n.showModal();
+  }
+
   function go(address, replace) {
     let to;
     try { to = new URL(address, location.href); } catch { console.warn("Platelix: not an address, so ignored"); return; }
     if (to.origin !== location.origin) { console.warn("Platelix: refused to leave the site from go()"); return; }
+    const focus = turned();
     if (replace) {
       if (to.href !== location.href) history.replaceState({ platelix: step }, "", to);
-      queueMicrotask(routed);
+      queueMicrotask(() => { routed(); focus(); });
       return;
     }
     keepPlace();
@@ -226,15 +271,17 @@ export async function mount(root, source, { data = document.getElementById("plat
       step = newStep();
       history.pushState({ platelix: step }, "", to);
     }
-    queueMicrotask(() => { routed(); aim(); });
+    queueMicrotask(() => { routed(); aim(); focus(); });
   }
   addEventListener("popstate", (e) => {
     if (!routes.size) return;
     keepPlace();
     step = e.state?.platelix ?? newStep();
     if (!e.state?.platelix) history.replaceState({ platelix: step }, "");
+    const focus = turned();
     routed();
     aim(places[step]);
+    focus();
   });
   root.addEventListener("click", (e) => {
     const a = e.target.closest?.("a[data-platelix-link]");
@@ -393,7 +440,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
     at = 0;
     const end = v.byteLength;
-    const late = [];
+    const late = [], opening = [];
     while (at < end) {
       const op = bytes[at++];
       const top = stack[stack.length - 1];
@@ -454,6 +501,8 @@ export async function mount(root, source, { data = document.getElementById("plat
         case 20: request(str(), str(), str(), str()); break;
         case 21: go(str()); break;
         case 26: go(str(), true); break;
+        case 30: say(str()); break;
+        case 31: opening.push(u32()); break;
         case 27: stream(str(), str()); break;
         case 28: stop(str()); break;
         case 29: upload(u32(), str(), str(), str()); break;
@@ -475,9 +524,14 @@ export async function mount(root, source, { data = document.getElementById("plat
       }
     }
     for (const [n, s] of late) n.value = s;
+    for (const id of opening) if (nodes[id]) openModal(id);
   }
 
   function forget(id) {
+    const back = modals.get(id);
+    if (modals.delete(id)) queueMicrotask(() => {
+      if (document.activeElement === document.body) focusOn(back?.isConnected && back !== document.body ? back : heading());
+    });
     for (const r of routes) if (r.id === id) routes.delete(r);
     for (const [tag, l] of listeners) if (l.id === id) {
       listeners.delete(tag);

@@ -1,0 +1,109 @@
+// Every example against axe-core's rules, in the states a person meets, and then what the rules
+// cannot see: where the cursor goes, and what is announced. This is not a screen-reader test.
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+import { serve } from "../scripts/serve.mjs";
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const axe = readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
+const browser = await chromium.launch();
+const servers = [];
+const problems = [];
+let audits = 0;
+try {
+  const page = await browser.newPage({ viewport: { width: 390, height: 700 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const audit = async (what) => {
+    await page.evaluate(axe);
+    const found = await page.evaluate(async () => (await axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] })).violations
+      .map((v) => `${v.id}: ${v.help}\n    ${v.nodes.map((n) => n.html.slice(0, 160)).join("\n    ")}`));
+    if (found.length) problems.push(`${what}:\n  ${found.join("\n  ")}`);
+    audits++;
+  };
+  const open = async (app, path = "/") => {
+    const server = await serve(app);
+    servers.push(server);
+    await page.goto(`http://localhost:${server.address().port}${path}`);
+    await page.getByRole("heading").first().waitFor();
+  };
+  const button = (name) => page.getByRole("button", { name, exact: true });
+
+  await open("todo");
+  await audit("to-do, empty");
+  await page.getByLabel("New task").fill("Milk");
+  await button("Add").click();
+  await page.getByRole("checkbox").check();
+  await audit("to-do, one done");
+
+  await page.route("**/api/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: `[{"id":1,"name":"a.txt"}]` }));
+  await open("signup");
+  await audit("sign-up");
+  await button("Sign up").click();
+  await page.getByText("Enter your email address.").waitFor();
+  await audit("sign-up, with errors");
+  await open("files");
+  await page.getByText("Stored: 1").waitFor();
+  await audit("files");
+  await page.unroute("**/api/**");
+  await open("shop", "/item/2");
+  await audit("shop, an item");
+  await page.getByRole("link", { name: "Corner Shop" }).click();
+  await page.getByLabel("Search products").waitFor();
+  await audit("shop, the list");
+
+  // A new page is read from its heading; the first page leaves the cursor alone.
+  await open("pages");
+  const at = () => page.evaluate(() => document.activeElement.textContent);
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+  await audit("articles");
+  await page.getByRole("link", { name: "article 7", exact: true }).press("Enter");
+  await page.getByRole("heading", { name: "Article 7" }).waitFor();
+  assert.equal(await at(), "Article 7");
+  await page.goBack();
+  await page.getByRole("heading", { name: "Articles" }).waitFor();
+  assert.equal(await at(), "Articles");
+
+  // Typing in a search that lives in the address does not lose the cursor, and is announced.
+  const search = page.getByLabel("Search articles");
+  await search.pressSequentially("e 20");
+  assert(await search.evaluate((n) => n === document.activeElement));
+  await page.waitForFunction(() => document.querySelector("body > [role=status]")?.textContent === "2 articles");
+  await audit("articles, searched");
+
+  // Tabs inside a page keep the cursor on the tab.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await button("Continue").click();
+  await page.getByRole("heading", { name: "Settings" }).waitFor();
+  assert.equal(await at(), "Settings");
+  await page.getByRole("link", { name: "Alerts" }).press("Enter");
+  await page.getByText("Your alerts").waitFor();
+  assert.equal(await at(), "Alerts");
+  await page.getByRole("link", { name: "Profile" }).press("Enter");
+  await audit("settings");
+
+  // A dialog: named, holds the cursor, leaves with Escape, and gives the cursor back.
+  await button("Sign out").press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Sign out?" });
+  await dialog.waitFor();
+  await audit("a dialog");
+  for (let i = 0; i < 5; i++) {
+    assert(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement.closest("dialog")), "the cursor left the dialog");
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement.textContent === "Sign out");
+  await button("Sign out").press("Enter");
+  await button("Stay").click();
+  await page.waitForFunction(() => document.activeElement.textContent === "Sign out");
+  await button("Sign out").press("Enter");
+  await button("Leave").click();
+  await page.getByRole("heading", { name: "Articles" }).waitFor();
+  await page.waitForFunction(() => document.activeElement.textContent === "Articles");
+  await page.waitForFunction(() => document.querySelector("body > [role=status]").textContent === "Signed out");
+  assert.deepEqual(errors, []);
+  assert(!problems.length, problems.join("\n"));
+  console.log(`ok: ${audits} audits with nothing found, and the cursor where it should be`);
+} finally { await browser.close(); for (const s of servers) s.close(); }

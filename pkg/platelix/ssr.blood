@@ -140,6 +140,8 @@ priv fn ssr_read(b: [u8]) -> Vec<SsrNode> {
             // This and the rest ask the browser to do something; HTML has no place for them.
             c.at += 12
             let _ = ssr_name(b, mut c, names)
+        } else if op == OP_MODAL {
+            c.at += 4
         } else if op == OP_ROUTE {
             c.at += 12
         } else if op == OP_REPLY {
@@ -147,7 +149,7 @@ priv fn ssr_read(b: [u8]) -> Vec<SsrNode> {
             let _ = ssr_str(b, mut c)
         } else if op == OP_FETCH {
             for _ in 0..4 { let _ = ssr_str(b, mut c) }
-        } else if op == OP_GO || op == OP_FOCUS || op == OP_TITLE || op == OP_REPLACE || op == OP_STOP {
+        } else if op == OP_GO || op == OP_FOCUS || op == OP_TITLE || op == OP_REPLACE || op == OP_STOP || op == OP_SAY {
             let _ = ssr_str(b, mut c)
         } else if op == OP_STREAM {
             for _ in 0..2 { let _ = ssr_str(b, mut c) }

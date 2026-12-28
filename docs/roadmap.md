@@ -9,15 +9,16 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.3 | Forms: validation, errors, submit state | Released |
 | 0.4 | Routing: nested pages, query text, guards, scroll position | Released |
 | 0.5 | Data: shared requests, retries, file uploads, live updates | Released |
-| 0.6 | Accessibility: focus handling, announcements, dialogs | The examples pass an automated audit and a screen-reader check |
-| 0.7 | Component kit: dialog, menu, tabs, combobox, table, toast | Each one works by keyboard and has tests |
-| 0.8 | Large lists: only the visible rows exist | 100,000 rows scroll without dropped frames |
-| 0.9 | Motion: enter, leave and move transitions | Leaving rows finish their animation before they go |
-| 0.10 | Styles: scoped CSS checked at build time | An unused or misspelt class fails the build |
-| 0.11 | Streaming: the server sends slow parts later | First content does not wait for the slowest query |
-| 0.12 | Tools: inspector for signals and what they refresh | You can see why a binding ran |
-| 0.13 | Offline: saved state, installable apps | The to-do example works without a connection |
-| 0.14 | Languages: translated text, plurals, dates, right-to-left | One example ships in English, Marathi and Arabic |
-| 0.15 | Speed: smaller builds, entry in the public js-framework-benchmark | Results are published by someone other than us |
+| 0.6 | Accessibility: dialogs, announcements, cursor after a page change, audits | Released. Still to do: a person trying it with a screen reader |
+| 0.7 | Made for agents: tests without a browser that find things by name, errors an agent can act on, one reference file, measured with real agents | A fresh agent, given only a new project, builds and checks a working app |
+| 0.8 | Component kit: dialog, menu, tabs, combobox, table, toast | Each one works by keyboard and has tests |
+| 0.9 | Large lists: only the visible rows exist | 100,000 rows scroll without dropped frames |
+| 0.10 | Motion: enter, leave and move transitions | Leaving rows finish their animation before they go |
+| 0.11 | Styles: scoped CSS checked at build time | An unused or misspelt class fails the build |
+| 0.12 | Streaming: the server sends slow parts later | First content does not wait for the slowest query |
+| 0.13 | Tools: inspector for signals and what they refresh | You can see why a binding ran |
+| 0.14 | Offline: saved state, installable apps | The to-do example works without a connection |
+| 0.15 | Languages: translated text, plurals, dates, right-to-left | One example ships in English, Marathi and Arabic |
+| 0.16 | Speed: smaller builds, entry in the public js-framework-benchmark | Results are published by someone other than us |
 
 **1.0** follows when Blood itself promises compatibility, three apps by other people run on Platelix, and the API has gone two releases without a breaking change.

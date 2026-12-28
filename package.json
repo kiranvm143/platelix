@@ -1,6 +1,6 @@
 {
   "name": "platelix",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A web UI framework for Blood, built on signals",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
@@ -24,6 +24,7 @@
     "LICENSE-APACHE"
   ],
   "devDependencies": {
-    "axe-core": "^4.14.1"
+    "axe-core": "^4.14.1",
+    "playwright": "^1.66.1"
   }
 }

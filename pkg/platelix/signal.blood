@@ -75,6 +75,7 @@ enum Command {
     Upload { file: u32, tag: str, url: str, field: str }
     Listen { tag: str, url: str }
     Stop { tag: str }
+    Say { text: str }
 }
 
 pub fn Cx.new() -> Cx {

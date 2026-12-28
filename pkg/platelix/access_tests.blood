@@ -1,0 +1,28 @@
+namespace platelix
+
+struct Ask { open: Signal<bool> }
+
+fn ask(mut cx: Cx) -> Ask { Ask { open: cx.signal(false) } }
+
+fn ask_page(mut v: View<Ask>) {
+    v.button { v => v.on_click { s, cx => cx.set(mut s.open, true) } }
+    v.dialog("Remove it?", { s, r => r.get(s.open) }) { v =>
+        v.on_dismiss { s, cx =>
+            cx.set(mut s.open, false)
+            cx.say("Kept")
+        }
+        v.p { v => v.text("There is no way back.") }
+    }
+}
+
+test "a dialog opens over the page, named by its title, and goes when dismissed" {
+    let v = View.new(ask)
+    v.mount(ask_page)
+    v.event(0, 0, 0, "", ask_page)
+    assert tally(v.frame().view_of(), OP_MODAL) == 1
+    v.event(1, 0, 0, "", ask_page)
+    assert tally(v.frame().view_of(), OP_REMOVE) == 1
+    assert tally(v.frame().view_of(), OP_SAY) == 1
+    let html = render_html({ cx => Ask { open: cx.signal(true) } }, ask_page)
+    assert html.contains("aria-labelledby=\"dialog-4\"") && html.contains("<h2 id=\"dialog-4\">Remove it?</h2>")
+}

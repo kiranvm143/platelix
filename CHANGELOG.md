@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.6.0
+
+- **Dialogs** with `v.dialog`: named, holding the cursor, closing with Escape, and giving the cursor back.
+- **The cursor follows a page change** to the new page's heading.
+- **Announcements** with `cx.say`.
+- **Every example is audited** with axe-core. It found a missing main landmark, a page without a heading and two unnamed menus in ours.
+- **Smaller**: the benchmark app went from 38.3 to 36.2 KB, new features included.
+
+Not yet tried with a real screen reader.
+
 ## 0.5.0
 
 - **Shared data** with `Cache`: parts that need the same address share one request, a save can refresh what it changed, and old answers stay up while new ones load.

@@ -4,10 +4,11 @@ pub struct State {
     pub at: platelix.Route
     pub signed_in: platelix.Signal<bool>
     pub late: platelix.Signal<bool>
+    pub leaving: platelix.Signal<bool>
 }
 
 pub fn init(mut cx: platelix.Cx) -> State {
-    State { at: cx.route("/"), signed_in: cx.signal(false), late: cx.signal(false) }
+    State { at: cx.route("/"), signed_in: cx.signal(false), late: cx.signal(false), leaving: cx.signal(false) }
 }
 
 /// Decides what happens before a page is shown.
@@ -46,6 +47,7 @@ pub fn app(mut v: platelix.View<State>) {
             if article.is_empty() { "Pages" } else { "Article $article" }
         }
         v.nav { v =>
+            v.attr("aria-label", "Site")
             tab(mut v, "/", "/", "Articles")
             tab(mut v, "/late", "/late", "Late")
             tab(mut v, "/settings/profile", "/settings/*", "Settings")
@@ -84,7 +86,12 @@ fn articles(mut v: platelix.View<State>) {
         v.attr("type", "search")
         v.attr("aria-label", "Search articles")
         v.value { s, r => r.query(s.at, "q") }
-        v.on_input { s, cx => cx.set_query(s.at, "q", cx.input()) }
+        v.on_input { s, cx =>
+            cx.set_query(s.at, "q", cx.input())
+            cx.after("count", 600)
+        }
+        // Said once the typing pauses, not at every letter.
+        v.on_reply("count") { s, cx => cx.say("${matches(cx.query_of(s.at, "q")).len()} articles") }
     }
     v.ul { v =>
         v.each({ s, r => matches(r.query(s.at, "q")) }) { v, id =>
@@ -97,9 +104,33 @@ fn articles(mut v: platelix.View<State>) {
 fn settings(mut v: platelix.View<State>) {
     v.h1 { v => v.text("Settings") }
     v.nav { v =>
+        v.attr("aria-label", "Settings")
         tab(mut v, "/settings/profile", "/settings/profile", "Profile")
         tab(mut v, "/settings/alerts", "/settings/alerts", "Alerts")
     }
-    v.page({ s, r => r.at(s.at, "/settings/profile") }) { v => v.p { v => v.text("Your profile") } }
+    v.page({ s, r => r.at(s.at, "/settings/profile") }) { v =>
+        v.p { v => v.text("Your profile") }
+        v.button { v =>
+            v.on_click { s, cx => cx.set(mut s.leaving, true) }
+            v.text("Sign out")
+        }
+        v.dialog("Sign out?", { s, r => r.get(s.leaving) }) { v =>
+            v.on_dismiss { s, cx => cx.set(mut s.leaving, false) }
+            v.p { v => v.text("You will need to sign in to see your settings again.") }
+            v.button { v =>
+                v.on_click { s, cx => cx.set(mut s.leaving, false) }
+                v.text("Stay")
+            }
+            v.button { v =>
+                v.on_click { s, cx =>
+                    cx.set(mut s.leaving, false)
+                    cx.set(mut s.signed_in, false)
+                    cx.say("Signed out")
+                    cx.go("/")
+                }
+                v.text("Leave")
+            }
+        }
+    }
     v.page({ s, r => r.at(s.at, "/settings/alerts") }) { v => v.p { v => v.text("Your alerts") } }
 }

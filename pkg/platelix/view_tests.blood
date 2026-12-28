@@ -56,9 +56,9 @@ fn shape(op: u8) -> (u64, u64, u64, u64) {
     match op {
         OP_OPEN => (0, 1, 0, 0),
         OP_CLOSE => (0, 0, 0, 0),
-        OP_TEXT | OP_NAME | OP_GO | OP_FOCUS | OP_TITLE | OP_REPLACE | OP_STOP => (0, 0, 1, 0),
+        OP_TEXT | OP_NAME | OP_GO | OP_FOCUS | OP_TITLE | OP_REPLACE | OP_STOP | OP_SAY => (0, 0, 1, 0),
         OP_ATTR => (0, 2, 0, 0),
-        OP_REF | OP_ANCHOR | OP_FRAG | OP_INSERT | OP_REMOVE | OP_FREE => (1, 0, 0, 0),
+        OP_REF | OP_ANCHOR | OP_FRAG | OP_INSERT | OP_REMOVE | OP_FREE | OP_MODAL => (1, 0, 0, 0),
         OP_LIVE_TEXT | OP_SET_TEXT | OP_VALUE | OP_TIMER => (1, 0, 1, 0),
         OP_STREAM => (0, 0, 2, 0),
         OP_UPLOAD => (1, 0, 3, 0),

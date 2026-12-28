@@ -41,6 +41,8 @@ const OP_REPLACE: u8 = 26   // string            like GO, in place of the curren
 const OP_STREAM: u8 = 27    // tag, url
 const OP_STOP: u8 = 28      // tag
 const OP_UPLOAD: u8 = 29    // file number, tag, url, field
+const OP_SAY: u8 = 30       // string
+const OP_MODAL: u8 = 31     // id                open this <dialog> over the page
 
 /// Longer or later strings are sent whole, so generated values cannot grow the table forever.
 const NAME_MAX_LEN: u64 = 32

@@ -57,7 +57,7 @@ fn is_done(s: State, mut r: platelix.Reader, id: u64) -> bool {
 }
 
 pub fn app(mut v: platelix.View<State>) {
-    v.section { v =>
+    v.main { v =>
         v.class("todo")
         v.h1 { v => v.text("To do") }
         v.form { v =>

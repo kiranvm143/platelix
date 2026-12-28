@@ -18,5 +18,5 @@ jobs:
           curl -fsSLO "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD_VERSION/tools/install/install.sh"
           sh install.sh --version "$BLOOD_VERSION"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: npm install && npx playwright install --with-deps chromium
       - run: sh scripts/test.sh
