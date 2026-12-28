@@ -52,6 +52,16 @@ What this does not do: an endless loop is not a trap and still freezes the page.
 
 `render_html` runs the first render natively and turns the same bytes into HTML, escaping text and refusing the same unsafe attributes as the browser side.
 
+## Server functions
+
+Some frameworks mark a function in the middle of page code as the server's, and a build step cuts it out. Then a reader has to know where the cut runs, and what a function happens to use can end up in the page. In Platelix it is a matter of packages, which Blood checks already.
+
+Elsewhere such a function can be called by anyone as soon as it exists. Here it can only if `c.on` names it. And nothing is generated: the types of `ServerFn` are enough for both sides.
+
+## Islands
+
+All islands are in one `app.wasm`, because most of a small app is the framework, which they then share. The three in `examples/islands` are 42 KB together with gzip; as three files they would be 92 KB.
+
 ## The inspector
 
 `platelix dev` compiles a copy of the project with one more file, which exports a watched version of the app. `platelix build` compiles the project itself, so nothing of the inspector can be in it.
@@ -59,3 +69,4 @@ What this does not do: an endless loop is not a trap and still freezes the page.
 - **Notes are taken around the passes, not in them.** Before each pass the watcher works out from the slots what is due, and afterwards what came of it. Derived values get a pass each, so that it is known which of them set what.
 - **A slot does not say what it is.** For new parts of the page, the watcher runs their bindings once more and reads what they write. Then it puts everything back.
 - **State survives an edit by doing the events again.** Blood code in a page has no clock and no other way to see the outside, so the same events on the same code always give the same state. After an edit they run on the new code, each at the element of the same kind and name.
+- **Signals have numbers, not names.** The names in the inspector are the way to them from `State`, worked out from the types of the fields. That does not work inside generic types, or inside a signal that holds other signals. An `each` and a `when` work the same way inside, so they cannot be told apart.
