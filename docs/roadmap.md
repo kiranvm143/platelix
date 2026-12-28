@@ -21,8 +21,10 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.15 | Offline: installable apps, changes sent when the connection is back | Released, with more components, static sites, forms without JavaScript, graphics, sound and pointers |
 | 0.16 | Several apps on one page, apps on the server, Cloudflare Workers | Released. Workers have been tried in workerd, not on Cloudflare itself |
 | 0.17 | Server functions: a page calls server code directly, with checked types | Released. Tried by hand in workerd, not on Cloudflare itself |
-| 0.18 | Speed: smaller builds, parts loaded when needed, builds that are ready to host, entry in the public js-framework-benchmark | Results are published by someone other than us |
-| 0.19 | Trust: tests in Firefox, in Safari's engine and at phone sizes, checked links, a crash that becomes a failing test, a report for reviewers | The tests run for every change |
-| 0.20 | Agents: error codes with a page each, `platelix upgrade`, a small MCP server in `platelix dev` | We measure agents again, with new tasks |
+| 0.18 | Builds that are ready for any web host, apps in a folder, a size limit, a first lesson | Released. Not yet tried on the hosts themselves |
+| 0.19 | Trust: tests in Firefox, in Safari's engine and at phone sizes, checked links, a crash that becomes a failing test | The tests run for every change |
+| 0.20 | Review: what a change adds, on one page. Going back through what happened. From an element to its place in the code | A change by an agent can be judged without running it |
+| 0.21 | Agents: the running app as an agent sees it, `platelix upgrade`, an error code with a page for each message | We measure agents again, with new tasks |
+| 0.22 | Speed: parts of an app loaded when needed, images and fonts, an entry in the public js-framework-benchmark | Results are published by someone other than us |
 
 **1.0** follows when Blood itself promises compatibility, three apps by other people run on Platelix, and the API has gone two releases without a breaking change.

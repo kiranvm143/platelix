@@ -3,6 +3,9 @@
 //   await mount(root, "/app.wasm", { widgets: { ...drawing } });
 // The commands are written in pkg/platelix/draw.blood and scene.blood; change their numbers together.
 
+// See the same lines in platelix.js.
+const BASE = "";
+const under = (url) => (BASE && /^\/(?![/\\])/.test(url) ? BASE + url : url);
 const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
 // The format is described in pkg/platelix/pack.blood.
 function reader(text) {
@@ -141,7 +144,7 @@ function canvas(el) {
       images.set(url, (n = new Image()));
       n.onload = () => { if (images.get(url) === n) it.draw(); };
       n.onerror = () => it.trouble(`the image ${url.slice(0, 200)} did not load`);
-      n.src = url;
+      n.src = under(url);
     }
     return n.complete && n.naturalWidth ? n : null;
   }
@@ -309,7 +312,7 @@ function scene(el) {
       it.draw();
     };
     n.onerror = () => it.trouble(`the image ${url.slice(0, 200)} did not load`);
-    n.src = url;
+    n.src = under(url);
     return x;
   }
   function target(w, h, how) {

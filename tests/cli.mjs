@@ -299,9 +299,9 @@ try {
   rmSync(join(root, "public", "leak.txt"));
   assert.ok(run(root, "build").ok);
   assert.ok(run(root, "build").ok, "a second build replaces the first");
-  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.css", "app.wasm", "index.html", "kit.css", "platelix-browser.js", "platelix.js", "start.js", "style.css"]);
+  assert.deepEqual(readdirSync(join(root, "dist")).map((f) => f.replace(/\.[0-9a-f]{10}(?=\.\w+$)/, ".HASH")).sort(), ["_headers", "app.HASH.css", "app.HASH.wasm", "index.html", "kit.css", "platelix-browser.HASH.js", "platelix.HASH.js", "start.js", "style.css"]);
   dist = http.createServer((q, r) => {
-    const name = q.url === "/" ? "index.html" : q.url.slice(1), file = join(root, "dist", name);
+    const name = q.url === "/" ? "index.html" : q.url.slice(1).split("?")[0], file = join(root, "dist", name);
     if (!readdirSync(join(root, "dist")).includes(name)) return r.writeHead(404).end();
     r.writeHead(200, { "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'", "content-type": { html: "text/html", js: "text/javascript", css: "text/css", wasm: "application/wasm" }[name.split(".").pop()] }).end(readFileSync(file));
   });
@@ -313,12 +313,12 @@ try {
   const start = join(root, "public", "start.js"), plain = readFileSync(start, "utf8");
   writeFileSync(start, `import { drawing } from "/platelix-draw.js";\n${plain}`);
   assert.ok(run(root, "build").ok);
-  const brought = readdirSync(join(root, "dist"));
+  const brought = readdirSync(join(root, "dist")).map((f) => f.replace(/\.[0-9a-f]{10}(?=\.\w+$)/, ""));
   assert.ok(brought.includes("platelix-draw.js") && !brought.includes("platelix-sound.js"));
   writeFileSync(start, plain);
   mkdirSync(join(place, "other"));
   cpSync(root, join(place, "other"), { recursive: true });
-  rmSync(join(place, "other", "dist", "app.wasm"));
+  for (const f of readdirSync(join(place, "other", "dist"))) if (f.endsWith(".wasm")) rmSync(join(place, "other", "dist", f));
   assert.match(run(join(place, "other"), "build").out, /did not put there/);
   console.log("ok: new, dev, check and build in Chromium");
 } finally {

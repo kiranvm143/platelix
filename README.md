@@ -7,7 +7,7 @@
 
 Platelix is a free toolkit for building web apps in [Blood](https://github.com/anomalyco/blood), a new programming language from the makers of OpenCode. Your AI agent writes the app, and you get code that is easy to read and check.
 
-[Website](https://kiranvm143.github.io/platelix/) · [Guide](docs/guide.md) · [Examples](examples) · [For coding agents](docs/PLATELIX.md) · [Roadmap](docs/roadmap.md)
+[Website](https://kiranvm143.github.io/platelix/) · [Your first app](docs/start.md) · [Guide](docs/guide.md) · [Examples](examples) · [For coding agents](docs/PLATELIX.md) · [Roadmap](docs/roadmap.md)
 
 Here is a whole app, a button that counts its clicks:
 

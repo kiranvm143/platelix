@@ -1,5 +1,25 @@
 # Release notes
 
+## 0.18.0
+
+Builds that are ready for any web host, and a first lesson.
+
+- **[Your first app](docs/start.md)** takes a new person from nothing to a tested app in about ten minutes.
+
+**What `platelix build` writes can go on any static host as it is.**
+
+- **Names that change with the contents.** `app.wasm`, `app.css` and the framework's scripts are written as `app.4f3a9c1b2d.wasm` and so on, and every page and script that names them is changed to match. A browser never mixes two releases. A tab that is older than the release offers to load the page again when it needs a file that is gone. `--plain-names` leaves the names alone, for a server of your own that writes them into its pages.
+- **`dist/_headers`** for Netlify and Cloudflare: a content policy, long caching for files with a hash, none for pages. Other sites that the app loads from are named with `<meta name="platelix-allow" content="https://api.example.com">`, and the build says so when it finds one that is missing.
+- **A site in a folder**: `platelix build --base /shop/`, and `platelix dev --base /shop/`. The app does not know of it: links, requests, styles, static pages, the sitemap, offline use and server functions all follow, and tests stay as they are.
+- **What it weighs.** The build ends with every file, plain and with gzip, and what the front page loads before it runs. `--most 60kb` fails the build when that is more.
+- The guide has a section on putting an app online, also with nginx and GitHub Pages.
+
+**When you upgrade**: if a script or server outside the project looks for `dist/app.wasm` or `dist/platelix.js`, build with `--plain-names`.
+
+`platelix.js` is 0.3 KB larger with gzip. The WebAssembly is the same.
+
+Tested in Chromium with a server that follows `_headers` as Cloudflare does. Not tried on Netlify, Cloudflare, GitHub Pages or nginx themselves. An app that runs on the server (`live`) cannot be in a folder yet.
+
 ## 0.17.0
 
 Server functions.

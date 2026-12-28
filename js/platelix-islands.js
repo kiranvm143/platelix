@@ -3,6 +3,17 @@
 // `start` from a script of your own to give options.
 let runtime;
 
+// Is this page from before a newer release, whose files have other names? Said once a minute at
+// most, as a page that is still the old one after loading again would do so for ever.
+async function outdated() {
+  try {
+    const res = await fetch(import.meta.url, { cache: "no-store" }), last = Number(sessionStorage.getItem("platelix-again"));
+    if (/javascript/.test(res.headers.get("content-type")) || Date.now() - last < 60000) return false;
+    sessionStorage.setItem("platelix-again", Date.now());
+    return true;
+  } catch { return false; }
+}
+
 /** `app` is the WebAssembly file, and the other options are those of `mount`, for every island. */
 export function start({ app = "/app.wasm", ...options } = {}) {
   let code;
@@ -28,6 +39,8 @@ export function start({ app = "/app.wasm", ...options } = {}) {
         const { island, place, with: data = "" } = el.dataset;
         await mount(el, bytes, { ...options, data: `\u0001${island}\n${place}\n${data}` });
       } catch (e) {
+        // Then none has started, so there is nothing to lose.
+        if (await outdated()) return location.reload();
         // The others go on, and what this one shows stays: its links and forms work as without it.
         reportError(new Error(`Platelix: the island ${el.dataset.island} did not start`, { cause: e }));
       }

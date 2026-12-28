@@ -2,6 +2,11 @@
 // The format is described in pkg/platelix/ops.blood; change both together.
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
+// `platelix build --base` puts the app's folder here. The app never sees it: its "/" is that folder.
+const BASE = "";
+const under = (url) => (BASE && /^\/(?![/\\])/.test(url) ? BASE + url : url);
+const based = (k, value) => (URL_ATTRS.has(k) || k === "poster" ? under(value) : /srcset$/.test(k) ? value.split(", ").map(under).join(", ") : value);
+const within = (to) => to.origin === location.origin && `${to.pathname}/`.startsWith(BASE + "/");
 const URL_ATTRS = new Set(["href", "src", "action", "formaction", "xlink:href", "data", "ping", "to", "from", "by", "values"]);
 const HTML = "http://www.w3.org/1999/xhtml";
 const SVG = "http://www.w3.org/2000/svg";
@@ -218,7 +223,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         else {
           const init = { method, signal: mine.signal, ...extra };
           if (body) { init.body = body; init.headers = { "content-type": "application/json", ...init.headers }; }
-          res = await fetch(url, init);
+          res = await fetch(under(url), init);
           text = await res.text();
           status = res.status;
         }
@@ -240,13 +245,13 @@ export async function mount(root, source, { data = document.getElementById("plat
   }
   function stream(tag, url) {
     stop(tag);
-    const es = new EventSource(url);
+    const es = new EventSource(under(url));
     requests.set(tag, { abort: () => es.close(), stream: true });
     es.onmessage = (e) => reply(tag, e.data, 200);
     es.onerror = () => { if (es.readyState === 2) { requests.delete(tag); reply(tag, "", 0); } };
   }
 
-  const later = offline?.({ reply, carried, requests, stop });
+  const later = offline?.({ reply, carried, requests, stop, under });
   const soon = (f, ...given) => queueMicrotask(() => f(...given));
 
   // A WebSocket that is opened again when it is lost. The statuses are those `Cx.socket` reads.
@@ -266,7 +271,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     };
     const dial = () => {
       try {
-        ws = new WebSocket(new URL(url, location.href.replace("http", "ws")));
+        ws = new WebSocket(new URL(under(url), location.href.replace("http", "ws")));
         ws.onopen = () => { ws.$since = Date.now(); tell("", 101); };
         ws.onmessage = ({ data }) => { if (typeof data === "string") tell(data, 200); };
         ws.onclose = lost;
@@ -341,11 +346,11 @@ export async function mount(root, source, { data = document.getElementById("plat
       requests.delete(tag);
       reply(tag, x.responseText, x.status);
     };
-    x.open("POST", url);
+    x.open("POST", under(url));
     x.send(form);
   }
 
-  const here = () => location.pathname + "\n" + location.search.slice(1);
+  const here = () => (location.pathname.slice(BASE.length) || "/") + "\n" + location.search.slice(1);
   // Open the address in the app. If that fails, the app is still on the page before, so go back to
   // its address. Answers whether it went well.
   let opened, returning, sure = false;
@@ -452,7 +457,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   function describe(tag, by, key, to, value) {
     const n = [...document.head.children].find((n) => n.getAttribute(by) === key) ?? document.createElement(tag);
     n.setAttribute(by, key);
-    n.setAttribute(to, value);
+    n.setAttribute(to, based(to, value));
     if (value) document.head.append(n); else n.remove();
   }
 
@@ -469,8 +474,8 @@ export async function mount(root, source, { data = document.getElementById("plat
 
   function go(address, replace) {
     let to;
-    try { to = new URL(address, location.href); } catch { console.warn("Platelix: not an address, so ignored"); return; }
-    if (to.origin !== location.origin) { console.warn("Platelix: refused to leave the site from go()"); return; }
+    try { to = new URL(under(address), location.href); } catch { console.warn("Platelix: not an address, so ignored"); return; }
+    if (!within(to)) { console.warn("Platelix: refused to leave the site from go()"); return; }
     const move = () => {
       const focus = turned(), path = location.pathname;
       if (!replace) keepPlace();
@@ -503,7 +508,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   root.addEventListener("click", (e) => {
     const a = e.target.closest?.("a[data-platelix-link]");
     if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target || a.hasAttribute("download")) return;
-    if (a.origin !== location.origin) return;
+    if (!within(a)) return;
     e.preventDefault();
     go(a.href);
   });
@@ -526,7 +531,16 @@ export async function mount(root, source, { data = document.getElementById("plat
 
   // What only some apps need is in a file of its own, loaded when one first uses it.
   let extra;
-  const more = async (run) => run(await (extra ??= import(new URL("platelix-browser.js", import.meta.url)).then((m) => m.open({ at: (id) => nodes[id], root, send, reply, choose, refused }))));
+  const load = async () => {
+    const file = new URL("platelix-browser.js", import.meta.url);
+    try { return (await import(file)).open({ at: (id) => nodes[id], root, send, reply, choose, refused, under, based }); } catch (e) {
+      extra = undefined;
+      // From before a newer release, whose files have other names.
+      if (!/javascript/.test((await fetch(file, { cache: "no-store" })).headers.get("content-type")) && confirm(stopped)) location.reload();
+      throw e;
+    }
+  };
+  const more = async (run) => run(await (extra ??= load()));
 
   let names = [""];
   let stack = [root];
@@ -560,10 +574,11 @@ export async function mount(root, source, { data = document.getElementById("plat
     if (key === "data-lang") [document.documentElement.lang, document.documentElement.dir] = value.split(" ");
     if (key === "data-top") node.style.top = value + "px";
     if (key === "data-go" && value) queueMicrotask(() => node.querySelector(`:scope > [data-key="${value.split(" ")[0]}"]`)?.scrollIntoView({ block: "center" }));
+    const k = key.toLowerCase();
+    value = based(k, value);
     if (spot && node.getAttribute(key) === value) return;
     if (key.startsWith("--")) return node.style.setProperty(key, value);
     if (key === "class" && node.namespaceURI === HTML) { node.className = value; return; }
-    const k = key.toLowerCase();
     if (refused(node.localName, k, value)) {
       node.removeAttribute(key);
       console.warn(`Platelix: refused unsafe attribute ${key}`);

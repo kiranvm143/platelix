@@ -36,7 +36,7 @@ try {
 
   // --- a build is free of it, to the byte ---
   const { root: built } = make("built", "cookbook/shelf.blood");
-  const wasm = () => { execFileSync(process.execPath, [cli, "build"], { cwd: built }); return readFileSync(join(built, "dist", "app.wasm")); };
+  const wasm = () => { execFileSync(process.execPath, [cli, "build", "--plain-names"], { cwd: built }); return readFileSync(join(built, "dist", "app.wasm")); };
   const whole = wasm();
   const vendor = join(built, "vendor", "platelix");
   // `Page` is for tests, and the only other place that knows of the tools.

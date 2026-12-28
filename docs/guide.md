@@ -1,10 +1,14 @@
 # Platelix guide
 
-An app is a state struct, an `init` function that fills it, and a view function that describes the page.
+New here? Make [your first app](start.md) first. It takes about ten minutes, and this guide will make more sense afterwards.
+
+This page explains each part of Platelix. You do not have to read it in order: use the list of headings to find what you need.
+
+An app has three parts: a struct for what it remembers, an `init` function that says how it starts, and a function that describes the page.
 
 ## Signals
 
-A signal is a value the page can depend on. Create them in `init`:
+A signal is a value that the page follows: when it changes, whatever shows it changes too. Create them in `init`:
 
 ```blood
 pub struct State { pub count: platelix.Signal<u64> }
@@ -1154,9 +1158,56 @@ The build stops if an address would leave the folder, share a file with another,
 
 `examples/site` is a complete one.
 
+## Putting it online
+
+`platelix build` writes `dist/`. Put it on any host that serves a folder. The build ends with a table of what everything weighs, plain and with gzip, and what the front page loads before it runs. `platelix build --most 60kb` fails when that is more, and leaves the last build as it was.
+
+**Names.** `app.wasm`, `app.css` and the framework's scripts get a name that changes with their contents, such as `app.4f3a9c1b2d.wasm`, so a browser never mixes two releases. Go on writing `/app.wasm` and `/platelix.js` in `public/`: the build changes them in your pages and scripts. Files of your own keep their names, and pages ask for your scripts and styles with a version, as in `/start.js?v=8c1f...`. A tab that is still open from an older release asks whether to load the page again when it needs a file that is gone. If a server of your own writes pages that name these files, build with `--plain-names`.
+
+**Headers.** `dist/_headers` is read by Netlify and Cloudflare. It has the content policy, lets browsers keep the files with a hash for a year, and has pages and `sw.js` asked for again each time. A script or style inside your `index.html` is allowed by its hash. If the app loads something from another site, say so in the head of `index.html`, or the browser refuses it there:
+
+```html
+<meta name="platelix-allow" content="https://api.example.com wss://live.example.com">
+```
+
+Lines of your own go in `public/_headers`. They are added. A header that you name there for the whole site, under `/*`, is left out of ours.
+
+**Unknown addresses.** If the app has pages that are not HTML files, the host should answer them with `index.html`. Cloudflare does unless there is a `404.html`. For Netlify, put a file `_redirects` in `public/` with the line `/* /index.html 200`.
+
+**In a folder.** For a site at `https://example.org/shop/`:
+
+```sh
+platelix dev --base /shop/
+platelix build --base /shop/
+```
+
+The app never sees the folder. In Blood, in tests and in `public/`, `/` is where the app begins: `v.link("/cart")` leads to `/shop/cart`, and `cx.request("got", "GET", "/api/items", "")` asks `/shop/api/items`. Give anything outside the folder its full address, with `https://`. The same goes for style sheets, static pages, the sitemap, offline use and server functions. Only your own JavaScript has to look after itself: write `new URL("./data.json", import.meta.url)` in place of `"/data.json"`. A canonical address that you write yourself has to include the folder. Put the contents of `dist/` in that folder on the host, and the lines of `_headers` in the file at the top of the site.
+
+**GitHub Pages** serves a project at `/NAME-OF-THE-REPOSITORY/`, so give that as `--base`. It has no way to set headers: browsers keep every file for ten minutes, and there is no content policy unless you put it in the head of `index.html` as `<meta http-equiv="Content-Security-Policy" content="...">`, copied from `_headers`. For unknown addresses it shows `404.html`: copy `index.html` to that name.
+
+**nginx**:
+
+```nginx
+location / {
+    root /srv/site;                 # what is in dist/
+    try_files $uri $uri/index.html /index.html;
+    include mime.types;             # must have application/wasm
+    gzip_static on;                 # or: gzip on; gzip_types application/wasm text/css text/javascript;
+    add_header Cache-Control "no-cache";
+    add_header Content-Security-Policy "...";   # from dist/_headers
+    add_header X-Content-Type-Options "nosniff";
+}
+location ~ "\.[0-9a-f]{10}\.(wasm|js|css)$" {
+    root /srv/site;
+    add_header Cache-Control "public, max-age=31536000, immutable";
+    add_header X-Content-Type-Options "nosniff";
+}
+location = /_headers { return 404; }
+```
+
 ## Islands
 
-An island is a small app on a page that is otherwise plain HTML: a basket, a search box or a form in an article. The page shows at once, and the browser loads WebAssembly only when an island is wanted. If none is, it loads only a script of 1.5 KB. When most of a page is interactive, use `site.page` instead, which runs the whole page as one app.
+An island is a small app on a page that is otherwise plain HTML: a basket, a search box or a form in an article. The page shows at once, and the browser loads WebAssembly only when an island is wanted. If none is, it loads only a script of 1.8 KB. When most of a page is interactive, use `site.page` instead, which runs the whole page as one app.
 
 ```blood
 // In the view of a page made with site.plain_page:

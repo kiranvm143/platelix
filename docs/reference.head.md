@@ -19,7 +19,7 @@ The rules, what the helpers do, and complete apps to copy from. The apps are com
 ```sh
 platelix check          # type errors and shape errors; --json for one JSON object
 platelix test           # runs *_tests.blood without a browser
-platelix build          # check, then write dist/
+platelix build          # check, then write dist/; --most 60kb fails when the front page needs more
 ```
 
 Write a test for each thing the app must do, as in the apps below. `platelix.Page` presses, types and reads by the names a person sees. When it cannot find something it prints the page. To see the page at some point, write `dbg(p.outline())` and then `assert false`: a passing test prints nothing. A function that takes or opens a `Page` for several tests is written `fn opened() -> platelix.Page<State> needs { std.test.Asserts } { ... }`.
@@ -132,6 +132,7 @@ cx.go_to_row(mut s.log, id)                                              // in a
 - **The whole app on the server**, one for each visitor, so that its code and keys never reach the browser: copy `examples/live_server`. `live(module, { data, who, answer })` from `platelix-server.js`, and `mount(element, live())` with `platelix-live.js` in the page. `guests.tell("topic", text)` runs `v.on_server("topic") { s, cx => ... }`. A browser can send any event for what is on the page, so check in the handler or in `answer`.
 - **Server functions.** In a package that both sides use: `pub fn add() -> platelix.ServerFn<NewTask, Task> { .Change("add") }`, or `.Read("mine")` for one that changes nothing; the structs have `@derive(std.Json)`. In the page: `cx.call(tasks_api.add(), given)` or `cx.submit_call(mut s.form, tasks_api.add(), given)`, and `v.on_called(tasks_api.add()) { s, cx, move got => match move got { .Done(task) => ..., .Refused(no) => cx.fault(mut s.title, no.about("title")), .Failed => ... } }`. In `server/`: `let c = req.calls(10_000)`, `c.on(tasks_api.add()) { given => add(req, given) }`, `c.answer()`, where `add` returns `platelix.Outcome.done(task)` or `.refuse(platelix.Refusal.new("").on_field("title", "Taken."))`. Find who is asking from the request's cookie in every function, never from `given`. The app must not depend on `server/`. In a test: `p.serve(mut cookie, tasks_server.handle) { r => db.reply(r) }`. Copy `examples/tasks`, `tasks_api` and `tasks_server`.
 - **A Cloudflare Worker**: `pub fn handle(req: platelix.WebRequest) -> platelix.WebAnswer`, with `WebAnswer.page`, `html`, `json`, `file`, `redirect`, `proxy`, and `ask` or `.then` to be called again with `req.step`. Copy `examples/worker`.
+- **Online.** `dist/` goes on any static host as it is, with `_headers` for Netlify and Cloudflare. Another site that the app loads from must be named in `public/index.html`: `<meta name="platelix-allow" content="https://api.example.com">`. For a site in a folder: `platelix build --base /shop/`, also for `dev`. The code stays as it is: `/` is where the app begins, in links, requests and tests.
 - **Whole-app parts** (`on_route`, `on_data`, `on_reply` and `derive`) go at the top of `v.main`, outside every page.
 
 ## Apps to copy from

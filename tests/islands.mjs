@@ -20,7 +20,7 @@ try {
   run(base, "new", "islands");
   const root = join(base, "islands"), dist = join(root, "dist");
   for (const f of ["islands.blood", "islands_tests.blood", "exports.blood", "islands.css"]) cpSync(at(`examples/islands/${f}`), join(root, "app", f));
-  assert.equal(run(root, "build"), "2 pages as HTML\nWrote dist/\n");
+  assert.match(run(root, "build", "--plain-names"), /^2 pages as HTML\n[^]*\nWrote dist\/\n$/);
   const read = (f) => readFileSync(join(dist, f), "utf8");
   assert.doesNotMatch(read("about/index.html"), /<script/i);
   assert.equal(read("index.html").match(/<script/g).length, 2);
@@ -195,7 +195,7 @@ try {
   running = null;
   assert.deepEqual(errors, []);
   writeFileSync(join(root, "public", "islands.js"), `import { start } from "/platelix-islands.js"; start({ stopped: "Again?" }); window.own = true;`);
-  run(root, "build");
+  run(root, "build", "--plain-names");
   assert.match(read("index.html"), /src="\/islands\.js"/);
   assert.ok(existsSync(join(dist, "platelix-islands.js")));
   page = await open();
@@ -207,7 +207,7 @@ try {
   assert.match(run(root, "check"), /platelix_island_unknown: no island is called "asks"/);
   writeFileSync(app, good);
   writeFileSync(app, readFileSync(app, "utf8").replace('site.plain_page("/", "")', 'site.page("/", "")'));
-  assert.match(run(root, "build"), /the page "\/" has an island, which only a plain page can have/);
+  assert.match(run(root, "build", "--plain-names"), /the page "\/" has an island, which only a plain page can have/);
   console.log("ok: islands with options, in dev, and refused where an app runs as a whole");
 } finally {
   running?.close();

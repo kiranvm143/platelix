@@ -4,11 +4,13 @@
 
 // `platelix build` puts the address of the service worker here. It stays empty while developing.
 const WORKER = "";
-const OUT = "platelix-out ", KEPT = "platelix-kept ";
+// The folder that the app is in: others on the same site have a queue of their own.
+const BASE = "";
+const OUT = `platelix-out${BASE} `, KEPT = `platelix-kept${BASE} `;
 const BUSY = new Set([429, 502, 503, 504]);
 const random = (n) => crypto.getRandomValues(new Uint32Array(n));
 
-export function offline({ reply, carried, requests, stop }) {
+export function offline({ reply, carried, requests, stop, under }) {
   // `hears`: the app has `v.on_outbox`. `up`: the last request got through. `held`: why the first change waits.
   let owner = " ", hears = false, up = true, held = 0, newer = 0, tries = 0, timer, sending = false;
   const told = new Set();     // tags of the changes the app knows
@@ -52,7 +54,7 @@ export function offline({ reply, carried, requests, stop }) {
     sending = true;
     let e;
     const run = async () => { while ((e = waiting()[0]) && await sent(e)); };
-    try { await (navigator.locks ? navigator.locks.request("platelix-outbox", run) : run()); } finally { sending = false; }
+    try { await (navigator.locks ? navigator.locks.request("platelix-outbox" + BASE, run) : run()); } finally { sending = false; }
     // One may have come in just as this ended.
     if (!e) return send();
   }
@@ -62,7 +64,7 @@ export function offline({ reply, carried, requests, stop }) {
     try {
       // The headers as they are now: they are never kept.
       const { headers } = carried(e.url);
-      const res = await fetch(e.url, {
+      const res = await fetch(under(e.url), {
         method: e.method, body: e.body || undefined, mode: "same-origin", signal: AbortSignal.timeout(30000),
         headers: { ...(e.body && { "content-type": "application/json" }), ...headers, "idempotency-key": e.key.slice(-32) },
       });
@@ -97,7 +99,7 @@ export function offline({ reply, carried, requests, stop }) {
       try {
         // Do not keep a person waiting on a bad line for what can be shown now.
         const signal = old ? AbortSignal.any([mine.signal, AbortSignal.timeout(5000)]) : mine.signal;
-        const res = await fetch(url, { signal, ...carried(url) }), got = await res.text();
+        const res = await fetch(under(url), { signal, ...carried(url) }), got = await res.text();
         if (requests.get(tag) !== mine) return;
         up = true;
         if (!old || !BUSY.has(res.status)) [status, text, old] = [res.status, got, false];

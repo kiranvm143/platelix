@@ -1,6 +1,6 @@
 // Pointers, sizes, sharing and trusted HTML: what only some apps need. `platelix.js` loads this
 // file the first time an app uses any of it. The names are those in pkg/platelix/browser.blood.
-export function open({ at, root, send, reply, choose, refused }) {
+export function open({ at, root, send, reply, choose, refused, under, based }) {
   const html = document.documentElement;
   const media = (q) => matchMedia(q);
   const still = media("(prefers-reduced-motion: reduce)");
@@ -202,7 +202,7 @@ export function open({ at, root, send, reply, choose, refused }) {
     select(tag, id) { const n = find(id); n?.focus(); n?.select?.(); },
     measure(tag, id) { const n = find(id); reply(tag, n ? place(n) : "", n ? 200 : 0); },
     fullscreen: (tag, id) => attempt(tag, () => (id ? find(id).requestFullscreen() : document.exitFullscreen())),
-    share: (tag, title, text, url) => attempt(tag, () => navigator.share({ ...(title && { title }), ...(text && { text }), ...(url && { url: new URL(url, location.href).href }) })),
+    share: (tag, title, text, url) => attempt(tag, () => navigator.share({ ...(title && { title }), ...(text && { text }), ...(url && { url: new URL(under(url), location.href).href }) })),
     fonts: (tag) => attempt(tag, () => document.fonts.ready),
     tell(tag, to, text) { document.dispatchEvent(new CustomEvent("platelix-tell", { detail: { to, text } })); },
     broadcast(tag, topic, text) { channel(topic).postMessage(text); },
@@ -231,7 +231,7 @@ export function open({ at, root, send, reply, choose, refused }) {
       t.innerHTML = marked.slice(1);
       for (const x of t.content.querySelectorAll("*")) {
         if (x.matches(OUT) || /(^|:)script$/i.test(x.localName)) { x.remove(); continue; }
-        for (const a of [...x.attributes]) if (refused(x.localName, a.name.toLowerCase(), a.value)) x.removeAttribute(a.name);
+        for (const a of [...x.attributes]) if (refused(x.localName, a.name.toLowerCase(), a.value)) x.removeAttribute(a.name); else a.value = based(a.name.toLowerCase(), a.value);
       }
       n.replaceChildren(t.content);
     },

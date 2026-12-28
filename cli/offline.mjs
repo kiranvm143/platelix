@@ -1,34 +1,26 @@
 // What `platelix build` adds for an app that works without a connection: a service worker that keeps
 // the files of one version together, and a manifest, with which browsers offer to install the app.
 import { createHash } from "node:crypto";
-import { readFile, readdir, writeFile } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { FOR_HOST, filesIn } from "./host.mjs";
 
 /** Larger files, such as films, come from the server each time. */
 const LARGEST = 2e6;
 
-/** The files in `dir`, as a browser asks for them. */
-async function walk(dir, top = dir) {
-  const all = await Promise.all((await readdir(dir, { withFileTypes: true })).map((e) => {
-    const path = join(dir, e.name);
-    return e.isDirectory() ? walk(path, top) : [[new URL("/" + relative(top, path).split(sep).map(encodeURIComponent).join("/"), "http://x").pathname, path]];
-  }));
-  return all.flat().sort((a, b) => (a[0] < b[0] ? -1 : 1));
-}
-
 /** Does the app load `/offline.js`? */
 export async function wanted(pub) {
-  for (const [path, file] of await walk(pub)) if (/\.(m?js|html)$/.test(path) && /["']\/offline\.js["']/.test(await readFile(file, "utf8"))) return true;
+  for (const { path, file } of await filesIn(pub)) if (/\.(m?js|html)$/.test(path) && /["']\/offline\.js["']/.test(await readFile(file, "utf8"))) return true;
   return false;
 }
 
 const attr = (tag, name) => new RegExp(`\\s${name}=(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i").exec(tag)?.slice(1).find((x) => x !== undefined);
 
-/** Complete the folder `dir`, which holds everything else. `script` is the text of `offline.js`. */
-export async function installable(dir, script, name) {
+/** Before the files get their names: the manifest, and the address of the service worker in `offline.js`. */
+export async function installable(dir, script, name, base = "") {
   const page = join(dir, "index.html");
   let html = await readFile(page, "utf8");
-  const paths = new Set((await walk(dir)).map(([p]) => p));
+  const paths = new Set((await filesIn(dir)).map((f) => f.path));
   if (!/<link\b[^>]*\brel=["']?manifest\b/i.test(html)) {
     const title = /<title>([^<]*)<\/title>/i.exec(html)?.[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim() || name;
     const icons = [["/icon.svg", "any", "image/svg+xml"], ["/icon-192.png", "192x192", "image/png"], ["/icon-512.png", "512x512", "image/png"]].filter(([p]) => paths.has(p));
@@ -38,30 +30,35 @@ export async function installable(dir, script, name) {
     await writeFile(page, html);
   }
   if (!script.includes('const WORKER = "";')) throw new Error("offline.js is not from this version of Platelix.");
-  await writeFile(join(dir, "offline.js"), script.replace('const WORKER = "";', 'const WORKER = "/sw.js";'));
+  await writeFile(join(dir, "offline.js"), script.replace('const WORKER = "";', `const WORKER = "${base}/sw.js";`));
+}
 
-  const files = {};
-  for (const [path, file] of await walk(dir)) {
+/** After it: the service worker, which knows every file by name and contents. */
+export async function keeper(dir, base = "") {
+  const html = await readFile(join(dir, "index.html"), "utf8"), files = {};
+  for (const { path, file } of await filesIn(dir)) {
     const body = await readFile(file);
-    if (path === "/app.wasm" || body.length <= LARGEST) files[path] = createHash("sha256").update(body).digest("hex");
+    if (!FOR_HOST.has(path) && (/^\/app\.(\w+\.)?wasm$/.test(path) || body.length <= LARGEST)) files[base + path] = createHash("sha256").update(body).digest("hex");
   }
   const server = ["/api/"];
   for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) if (attr(tag, "name") === "platelix-server") server.push(...(attr(tag, "content") ?? "").split(/\s+/).filter(Boolean));
   for (const p of server) if (!p.startsWith("/") || p === "/") throw new Error(`platelix-server in index.html: "${p}" is not the start of a path, such as /auth/.`);
-  const version = createHash("sha256").update(JSON.stringify([files, server, String(worker)])).digest("hex").slice(0, 16);
-  await writeFile(join(dir, "sw.js"), `// Made by \`platelix build\`.\n(${worker})(${JSON.stringify(version)}, ${JSON.stringify(files, null, 1)}, ${JSON.stringify(server)});\n`);
+  const given = [files, server.map((p) => base + p), base];
+  const version = createHash("sha256").update(JSON.stringify([...given, String(worker)])).digest("hex").slice(0, 16);
+  await writeFile(join(dir, "sw.js"), `// Made by \`platelix build\`.\n(${worker})(${JSON.stringify(version)}, ${JSON.stringify(files, null, 1)}, ${JSON.stringify(given[1])}, ${JSON.stringify(base)});\n`);
 }
 
 // Runs in the browser, on its own.
-function worker(version, files, server) {
-  const START = "platelix ", NAME = START + version, PAGE = "/index.html";
+function worker(version, files, server, base) {
+  // An app in another folder of this site has files of its own.
+  const START = `platelix${base} `, NAME = START + version, PAGE = `${base}/index.html`;
   const hash = async (body) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", body))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
   // The right file or none: while a server is being updated it can send some old ones.
   async function bring(cache, path) {
     const from = [() => caches.match(path), () => fetch(path, { cache: "no-cache" }), () => fetch(path, { cache: "reload" })];
     // Some servers send index.html for "/" only.
-    if (path === PAGE) from.push(() => fetch("/", { cache: "reload" }));
+    if (path === PAGE) from.push(() => fetch(`${base}/`, { cache: "reload" }));
     for (const get of from) {
       const res = await get();
       if (!res?.ok) continue;
@@ -118,9 +115,9 @@ function worker(version, files, server) {
 }
 
 /** For `/sw.js` while developing: takes off one that a build left on this address. */
-export const REMOVER = `self.addEventListener("install", () => self.skipWaiting());
+export const remover = (base = "") => `self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil((async () => {
-  for (const name of await caches.keys()) if (name.startsWith("platelix ")) await caches.delete(name);
+  for (const name of await caches.keys()) if (name.startsWith("platelix${base} ")) await caches.delete(name);
   await self.registration.unregister();
   for (const page of await self.clients.matchAll({ type: "window" })) page.navigate(page.url);
 })()));
