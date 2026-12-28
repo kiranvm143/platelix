@@ -20,7 +20,7 @@ pub fn Cx.attempt<T: std.Clone + std.Storable>(
     if !c.places.contains(address) { cx.entry(mut c, address, .None, false) }
     let at = c.places.lookup(address) ?? 0
     c.sent += 1
-    let sent = Request { tag: "${c.name}!:${c.sent}", method: method.clone(), url: url.clone(), body: body.clone() }
+    let sent = Request { tag: "${c.name}!:${c.sent}", method: method.clone(), url: url.clone(), body: body.clone(), headers: [] }
     cx.request(sent.tag, method, url, body)
     // An answer that was asked for before may or may not have this change in it. Ask again later.
     if cx.peek(c.all[at].busy) || c.all[at].value.value.is_none() {

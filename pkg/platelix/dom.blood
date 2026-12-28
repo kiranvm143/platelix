@@ -27,6 +27,7 @@ struct DomNode {
     hooks: Vec<DomHook>
     /// A dialog open over the page.
     modal: bool
+    widget: Option<DomWidget>
 }
 
 struct DomAttr { name: str, value: str }
@@ -47,6 +48,7 @@ enum DomAsk {
     Stop { tag: str }
     Upload { file: u32, tag: str, url: str, field: str }
     Route { hook: DomHook }
+    Browser { op: u8, all: Vec<str> }
 }
 
 /// One tag of the page's head, from [[View.meta]].
@@ -62,7 +64,7 @@ fn dom_meta(mut all: Vec<DomMeta>, ask: DomAsk) {
 }
 
 fn dom_node(kind: DomKind, move text: str) -> DomNode {
-    DomNode { kind: kind, text: move text, parent: 0, children: [], attrs: [], value: .None, hooks: [], modal: false }
+    DomNode { kind: kind, text: move text, parent: 0, children: [], attrs: [], value: .None, hooks: [], modal: false, widget: .None }
 }
 
 /// Later writes win but keep the first one's place, as in the browser.
@@ -292,6 +294,19 @@ fn Dom.apply(mut d: Dom, b: [u8]) {
             OP_MODAL => {
                 let at = d.node(b, mut c)
                 d.nodes[at].modal = true
+            }
+            OP_WIDGET => {
+                let at = d.node(b, mut c)
+                // What is inside belongs to the library: put nothing in the last closure of `v.widget`
+                // but attributes and handlers.
+                assert d.nodes[at].children.is_empty()
+                let name = d.name(b, mut c)
+                d.nodes[at].widget = .Some(DomWidget { name: move name, text: dom_str(b, mut c) })
+            }
+            OP_HEADER | OP_READ | OP_SAVE | OP_COPY | OP_SOCKET | OP_SEND => {
+                let all: Vec<str> = []
+                for _ in 0..connect_strings(op) { all.push(dom_str(b, mut c)) }
+                d.asks.push(.Browser { op: op, all: move all })
             }
             // Skipping would misread everything after it, so stop: ops.blood has an op this file lacks.
             _ => assert false,

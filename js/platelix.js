@@ -23,8 +23,11 @@ const refused = (tag, k, value) =>
  * the same data, that HTML is taken over as it stands. `data` is what `init` reads; by default it
  * comes from the page's data script. `fadePages` cross-fades from one page of the app to the next.
  * `stopped` is what to ask in the rare case that the app cannot go on without loading again.
+ * `widgets` holds, by name, what draws inside the elements made with `v.widget`: a function
+ * `(element, { send }) => ({ update(text), destroy() })`, or an async one. `update` gets the text at
+ * the start and whenever it changes; `send(text)` runs the app's `on_widget`.
  */
-export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "", fadePages = false, stopped = "This page has stopped working. Load it again?" } = {}) {
+export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "", fadePages = false, widgets = {}, stopped = "This page has stopped working. Load it again?" } = {}) {
   const code = source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer();
   const { instance, module } = await WebAssembly.instantiate(code, {});
 
@@ -180,21 +183,31 @@ export async function mount(root, source, { data = document.getElementById("plat
       if (more) await new Promise((ok) => setTimeout(ok, 20));
     }
   }
+  // What the app has set with `cx.header`, by origin; "" is the page's own.
+  const headers = { __proto__: null };
+  function carried(url) {
+    const { origin } = new URL(url, location.href), own = origin === location.origin;
+    const mine = { ...headers[origin], ...(own && headers[""]) };
+    // A redirect would take them along to another origin, so those fail.
+    return Object.keys(mine).length ? { headers: mine, ...(own ? { mode: "same-origin" } : { redirect: "error" }) } : {};
+  }
   async function request(tag, method, url, body) {
     stop(tag);
     const mine = new AbortController();
     requests.set(tag, mine);
-    let text = "", status = 0;
+    let text = "", status = 0, extra;
     for (let tries = 0; ; tries++) {
       let wait = 0;
       try {
+        // The headers as they are now, whatever changes while this waits.
+        extra ??= carried(url);
         const sent = method === "GET" && await followed(url);
         if (requests.get(tag) !== mine) return;
         let res;
         if (sent) [status, text] = sent;
         else {
-          const init = { method, signal: mine.signal };
-          if (body) { init.body = body; init.headers = { "content-type": "application/json" }; }
+          const init = { method, signal: mine.signal, ...extra };
+          if (body) { init.body = body; init.headers = { "content-type": "application/json", ...init.headers }; }
           res = await fetch(url, init);
           text = await res.text();
           status = res.status;
@@ -221,6 +234,71 @@ export async function mount(root, source, { data = document.getElementById("plat
     requests.set(tag, { abort: () => es.close(), stream: true });
     es.onmessage = (e) => reply(tag, e.data, 200);
     es.onerror = () => { if (es.readyState === 2) { requests.delete(tag); reply(tag, "", 0); } };
+  }
+
+  const soon = (f, ...given) => queueMicrotask(() => f(...given));
+
+  // A WebSocket that is opened again when it is lost. The statuses are those `Cx.socket` reads.
+  function connect(tag, url) {
+    stop(tag);
+    // It would stay open with nobody to close it.
+    if (!listeners.has(tag)) return;
+    let ws, timer, tries = 0;
+    const mine = { stream: true, abort() { clearTimeout(timer); ws?.close(); }, send: (text) => ws?.readyState === 1 && !ws.send(text) };
+    const tell = (text, status) => { if (requests.get(tag) === mine) reply(tag, text, status); };
+    const lost = () => {
+      if (requests.get(tag) !== mine) return;
+      // A server that takes the connection only to drop it is not asked again at once.
+      if (Date.now() - ws?.$since > 5000) tries = 0;
+      timer = setTimeout(dial, Math.min(30000, 500 * 2 ** tries++) * (1 + Math.random() / 2));
+      tell("", 0);
+    };
+    const dial = () => {
+      try {
+        ws = new WebSocket(new URL(url, location.href.replace("http", "ws")));
+        ws.onopen = () => { ws.$since = Date.now(); tell("", 101); };
+        ws.onmessage = ({ data }) => { if (typeof data === "string") tell(data, 200); };
+        ws.onclose = lost;
+      } catch { soon(lost); }
+    };
+    requests.set(tag, mine);
+    dial();
+  }
+
+  // Storage and the clipboard may be missing, full or not allowed.
+  function storage(run) {
+    try { return run(localStorage); } catch (e) { console.warn(e); }
+  }
+  // `tag` is "saved " and the key.
+  function read(tag) {
+    const text = storage((all) => all.getItem(tag.slice(6)));
+    reply(tag, text ?? "", text == null ? 0 : 200);
+  }
+  addEventListener("storage", (e) => {
+    // Without a key, everything was removed.
+    for (const tag of [...listeners.keys()]) if (tag === "saved " + (e.key ?? tag.slice(6))) read(tag);
+  });
+  async function copy(tag, text) {
+    let status = 200;
+    try { await navigator.clipboard.writeText(text); } catch { await (status = 0); }
+    reply(tag, "", status);
+  }
+
+  // An element that a library draws in. Everything here is async, so what goes wrong in the library
+  // is reported in the console and stops nothing else.
+  async function widget(id, kind, text) {
+    const n = nodes[id];
+    n.$tagged = true;
+    n.$text = text;
+    // Once the whole change is on the page, so that the element has a size.
+    await 0;
+    if (nodes[id] !== n) return;
+    n.$widget ??= (async () => {
+      if (!widgets[kind]) throw new Error("Platelix: mount was given no widget " + kind);
+      return widgets[kind](n, { send(text) { if (nodes[id] === n && n.$hears >= 0) send(id, n.$scope, n.$hears, String(text)); } });
+    })();
+    const it = await n.$widget;
+    if (nodes[id] === n && n.$told !== n.$text) it?.update?.(n.$told = n.$text);
   }
 
   // Chosen files stay here; the app gets their names and sends them by number.
@@ -539,6 +617,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   function listen(node, id, scope, slot, type) {
     node.$id = id;
     node.$scope = scope;
+    if (type === "widget") { node.$hears = slot; return; }
     if (type === "viewport") { watch(node, id, scope, slot); return; }
     if (BUBBLES.has(type)) {
       // A second handler for the same event on one element gets a listener of its own.
@@ -719,6 +798,17 @@ export async function mount(root, source, { data = document.getElementById("plat
           if (n && root.contains(n)) n.focus();
           break;
         }
+        case 40: widget(u32(), name(), str()); break;
+        case 41: { const h = headers[str()] ??= {}, k = str(); if (!(h[k] = str())) delete h[k]; break; }
+        case 42: soon(read, "saved " + str()); break;
+        case 43: { const k = str(), s = str(); storage((all) => s ? all.setItem(k, s.slice(1)) : all.removeItem(k)); break; }
+        case 44: copy(str(), str()); break;
+        case 45: connect(str(), str()); break;
+        case 46: {
+          const tag = str(), s = str();
+          if (!requests.get(tag)?.send?.(s)) soon(reply, tag, s, 503);
+          break;
+        }
         case 23: names.push(str()); break;
         default: throw new Error(`Platelix: unknown opcode ${op}. Do platelix.js and the app come from the same version?`);
       }
@@ -728,6 +818,8 @@ export async function mount(root, source, { data = document.getElementById("plat
   }
 
   function forget(id) {
+    // Even if it is still loading.
+    nodes[id].$widget?.then((it) => it?.destroy?.(), () => {});
     const back = modals.get(id);
     if (modals.delete(id)) queueMicrotask(() => {
       if (document.activeElement === document.body) focusOn(back?.isConnected && back !== document.body ? back : heading());

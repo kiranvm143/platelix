@@ -1,0 +1,131 @@
+namespace platelix
+
+// What the browser and JavaScript libraries offer beyond the page itself.
+
+// Ops, read by `js/platelix.js` and `dom.blood`. After `OP_WIDGET` they are only strings, as many
+// as `connect_strings` says.
+const OP_WIDGET: u8 = 40    // id, name, string  hand the text to the library that draws in the element
+const OP_HEADER: u8 = 41    // origin or "" for the page's own, name, value or "" for none
+const OP_READ: u8 = 42      // key               answers "saved KEY"
+const OP_SAVE: u8 = 43      // key, "=" and the text, or "" to remove it
+const OP_COPY: u8 = 44      // tag, text
+const OP_SOCKET: u8 = 45    // tag, url
+const OP_SEND: u8 = 46      // tag, text
+
+fn connect_strings(op: u8) -> u64 {
+    if op == OP_READ { 1 } else if op == OP_HEADER { 3 } else { 2 }
+}
+
+fn Cx.browser(mut cx: Cx, op: u8, move all: Vec<str>) { cx.commands.push(.Browser { op: op, all: move all }) }
+
+// --- JavaScript libraries ---
+
+/// An element that a JavaScript library draws in, such as a chart or a map. `name` is one of the
+/// `widgets` given to `mount`, and `read` makes the text it gets, usually JSON, at the start and
+/// whenever a signal it read changes. The last closure adds attributes and a [[View.on_widget]];
+/// what is inside the element belongs to the library, so put nothing there.
+pub fn View.widget<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str, body: (mut View<S>) -> ()) {
+    let outer = v.open_el("div")
+    body(mut v)
+    let node = if v.mode is .Build { v.named_element() } else { 0 }
+    let at = v.slot(node)
+    if v.refresh(at, read) {
+        let n = v.ops.name(name)
+        v.ops.id(OP_WIDGET, v.scopes[v.scope.to_u64()].slots[at].node)
+        v.ops.named(n, name)
+        v.push_last(at)
+    }
+    v.close_el(outer)
+}
+
+/// Runs when the library calls `api.send(text)`; `cx.input()` is the text. Goes in the last closure
+/// of [[View.widget]].
+pub fn View.on_widget<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("widget", run) }
+
+// --- headers ---
+
+/// Send this header with every later `cx.fetch`, `cx.request` and request of a cache, until it is
+/// set again; "" takes it off. It goes to the page's own origin only: a request that is sent on
+/// to another one fails instead. Uploads, `cx.listen` and `cx.connect` do not carry it.
+pub fn Cx.header(mut cx: Cx, name: str, value: str) {
+    cx.browser(OP_HEADER, ["", std.text.ascii_lower_str(name), value.clone()])
+}
+
+/// The same for one other origin, such as `https://api.example.com`. Nothing set with
+/// [[Cx.header]] goes there.
+pub fn Cx.header_for(mut cx: Cx, origin: str, name: str, value: str) {
+    // As the browser writes it: lower case, with neither a path nor a final slash.
+    assert origin == origin_of(origin) && origin == std.text.ascii_lower_str(origin)
+    cx.browser(OP_HEADER, [origin.clone(), std.text.ascii_lower_str(name), value.clone()])
+}
+
+/// The `https://host` that an address begins with, or "" when it is on the page's own origin.
+fn origin_of(url: str) -> str {
+    let scheme = if url.starts_with("https://") { 8 } else if url.starts_with("http://") { 7 } else { return "" }
+    let rest = url[scheme..]
+    let end = rest.len()
+    for mark in ["/", "?", "#"] { end = std.num.min(end, rest.find(mark) ?? end) }
+    url[..scheme + end].clone()
+}
+
+// --- storage ---
+
+/// Follow what the browser keeps under `key`. Runs straight after the first page, or when its
+/// element is added, and again when another tab changes it; [[Cx.saved]] is the text. Put it before
+/// an `on_route` that needs it.
+pub fn View.on_saved<S>(mut v: View<S>, key: str, run: (mut S, mut Cx) -> ()) {
+    v.on_reply("saved $key", run)
+    if v.mode is .Build {
+        v.ops.op(OP_READ)
+        v.ops.str(key)
+    }
+}
+
+/// In [[View.on_saved]]: what is saved, or `.None`, also where the browser allows no storage.
+pub fn Cx.saved(cx: Cx) -> Option<str> { if cx.ok() { .Some(cx.input()) } else { .None } }
+
+/// Keep `text` in this browser under `key`, for the next visit and the other tabs. Where storage is
+/// full or not allowed nothing is kept, and the console says so.
+pub fn Cx.save(mut cx: Cx, key: str, text: str) { cx.browser(OP_SAVE, [key.clone(), "=$text"]) }
+
+/// Remove what is kept under `key`.
+pub fn Cx.forget(mut cx: Cx, key: str) { cx.browser(OP_SAVE, [key.clone(), ""]) }
+
+// --- the clipboard ---
+
+/// Copy `text`. Then `on_reply(tag)` runs, and `cx.ok()` says whether it worked. Call it in the
+/// handler of a click, as browsers refuse it otherwise.
+pub fn Cx.copy_text(mut cx: Cx, tag: str, text: str) { cx.browser(OP_COPY, [tag.clone(), text.clone()]) }
+
+// --- WebSockets ---
+
+/// What has happened on a connection made with [[Cx.connect]].
+@derive(Eq)
+pub enum Socket {
+    /// Connected, for the first time or again.
+    Open
+    Message { text: str }
+    /// Lost, or it could not be made. The browser goes on trying, with growing waits up to about
+    /// 45 seconds, unless the address itself is no good.
+    Closed
+    /// This was given to [[Cx.send]] while there was no connection, so it was not sent.
+    Unsent { text: str }
+}
+
+/// Open a WebSocket. What happens on it runs `on_reply(tag)`, where [[Cx.socket]] says what it was.
+/// It closes with `cx.stop(tag)`, or when the element with `on_reply` leaves the page. `url` may be a
+/// path, or start with `wss://`.
+pub fn Cx.connect(mut cx: Cx, tag: str, url: str) { cx.browser(OP_SOCKET, [tag.clone(), url.clone()]) }
+
+/// Send text on the connection called `tag`. Without one, `on_reply` gets it back as `.Unsent`.
+pub fn Cx.send(mut cx: Cx, tag: str, text: str) { cx.browser(OP_SEND, [tag.clone(), text.clone()]) }
+
+/// In the `on_reply` of a connection: what happened.
+pub fn Cx.socket(cx: Cx) -> Socket {
+    match cx.status {
+        101 => .Open,
+        200 => .Message(cx.input()),
+        503 => .Unsent(cx.input()),
+        _ => .Closed,
+    }
+}

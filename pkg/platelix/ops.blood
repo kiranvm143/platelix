@@ -45,6 +45,7 @@ const OP_SAY: u8 = 30       // string
 const OP_MODAL: u8 = 31     // id                open this <dialog> over the page
 const OP_UNSET_ATTR: u8 = 32 // id, name
 const OP_META: u8 = 50      // tag, attribute that names it, its name, attribute that holds the value, value ("" for none)
+// 40 to 46 are in connect.blood.
 
 /// Longer or later strings are sent whole, so generated values cannot grow the table forever.
 const NAME_MAX_LEN: u64 = 32

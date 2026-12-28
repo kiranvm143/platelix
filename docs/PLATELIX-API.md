@@ -4,6 +4,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 
 ## Types
 
+- `Socket`: 
 - `Cache`: What the server said, by address. Any number of parts may ask for the same address; it is asked for once. `T` is what an answer is decoded into.
 - `File`:  Fields: `id: u32`, `name: str`, `size: u64`, `kind: str`.
 - `Field`: One text field: what is in it, what is wrong with it, and whether to say so yet. An error stays hidden until the person leaves the field or tries to submit.
@@ -18,7 +19,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `ToastsView`: What a `View.toasts` shows. Fields: `id: str`, `all: Vec<Toast>`.
 - `LongList`: The state of a `View.long_list` or `View.long_rows`.
 - `LongView`:  Fields: `keys: Vec<u64>`, `places: Vec<u64>`, `before: str`, `after: str`, `total: u64`, `held: u64`, `held_top: str`, `go: str`.
-- `Request`: A request the app has made: one from `Cx.attempt`, or in a test one that waits for `Page.answer`. Fields: `tag: str`, `method: str`, `url: str`, `body: str`.
+- `Request`: A request the app has made: one from `Cx.attempt`, or in a test one that waits for `Page.answer`. Fields: `tag: str`, `method: str`, `url: str`, `body: str`, `headers: Vec<str>`.
 - `Route`: Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a search box that lives in the address does not touch parts that only follow the path.
 - `Signal`: A value the page can depend on. Fields are private, so every write goes through `Cx` and every tracked read goes through `Reader`; a change cannot be missed.
 - `Choice`: Which one of many is selected, open or current. Keys are the `u64` keys of a list; 0 is none.
@@ -36,6 +37,12 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Runs when the person asks to leave the dialog with the Escape key. Close it here, or not: without this, or if it does nothing, the dialog stays.
 - `v.on_attempt(name: str, run: (mut S, mut Cx) -> ())`  
   Runs for each answer to a `Cx.attempt` on the cache called `name`. Put it on an element that is always there: `v.on_attempt("items") { s, cx => let _ = cx.attempted(mut s.items, changed) }`.
+- `v.widget(name: str, read: (S, mut Reader) -> str, body: (mut View<S>) -> ())`  
+  An element that a JavaScript library draws in, such as a chart or a map. `name` is one of the `widgets` given to `mount`, and `read` makes the text it gets, usually JSON, at the start and whenever a signal it read changes. The last closure adds attributes and a `View.on_widget`; what is inside the element belongs to the library, so put nothing there.
+- `v.on_widget(run: (mut S, mut Cx) -> ())`  
+  Runs when the library calls `api.send(text)`; `cx.input()` is the text. Goes in the last closure of `View.widget`.
+- `v.on_saved(key: str, run: (mut S, mut Cx) -> ())`  
+  Follow what the browser keeps under `key`. Runs straight after the first page, or when its element is added, and again when another tab changes it; `Cx.saved` is the text. Put it before an `on_route` that needs it.
 - `v.on_data(name: str, run: (mut S, mut Cx) -> ())`  
   Runs for each answer to a cache called `name`. Put it on an element that is always there: `v.on_data("items") { s, cx => cx.received(mut s.items) { move text => decode(text) } }`.
 - `v.on_progress(tag: str, run: (mut S, mut Cx) -> ())`  
@@ -188,6 +195,24 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Send a change and show it at once. `change` does to the answer for `address` what the server will do. It gets the request, so that it can read `method`, `url` and `body`. If the server refuses, this change goes and those made after it stay. Needs `View.on_attempt`.  `cx.attempt(mut s.items, "/api/items", "DELETE", "/api/items/$id", "", changed)`  `fn changed(mut all: Vec<Item>, sent: platelix.Request) { ... }`
 - `cx.attempted(mut c: Cache<T>, change: (mut T, Request) -> ()) -> Option<Request>`  
   The handler of `View.on_attempt`: keeps the change, or takes it back if the server refused. `change` is the same as for `Cx.attempt`, as what was changed since is worked out afresh. Answers what had been sent. Then `Cx.ok` says which it was, and `Cx.input` is the server's answer. After no answer, or a 5xx, nobody knows what the server did, so the address is asked for again once no other change is open.
+- `cx.header(name: str, value: str)`  
+  Send this header with every later `cx.fetch`, `cx.request` and request of a cache, until it is set again; "" takes it off. It goes to the page's own origin only: a request that is sent on to another one fails instead. Uploads, `cx.listen` and `cx.connect` do not carry it.
+- `cx.header_for(origin: str, name: str, value: str)`  
+  The same for one other origin, such as `https://api.example.com`. Nothing set with `Cx.header` goes there.
+- `cx.saved() -> Option<str>`  
+  In `View.on_saved`: what is saved, or `.None`, also where the browser allows no storage.
+- `cx.save(key: str, text: str)`  
+  Keep `text` in this browser under `key`, for the next visit and the other tabs. Where storage is full or not allowed nothing is kept, and the console says so.
+- `cx.forget(key: str)`  
+  Remove what is kept under `key`.
+- `cx.copy_text(tag: str, text: str)`  
+  Copy `text`. Then `on_reply(tag)` runs, and `cx.ok()` says whether it worked. Call it in the handler of a click, as browsers refuse it otherwise.
+- `cx.connect(tag: str, url: str)`  
+  Open a WebSocket. What happens on it runs `on_reply(tag)`, where `Cx.socket` says what it was. It closes with `cx.stop(tag)`, or when the element with `on_reply` leaves the page. `url` may be a path, or start with `wss://`.
+- `cx.send(tag: str, text: str)`  
+  Send text on the connection called `tag`. Without one, `on_reply` gets it back as `.Unsent`.
+- `cx.socket() -> Socket`  
+  In the `on_reply` of a connection: what happened.
 - `cx.cache(name: str) -> Cache<T>`  
   `name` ties the cache to its `View.on_data`. Give each cache its own.
 - `cx.want(mut c: Cache<T>, url: str)`  
@@ -353,6 +378,32 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
 
 The page an app shows, used by the names a person sees.
 
+- `Page.open_saved<S>(init: (mut Cx) -> S, saved: Vec<(str, str)>, app: fn(mut View<S>) -> (), address: str) -> Page<S>`  
+  Open the app in a browser that has kept something from an earlier visit: `Page.open_saved(init, [("theme", "dark")], app, "/")`.
+- `p.saved(key: str) -> Option<str>`  
+  What the browser keeps under `key`, if anything.
+- `p.save_elsewhere(key: str, text: str)`  
+  Another tab of the app saves something.
+- `p.forget_elsewhere(key: str)`  
+  Another tab removes something.
+- `p.copied() -> str`  
+  What was last put on the clipboard.
+- `p.deny_copy()`  
+  From now on the browser refuses to copy.
+- `p.widgets(name: str) -> Vec<str>`  
+  The texts that the widgets called `name` have now, in page order.
+- `p.widget_sends(name: str, nth: u64, text: str)`  
+  The library calls `api.send(text)` for the widget called `name`. `nth` says which, from 0, in page order.
+- `p.accept(url: str)`  
+  The server accepts the WebSocket to exactly `url`, for the first time or after a loss.
+- `p.message(url: str, text: str)`  
+  The server sends text on the WebSocket to `url`.
+- `p.disconnect(url: str)`  
+  The WebSocket to `url` is lost, or could not be made. `Page.accept` lets the next try succeed.
+- `p.sent(url: str) -> Vec<str>`  
+  What the app has sent on the WebSocket to `url`, oldest first.
+- `p.connections() -> Vec<str>`  
+  The addresses the app has a WebSocket to, or is trying to reach.
 - `Page.open<S>(init: (mut Cx) -> S, app: fn(mut View<S>) -> (), address: str) -> Page<S>`  
   Open the app at `address`. `app` is its view function.
 - `Page.open_with<S>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), address: str) -> Page<S>`  

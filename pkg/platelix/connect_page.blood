@@ -1,0 +1,184 @@
+namespace platelix
+
+/// The [[Page]] driver's side of `connect.blood`: a browser with storage, a clipboard and sockets.
+struct PageLinks {
+    headers: Vec<PageHeader>
+    saved: Map<str, str>
+    copied: str
+    copy_denied: bool
+    sockets: Vec<PageSocket>
+}
+
+struct PageHeader { origin: str, name: str, value: str }
+
+struct PageSocket { tag: str, url: str, open: bool, sent: Vec<str> }
+
+/// What an element made with [[View.widget]] was told last.
+struct DomWidget { name: str, text: str }
+
+fn PageLinks.new() -> PageLinks {
+    PageLinks { headers: [], saved: Map.new(), copied: "", copy_denied: false, sockets: [] }
+}
+
+/// The headers that a request to `url` carries, as `name: value`.
+fn PageLinks.headers_to(l: PageLinks, url: str) -> Vec<str> {
+    let to = origin_of(url)
+    ["${h.name}: ${h.value}" for h in l.headers if h.origin == to]
+}
+
+fn PageLinks.hang_up(mut l: PageLinks, tag: str) {
+    let kept = l.sockets.filter { x => x.tag != tag }
+    l.sockets = move kept
+}
+
+/// Close the connections that nothing on the page listens to any more.
+fn Page.tidy_sockets<S: std.Storable>(mut p: Page<S>) {
+    let live = p.links.sockets.filter { x => p.dom.replies.any({ h => h.name == x.tag }) }
+    p.links.sockets = move live
+}
+
+fn Page.grant_browser<S: std.Storable>(mut p: Page<S>, op: u8, all: Vec<str>) {
+    match op {
+        OP_HEADER => {
+            let kept = p.links.headers.filter { h => h.origin != all[0] || h.name != all[1] }
+            p.links.headers = move kept
+            if all[2].len() > 0 { p.links.headers.push(PageHeader { origin: all[0].clone(), name: all[1].clone(), value: all[2].clone() }) }
+        }
+        OP_READ => p.tell_saved(all[0]),
+        OP_SAVE => {
+            if all[1].is_empty() { let _ = p.links.saved.remove(all[0]) } else { p.links.saved.insert(all[0].clone(), all[1][1..].clone()) }
+        }
+        OP_COPY => {
+            let denied = p.links.copy_denied
+            if !denied { p.links.copied = all[1].clone() }
+            p.reply(all[0], "", if denied { 0 } else { 200 })
+        }
+        OP_SOCKET => {
+            p.forget(all[0])
+            p.links.sockets.push(PageSocket { tag: all[0].clone(), url: all[1].clone(), open: false, sent: [] })
+        }
+        OP_SEND => {
+            for i in 0..p.links.sockets.len() {
+                if p.links.sockets[i].tag == all[0] && p.links.sockets[i].open {
+                    p.links.sockets[i].sent.push(all[1].clone())
+                    return
+                }
+            }
+            p.reply(all[0], all[1], 503)
+        }
+        _ => assert false,
+    }
+}
+
+fn Page.tell_saved<S: std.Storable>(mut p: Page<S>, key: str) {
+    match p.links.saved.lookup(key) {
+        .Some(text) => p.reply("saved $key", text, 200),
+        .None => p.reply("saved $key", "", 0),
+    }
+}
+
+/// Open the app in a browser that has kept something from an earlier visit:
+/// `Page.open_saved(init, [("theme", "dark")], app, "/")`.
+pub fn Page.open_saved<S: std.Storable>(init: (mut Cx) -> S, saved: Vec<(str, str)>, app: fn(mut View<S>) -> (), address: str) -> Page<S> needs { std.test.Asserts } {
+    let links = PageLinks.new()
+    for (key, text) in saved { links.saved.insert(key.clone(), text.clone()) }
+    Page.start(init, "", app, address, move links)
+}
+
+/// What the browser keeps under `key`, if anything.
+pub fn Page.saved<S: std.Storable>(p: Page<S>, key: str) -> Option<str> { p.links.saved.lookup(key) }
+
+/// Another tab of the app saves something.
+pub fn Page.save_elsewhere<S: std.Storable>(mut p: Page<S>, key: str, text: str) needs { std.test.Asserts } {
+    p.links.saved.insert(key.clone(), text.clone())
+    p.tell_saved(key)
+    p.settle()
+}
+
+/// Another tab removes something.
+pub fn Page.forget_elsewhere<S: std.Storable>(mut p: Page<S>, key: str) needs { std.test.Asserts } {
+    let _ = p.links.saved.remove(key)
+    p.tell_saved(key)
+    p.settle()
+}
+
+/// What was last put on the clipboard.
+pub fn Page.copied<S: std.Storable>(p: Page<S>) -> str { p.links.copied.clone() }
+
+/// From now on the browser refuses to copy.
+pub fn Page.deny_copy<S: std.Storable>(mut p: Page<S>) { p.links.copy_denied = true }
+
+/// The texts that the widgets called `name` have now, in page order.
+pub fn Page.widgets<S: std.Storable>(p: Page<S>, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for at in p.widgets_at(name) { if p.dom.nodes[at.to_u64()].widget is .Some(w) { out.push(w.text.clone()) } }
+    out
+}
+
+fn Page.widgets_at<S: std.Storable>(p: Page<S>, name: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for at in p.under(0) { if p.dom.nodes[at.to_u64()].widget is .Some(w) && w.name == name { out.push(at) } }
+    out
+}
+
+/// The library calls `api.send(text)` for the widget called `name`. `nth` says which, from 0, in page
+/// order.
+pub fn Page.widget_sends<S: std.Storable>(mut p: Page<S>, name: str, nth: u64, text: str) needs { std.test.Asserts } {
+    let all = p.widgets_at(name)
+    if nth >= all.len() {
+        p.fail("There are ${all.len()} widgets called \"$name\" on the page, so there is no number $nth, counting from 0.")
+        return
+    }
+    let heard: Vec<DomHook> = p.dom.nodes[all[nth].to_u64()].hooks.filter { h => h.name == "widget" }
+    for h in heard { p.run(h, text, 0) }
+    p.settle()
+}
+
+/// The server accepts the WebSocket to exactly `url`, for the first time or after a loss.
+pub fn Page.accept<S: std.Storable>(mut p: Page<S>, url: str) needs { std.test.Asserts } {
+    let .Some(i) = p.socket_at(url) else { return }
+    if p.links.sockets[i].open {
+        p.fail("The connection to $url is open already.")
+        return
+    }
+    p.links.sockets[i].open = true
+    p.socket_says(i, "", 101)
+}
+
+/// The server sends text on the WebSocket to `url`.
+pub fn Page.message<S: std.Storable>(mut p: Page<S>, url: str, text: str) needs { std.test.Asserts } {
+    let .Some(i) = p.socket_at(url) else { return }
+    if !p.links.sockets[i].open {
+        p.fail("The connection to $url is not open. Call p.accept(\"$url\") first.")
+        return
+    }
+    p.socket_says(i, text, 200)
+}
+
+/// The WebSocket to `url` is lost, or could not be made. [[Page.accept]] lets the next try succeed.
+pub fn Page.disconnect<S: std.Storable>(mut p: Page<S>, url: str) needs { std.test.Asserts } {
+    let .Some(i) = p.socket_at(url) else { return }
+    p.links.sockets[i].open = false
+    p.socket_says(i, "", 0)
+}
+
+/// What the app has sent on the WebSocket to `url`, oldest first.
+pub fn Page.sent<S: std.Storable>(p: Page<S>, url: str) -> Vec<str> needs { std.test.Asserts } {
+    let .Some(i) = p.socket_at(url) else { return [] }
+    p.links.sockets[i].sent.clone()
+}
+
+/// The addresses the app has a WebSocket to, or is trying to reach.
+pub fn Page.connections<S: std.Storable>(p: Page<S>) -> Vec<str> { [x.url.clone() for x in p.links.sockets] }
+
+fn Page.socket_says<S: std.Storable>(mut p: Page<S>, i: u64, text: str, status: u32) {
+    let tag = p.links.sockets[i].tag.clone()
+    p.reply(tag, text, status)
+    p.settle()
+}
+
+fn Page.socket_at<S: std.Storable>(p: Page<S>, url: str) -> Option<u64> needs { std.test.Asserts } {
+    for i in 0..p.links.sockets.len() { if p.links.sockets[i].url == url { return .Some(i) } }
+    p.fail("The app has no WebSocket to $url. It has: ${quoted(p.connections())}.")
+    .None
+}
