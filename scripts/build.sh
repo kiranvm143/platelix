@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p dist
-[ $# -gt 0 ] || set -- todo shop signup pages files stress hostile
+[ $# -gt 0 ] || set -- todo shop signup pages ranking files stress hostile
 # `blood build` alone turns code that fails the check into a crash at run time.
 blood check
 case " $* " in *" shop "*) blood build shop_server.main -o dist/shop_server;; esac

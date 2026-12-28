@@ -5,7 +5,7 @@
 const OPEN = { "(": ")", "[": "]", "{": "}" };
 const LOOPS = new Set(["for", "while", "loop"]);
 // Closures given to these get state and a reader or a context, never a view.
-const BINDINGS = new Set(["show", "bind", "value", "flag", "title", "derive"]);
+const BINDINGS = new Set(["show", "bind", "bind_opt", "value", "flag", "title", "derive"]);
 const READ_ONLY = new Set(["state", "frame"]);
 const HEADER = new Set([".", ",", ":", "<", ">", "(", ")", "->", "[", "]"]);
 const KEYWORDS = new Set(["if", "else", "for", "while", "loop", "match", "let", "return", "break", "continue", "fn", "try", "catch", "provide", "assert", "fail", "in", "is", "defer"]);

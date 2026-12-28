@@ -367,6 +367,25 @@ pub fn View.bind<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str) {
     }
 }
 
+/// An attribute that is there only sometimes: `.None` takes it off.
+/// `v.bind_opt("aria-sort") { s, r => if r.get(s.up) { .Some("ascending") } else { .None } }`
+pub fn View.bind_opt<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> Option<str>) {
+    let at = v.element_slot()
+    // "" is no attribute, so an empty one is kept as "=".
+    if !v.refresh(at, { s, r => if read(s, mut r) is .Some(x) { "=$x" } else { "" } }) { return }
+    let n = v.ops.name(name)
+    let last = v.scopes[v.scope.to_u64()].slots[at].last.clone()
+    if last.is_empty() {
+        if v.mode is .Build { return }
+        v.ops.id(OP_UNSET_ATTR, v.node_at(at))
+        v.ops.named(n, name)
+    } else {
+        v.ops.id(OP_SET_ATTR, v.node_at(at))
+        v.ops.named(n, name)
+        v.ops.str(last[1..])
+    }
+}
+
 /// A field's current value. The browser's live value is overwritten only when it differs.
 pub fn View.value<S>(mut v: View<S>, read: (S, mut Reader) -> str) {
     let at = v.element_slot()

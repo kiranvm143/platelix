@@ -35,10 +35,24 @@ pub fn Cx.redirect(mut cx: Cx, address: str) {
 }
 
 /// Put `value` in the address as `key`, or take `key` out when it is "". Adds no step to the
-/// history, so a search can follow each letter typed.
+/// history, so a search can follow each letter typed. Calls in one handler add up, also after
+/// [[Cx.go]] or [[Cx.redirect]]. [[View.on_route]] runs again afterwards.
 pub fn Cx.set_query(mut cx: Cx, r: Route, key: str, value: str) {
-    let address = with_query(cx.peek(r.path), cx.peek(r.query), key, value)
-    cx.redirect(address)
+    // An address this handler has already asked for is the one to add to.
+    let path = cx.peek(r.path)
+    let query = cx.peek(r.query)
+    let replace = true
+    for c in cx.commands {
+        if c is .Go { path: asked, replace: r } {
+            let (p, q) = split_address(asked)
+            if !p.is_empty() { path = move p }
+            query = move q
+            replace = r
+        }
+    }
+    let rest = cx.commands.filter { c => !(c is .Go { .. }) }
+    cx.commands = move rest
+    cx.commands.push(.Go { path: with_query(path, query, key, value), replace: replace })
 }
 
 /// `path` with one more query field, safely encoded: `address("/login", "next", "/a?b=c")`.

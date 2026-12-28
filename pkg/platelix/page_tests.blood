@@ -108,3 +108,62 @@ test "the rest of what a page can do" {
     p.forward()
     assert p.address() == "/b"
 }
+
+struct Sorted { route: Route, down: Signal<bool>, order: Signal<Vec<u64>> }
+
+fn sorted(mut cx: Cx) -> Sorted {
+    Sorted { route: cx.route("/list"), down: cx.signal(false), order: cx.signal([1u64, 2, 3]) }
+}
+
+fn sorted_page(mut v: View<Sorted>) {
+    v.main { v =>
+        v.on_route { s, cx => cx.arrive(mut s.route) }
+        v.table { v =>
+            v.thead { v => v.tr { v => v.th { v =>
+                v.bind_opt("aria-sort") { s, r => if r.get(s.down) { .Some("descending") } else { .None } }
+                v.bind_opt("title") { s, r => if r.get(s.down) { .None } else { .Some("") } }
+                v.button { v =>
+                    v.on_click { s, cx =>
+                        cx.set(mut s.down, !cx.peek(s.down))
+                        cx.set_query(s.route, "sort", "id")
+                        cx.set_query(s.route, "dir", if cx.peek(s.down) { "desc" } else { "" })
+                    }
+                    v.text("Number")
+                }
+            } } }
+            v.tbody { v => v.each({ s, r => r.get(s.order) }) { v, id => v.tr { v =>
+                v.td { v => v.text("No. $id") }
+                v.td { v => v.text("${id * 10}") }
+            } } }
+        }
+        v.button { v =>
+            v.on_click { s, cx =>
+                cx.go("/other?a=1")
+                cx.set_query(s.route, "b", "2")
+                cx.request("one", "GET", "/api/x", "")
+                cx.request("two", "POST", "/api/x", "{}")
+            }
+            v.text("Leave")
+        }
+        v.div { v =>
+            v.on_reply("two") { s, cx => cx.set(mut s.down, false) }
+            v.show { s, r => r.query(s.route, "b") }
+        }
+    }
+}
+
+test "an attribute that comes and goes, and two query fields at once" {
+    let p = Page.open(sorted, sorted_page, "/list")
+    assert p.html().contains("<th title=\"\">")
+    p.press("Number")
+    assert p.html().contains("<th aria-sort=\"descending\">")
+    assert p.address() == "/list?sort=id&dir=desc"
+    assert p.rows() == ["No. 1 | 10", "No. 2 | 20", "No. 3 | 30"]
+    p.press("Leave")
+    assert p.address() == "/other?a=1&b=2"
+    p.answer("POST /api/x", 200, "")
+    assert p.html().contains("<th title=\"\">")
+    assert p.waiting()[0].method == "GET"
+    p.back()
+    assert p.address() == "/list?sort=id&dir=desc"
+}

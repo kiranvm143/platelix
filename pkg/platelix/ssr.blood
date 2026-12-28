@@ -16,10 +16,13 @@ pub fn render_with<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ())
     v.mount(view)
     let dom = Dom.new()
     dom.apply(v.frame().view_of())
-    let tree = dom.nodes
+    dom_html(dom)
+}
+
+fn dom_html(dom: Dom) -> str {
     let out = ""
     let chosen: Option<str> = .None
-    for child in tree[0].children { ssr_write(tree, child, mut chosen, mut out) }
+    for child in dom.nodes[0].children { ssr_write(dom.nodes, child, mut chosen, mut out) }
     out
 }
 

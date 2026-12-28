@@ -172,11 +172,12 @@ pub fn Page.forward<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } 
     p.settle()
 }
 
-/// Answer the oldest waiting request to exactly `url`. Status 0 is no answer at all. There are no
+/// Answer the oldest waiting request to exactly `url`. When a GET and a POST to one address are
+/// both waiting, say which: `p.answer("POST /api/items", 422, "")`. Status 0 is no answer at all. There are no
 /// automatic retries here: the app hears this answer.
 pub fn Page.answer<S: std.Storable>(mut p: Page<S>, url: str, status: u32, body: str) needs { std.test.Asserts } {
     for i in 0..p.asked.len() {
-        if p.asked[i].url != url { continue }
+        if p.asked[i].url != url && "${p.asked[i].method} ${p.asked[i].url}" != url { continue }
         let ask = p.asked[i].clone()
         let rest: Vec<Request> = []
         for j in 0..p.asked.len() { if j != i { rest.push(p.asked[j].clone()) } }
@@ -185,7 +186,7 @@ pub fn Page.answer<S: std.Storable>(mut p: Page<S>, url: str, status: u32, body:
         p.settle()
         return
     }
-    let urls: Vec<str> = [a.url.clone() for a in p.asked]
+    let urls: Vec<str> = ["${a.method} ${a.url}" for a in p.asked]
     p.fail(if urls.is_empty() { "Nothing is waiting for an answer from $url." } else { "Nothing is waiting for an answer from $url. Waiting: ${quoted(urls)}." })
 }
 
@@ -253,6 +254,23 @@ pub fn Page.items<S: std.Storable>(p: Page<S>) -> Vec<str> {
     [p.text_in(at) for at in p.under(p.over()) if p.role(at) == "listitem"]
 }
 
+/// Each row of a table's body, in order, with its cells joined by " | ".
+pub fn Page.rows<S: std.Storable>(p: Page<S>) -> Vec<str> {
+    let out: Vec<str> = []
+    for at in p.under(p.over()) {
+        if p.dom.nodes[at.to_u64()].text != "tr" || !p.is_element(at) { continue }
+        if p.dom.nodes[p.dom.nodes[at.to_u64()].parent.to_u64()].text == "thead" { continue }
+        let cells: Vec<str> = []
+        for c in p.dom.nodes[at.to_u64()].children { if p.is_element(c) { cells.push(p.text_in(c)) } }
+        out.push(std.text.join(cells, " | "))
+    }
+    out
+}
+
+/// The page as HTML, for attributes that nothing else here shows:
+/// `assert p.html().contains("aria-sort=\"ascending\"")`.
+pub fn Page.html<S: std.Storable>(p: Page<S>) -> str { dom_html(p.dom) }
+
 /// What is in the field, or chosen in the drop-down, labelled `label`.
 pub fn Page.value<S: std.Storable>(p: Page<S>, label: str) -> str needs { std.test.Asserts } {
     let .Some(at) = p.field(label) else { return "" }
@@ -295,7 +313,8 @@ pub fn Page.waiting<S: std.Storable>(p: Page<S>) -> Vec<Request> { p.asked.clone
 /// The app's state, for what the page does not show.
 pub fn Page.state<S: std.Storable>(p: Page<S>) -> view S { p.v.state }
 
-/// The page as an indented outline, one thing to a line. Print it with `dbg(p.outline())`.
+/// The page as an indented outline, one thing to a line. To see it, write `dbg(p.outline())`
+/// and then `assert false`: Blood prints nothing from a test that passes.
 pub fn Page.outline<S: std.Storable>(p: Page<S>) -> str {
     let out = "address ${p.address()}\n"
     let over = p.over()

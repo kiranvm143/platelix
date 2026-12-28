@@ -1,0 +1,21 @@
+namespace ranking
+
+test "headings sort, and turn round, and the address says so" {
+    let p = platelix.Page.open(init, app, "/")
+    assert p.rows() == ["Arjun | 12 | +5", "Dev | 12 | +5", "Meera | 7 | +5", "Zoya | 3 | +5"]
+    p.press("Points")
+    assert p.rows()[0] == "Zoya | 3 | +5"
+    assert p.address() == "/?by=points"
+    assert p.html().contains("aria-sort=\"ascending\"")
+    p.press("Points")
+    assert p.rows()[3] == "Zoya | 3 | +5"
+    assert p.address() == "/?by=points&dir=desc"
+    p.press("Add 5 to Meera")
+    p.press("Add 5 to Meera")
+    assert p.rows()[0] == "Meera | 17 | +5"
+}
+
+test "an address opens in its order" {
+    let p = platelix.Page.open(init, app, "/?by=name&dir=desc")
+    assert p.rows()[0] == "Zoya | 3 | +5"
+}

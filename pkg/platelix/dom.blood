@@ -205,6 +205,11 @@ fn Dom.apply(mut d: Dom, b: [u8]) {
                 let name = d.name(b, mut c)
                 d.attr(at, name, dom_str(b, mut c))
             }
+            OP_UNSET_ATTR => {
+                let at = d.node(b, mut c)
+                let name = std.text.ascii_lower_str(d.name(b, mut c))
+                dom_unset(mut d.nodes[at].attrs, name)
+            }
             OP_VALUE => {
                 let at = d.node(b, mut c)
                 d.nodes[at].value = .Some(dom_str(b, mut c))

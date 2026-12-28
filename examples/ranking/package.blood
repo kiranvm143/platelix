@@ -1,0 +1,10 @@
+/// A table sorted from its headings, with the order in the address.
+Package {
+    name: "ranking"
+    src: "."
+    entry: "ranking.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

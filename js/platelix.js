@@ -459,11 +459,22 @@ export async function mount(root, source, { data = document.getElementById("plat
           break;
         }
         case 9: { const ref = nodes[u32()]; stack.pop(); ref.parentNode.insertBefore(top, ref); break; }
-        case 10: { const ref = nodes[u32()]; ref.parentNode.insertBefore(nodes[u32()], ref); break; }
+        case 10: {
+          const ref = nodes[u32()], n = nodes[u32()], into = ref.parentNode;
+          // moveBefore keeps the cursor, scrolling and animations of what it moves.
+          if (into.moveBefore && n.isConnected) into.moveBefore(n, ref);
+          else {
+            const had = n.contains(document.activeElement) && document.activeElement;
+            into.insertBefore(n, ref);
+            if (had && document.activeElement !== had) had.focus({ preventScroll: true });
+          }
+          break;
+        }
         case 11: nodes[u32()].remove(); break;
         case 12: { const id = u32(); if (nodes[id].$tagged) forget(id); nodes[id] = undefined; break; }
         case 13: { const n = nodes[u32()]; n.data = str(); break; }
         case 14: { const n = nodes[u32()], k = name(); setAttr(n, k, str()); break; }
+        case 32: { const n = nodes[u32()]; n.removeAttribute(name()); break; }
         case 15: {
           const n = nodes[u32()], s = str();
           // Typed into before the app was ready: keep it, and tell the app afterwards.

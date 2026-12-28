@@ -1,0 +1,90 @@
+namespace ranking
+
+pub struct Player { pub name: str, pub points: platelix.Signal<u64> }
+
+pub struct State {
+    pub players: Map<u64, Player>
+    pub shown: platelix.Signal<Vec<u64>>
+    pub route: platelix.Route
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let players: Map<u64, Player> = Map.new()
+    let start: Vec<(str, u64)> = [("Meera", 7), ("Arjun", 12), ("Zoya", 3), ("Dev", 12)]
+    for i in 0..start.len() { players.insert(i + 1, Player { name: start[i].0.clone(), points: cx.signal(start[i].1) }) }
+    State { players: move players, shown: cx.signal([]), route: cx.route("/") }
+}
+
+/// The ids in the order the address asks for. Equal points go by name.
+fn ordered(s: State, mut r: platelix.Reader) -> Vec<u64> {
+    let by_points = r.query(s.route, "by") == "points"
+    let down = r.query(s.route, "dir") == "desc"
+    let rows: Vec<(u64, str, u64)> = []
+    for id in s.players.keys() {
+        if s.players.get_view(id) is .Some(p) { rows.push((if by_points { r.get(p.points) } else { 0 }, p.name.clone(), id)) }
+    }
+    rows.sort()
+    if down { rows.reverse() }
+    [row.2 for row in rows]
+}
+
+/// The first press on a heading sorts upwards, and the next one turns it round.
+fn sort_by(mut s: State, mut cx: platelix.Cx, column: str) {
+    let again = cx.query_of(s.route, "by") == column && cx.query_of(s.route, "dir") != "desc"
+    cx.set_query(s.route, "by", column)
+    cx.set_query(s.route, "dir", if again { "desc" } else { "" })
+}
+
+/// What `aria-sort` says for this column. Only the one in use has it.
+fn direction(s: State, mut r: platelix.Reader, column: str) -> Option<str> {
+    if r.query(s.route, "by") != column { return .None }
+    .Some(if r.query(s.route, "dir") == "desc" { "descending" } else { "ascending" })
+}
+
+fn heading(mut v: platelix.View<State>, label: str, column: str) {
+    v.th { v =>
+        v.attr("scope", "col")
+        v.bind_opt("aria-sort") { s, r => direction(s, mut r, column) }
+        v.button { v =>
+            v.on_click { s, cx => sort_by(mut s, mut cx, column) }
+            v.text(label)
+        }
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx => cx.arrive(mut s.route) }
+        v.derive { s, r, cx => cx.set(mut s.shown, ordered(s, mut r)) }
+        v.h1 { v => v.text("Ranking") }
+        v.table { v =>
+            v.thead { v =>
+                v.tr { v =>
+                    heading(mut v, "Player", "name")
+                    heading(mut v, "Points", "points")
+                    v.th { v => v.attr("scope", "col"); v.text("Score") }
+                }
+            }
+            v.tbody { v =>
+                v.each({ s, r => r.get(s.shown) }) { v, id => row(mut v, id) }
+            }
+        }
+    }
+}
+
+fn row(mut v: platelix.View<State>, id: u64) {
+    v.tr { v =>
+        v.td { v => v.show { s, r => match s.players.get_view(id) { .Some(p) => p.name.clone(), .None => "" } } }
+        v.td { v => v.show { s, r => match s.players.get_view(id) { .Some(p) => "${r.get(p.points)}", .None => "" } } }
+        v.td { v =>
+            v.button { v =>
+                v.bind("aria-label") { s, r => match s.players.get_view(id) { .Some(p) => "Add 5 to ${p.name}", .None => "" } }
+                v.on_click { s, cx =>
+                    let at = s.players.index_of_opt(id) ?? 0
+                    s.players.with_value_mut(at) { p => cx.update(mut p.points) { n => n += 5 } }
+                }
+                v.text("+5")
+            }
+        }
+    }
+}
