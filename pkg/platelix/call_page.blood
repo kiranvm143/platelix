@@ -1,0 +1,47 @@
+namespace platelix
+
+// Server functions in tests: the app and the server's own handler, with nothing between them.
+
+/// Have `handle`, the server's own handler, answer the calls that are waiting. `cookie` is what the
+/// browser sends, such as "session=ann", so it says who is asking; a `set-cookie` in an answer
+/// changes it. `others` stands in for the servers that `handle` asks, such as a database.
+///
+/// `p.serve(mut cookie, tasks_server.handle) { ask => store.reply(ask) }`
+pub fn Page.serve<S: std.Storable>(mut p: Page<S>, mut cookie: str, handle: (WebRequest) -> WebAnswer, others: (Request) -> WebReply) needs { std.test.Asserts } {
+    for turn in 0..100 {
+        let next: Option<Request> = .None
+        for r in p.asked { if next.is_none() && r.url.starts_with(CALL_PATH) { next = .Some(r.clone()) } }
+        let .Some(ask) = next else { return }
+        let a = call_through(ask, cookie, turn, handle, others)
+        for (n, v) in a.headers { if n == "set-cookie" { call_cookie(mut cookie, v) } }
+        p.answer("${ask.method} ${ask.url}", a.status, std.text.from_utf8_lossy(a.body.view_of()))
+    }
+    p.fail("The page called the server a hundred times and still goes on.")
+}
+
+fn call_through(ask: Request, cookie: str, turn: u64, handle: (WebRequest) -> WebAnswer, others: (Request) -> WebReply) -> WebAnswer {
+    let r = WebRequest {
+        method: "", path: "", query: "", headers: [("host", "test"), ("origin", "http://test"), ("sec-fetch-site", "same-origin"), ("cookie", cookie.clone()), ("content-type", "application/json")],
+        body: std.bytes.Bytes.new(), settings: [], now: 1_800_000_000_000, random: "random$turn", step: "", answers: [],
+    }
+    for _ in 0..20 {
+        let a = handle(web_call_of(r, ask))
+        if a.kind != 'q' { return a }
+        let got: Vec<WebReply> = []
+        for one in a.asks { got.push(others(one)) }
+        r.answers = move got
+        r.step = a.step.clone()
+    }
+    call_closed(500)
+}
+
+/// Keep what a `set-cookie` says, as far as a test needs it.
+fn call_cookie(mut all: str, set: str) {
+    let one = set.split(";")[0].clone()
+    let name = one.split("=")[0].clone()
+    let kept: Vec<str> = []
+    for c in all.split("; ") { if c.len() > 0 && !c.starts_with("$name=") { kept.push(c.clone()) } }
+    if one.len() > name.len() + 1 { kept.push(move one) }
+    all = ""
+    for c in kept { all = if all.is_empty() { c.clone() } else { "$all; $c" } }
+}

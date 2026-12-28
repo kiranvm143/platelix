@@ -1,0 +1,8 @@
+/// What the task list and its server say to each other. Both sides are built against it.
+Package {
+    name: "tasks_api"
+    src: "."
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+}

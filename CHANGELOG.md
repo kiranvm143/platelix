@@ -1,5 +1,24 @@
 # Release notes
 
+## 0.17.0
+
+Server functions.
+
+**A page can call a function on the server, with its types checked on both sides when they are built.** You write no address, no JSON and no status code.
+
+- `platelix.ServerFn<Q, A>` is `.Read("name")` or `.Change("name")`, written once in a package that both sides use. In a page `cx.call`, `cx.submit_call` for a form, and `v.on_called`, which gets `.Done`, `.Refused` or `.Failed`. On the server `req.calls(most)`, `c.on(f) { given => ... }` and `c.answer()`, with `platelix.Outcome.done`, `.refuse`, `.fail` and `.ask`.
+- A `Refusal` has a message, and one for each field, to show beside it.
+- A change is a POST that is taken only from this site's own pages, and is never repeated by itself. A read is a GET and works with `cx.cache` through `.at(given)` and `.decode(text)`. Nothing is cached unless the app says so.
+- Forms work before JavaScript has arrived: `req.form_call`.
+- `platelix dev` runs `server/` too, `platelix build` writes it to `dist-server/`, and `platelix check` refuses an app that depends on it (`platelix_server_in_app`).
+- In a test, `p.serve(mut cookie, server.handle) { r => db.reply(r) }` puts the page and the real server together.
+- `worker(module, { services: ["STORE"] })`: a handler can ask `service://STORE/path`, a service binding on Cloudflare or an object with `fetch` elsewhere.
+- New examples: `tasks`, `tasks_api` and `tasks_server`.
+
+Apps that do not use it are the same to the byte: `todo`, `kit`, `signup` and `platelix.js` were compared with 0.16.0.
+
+Tested in Chromium and Node, there also with 66 requests that no page of the site would send. A few calls were tried by hand in workerd, the program that Cloudflare runs. Not tried on Cloudflare itself. There is no limit on how often a function is called.
+
 ## 0.16.0
 
 Small apps on a plain page, whole apps on your server, and Cloudflare Workers.

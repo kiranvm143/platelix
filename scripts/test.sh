@@ -30,6 +30,7 @@ node tests/server.mjs
 node tests/stream.mjs
 node tests/live.mjs
 node tests/worker.mjs
+node tests/functions.mjs
 node tests/security.mjs
 node tests/cli.mjs
 node tests/tools.mjs

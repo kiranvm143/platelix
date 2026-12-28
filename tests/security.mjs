@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { siteFiles } from "../cli/site.mjs";
 import { serve } from "../examples/live_server/serve.mjs";
+import { store } from "../examples/tasks_server/dev.mjs";
 import { forNode, worker } from "../js/platelix-server.js";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const at = (p) => fileURLToPath(new URL("../" + p, import.meta.url));
@@ -173,3 +174,62 @@ try {
 } finally { await browser.close(); server.close(); }
 if (failed.length) { console.log(failed.join("\n")); console.log(`${failed.length} problems in ${tried} pages`); process.exit(1); }
 console.log(`ok: ${ATTACKS.length} attacks in every place, ${tried} pages, nothing ran`);
+
+// --- server functions: requests that no page of the site would send ---
+{
+  const STORE = store(), lines = [];
+  const it = worker(new WebAssembly.Module(readFileSync(at("dist/tasks_server.wasm"))), { services: ["STORE"], files: () => new Response("a file"), log: (m) => lines.push(m) });
+  STORE.rows.push({ id: 3, owner: "bob", title: "Secret of bob", done: false });
+  const call = async (path, { method = "POST", body, headers = {}, env = { STORE } } = {}) => {
+    const r = await it.fetch(new Request(`https://a.example${path}`, { method, body, headers: { host: "a.example", "sec-fetch-site": "same-origin", ...headers } }), env);
+    return { status: r.status, text: await r.text(), headers: r.headers };
+  };
+  const json = (given) => ({ body: JSON.stringify(given) });
+  const login = async (name, password) => (await call("/_fn/sign_in", json({ name, password }))).headers.get("set-cookie").split(";")[0];
+  const cookie = await login("ann", "tea"), before = JSON.stringify(STORE.rows);
+  let n = 0;
+  const no = async (what, want, path, o = {}) => {
+    n++;
+    const r = await call(path, { ...o, headers: { cookie, ...o.headers } });
+    assert.equal(r.status, want, `${what}: ${r.status} ${r.text}`);
+    assert.doesNotMatch(r.text, /bob|store|blood|wasm|json|stack|decode/i, what);
+    assert.equal(r.headers.get("access-control-allow-origin"), null);
+    assert.equal(JSON.stringify(STORE.rows), before, `${what} changed something`);
+    return r;
+  };
+  const good = json({ title: "Forged" });
+  // Forged by another site, with the visitor's cookie.
+  for (const from of ["cross-site", "same-site", "none", "Same-Origin", "same-origin, cross-site"]) await no(`from ${from}`, 403, "/_fn/add", { ...good, headers: { "sec-fetch-site": from, origin: "https://a.example" } });
+  for (const origin of ["", "null", "https://evil.example", "https://a.example.evil.example", "https://a.example:444"]) await no(`from "${origin}"`, 403, "/_fn/add", { ...good, headers: { "sec-fetch-site": "", origin } });
+  for (const type of ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data"]) await no(`a form as ${type}`, 403, "/_fn/add", { ...good, headers: { "sec-fetch-site": "cross-site", "content-type": type } });
+  await no("the plain form", 403, "/add", { body: "title=Forged", headers: { "sec-fetch-site": "cross-site", "content-type": "application/x-www-form-urlencoded" } });
+  await no("a read from elsewhere", 403, "/_fn/mine", { method: "GET", headers: { "sec-fetch-site": "cross-site" } });
+  // A change by GET, as an image could ask for.
+  await no("a change by GET", 404, `/_fn/add?q=${encodeURIComponent(good.body)}`, { method: "GET" });
+  for (const method of ["PUT", "DELETE", "PATCH", "OPTIONS"]) await no(`by ${method}`, 404, "/_fn/add", { method });
+  // Not offered.
+  for (const name of ["", "drop", "calls", "who", "kept", "Add", "add/", "add%00", "%61dd", "__proto__", "constructor"]) await no(`"${name}"`, 404, `/_fn/${name}`, good);
+  // Wrong types, and what is not JSON.
+  for (const body of ["", "null", "[]", "{}", "{", `{"title":1}`, `{"title":null}`, `{"title":["x"]}`, `{"title":{"a":1}}`, `{"title":"x"}{"title":"y"}`, `{"title":"\\ud800"}x`, "\u0000", "[".repeat(9000)]) await no(`the body ${body.slice(0, 30)}`, 400, "/_fn/add", { body });
+  await no("not UTF-8", 400, "/_fn/add", { body: new Uint8Array([0xff, 0xfe, 0x7b]) });
+  for (const id of ["-1", "1.5", `"1"`, "1e400", "99999999999999999999"]) await no(`the id ${id}`, 400, "/_fn/mark", { body: `{"id":${id},"done":true}` });
+  // Too large, for the function and for the server.
+  await no("20 KB", 413, "/_fn/add", json({ title: "x".repeat(20_000) }));
+  await no("2 MB", 413, "/_fn/add", json({ title: "x".repeat(2_000_000) }));
+  await no("a long address", 413, `/_fn/mine?q=${"x".repeat(20_000)}`, { method: "GET" });
+  // Another person's data, by any way of saying who one is.
+  const theirs = await no("a task of bob", 422, "/_fn/mark", json({ id: 3, done: true })), none = await no("no such task", 422, "/_fn/mark", json({ id: 999, done: true }));
+  assert.equal(theirs.text, none.text, "nobody learns that it exists");
+  await no("an owner that is sent along", 422, "/_fn/mark", json({ id: 3, done: true, owner: "ann", who: "bob", name: "bob" }));
+  const mine = await no("a name in the address", 200, "/_fn/mine?who=bob&q=%7B%22name%22%3A%22bob%22%7D", { method: "GET", headers: { "x-who": "bob", authorization: "bob" } });
+  assert.match(mine.text, /^\{"name":"ann","tasks":\[\{"id":1,[^{}]*\}\]\}$/);
+  assert.equal(mine.headers.get("cache-control"), "private, no-store");
+  // Nobody, and a cookie that tries to be an address or a step.
+  for (const c of ["", "session=", "session=x", "session=../tasks/3", "session=rows bob", "session=who", "session=a%2Fb", "Session=" + cookie.slice(8)]) await no(`the cookie "${c}"`, 422, "/_fn/mine", { method: "GET", headers: { cookie: c } });
+  // The database is gone.
+  lines.length = 0;
+  const broken = await no("no database", 500, "/_fn/add", { ...good, env: { STORE: { fetch() { throw new Error("password for 10.0.0.7 refused"); } } } });
+  assert.equal(broken.text, "{}");
+  assert.equal((await call("/_fn/mine", { method: "GET", env: {}, headers: { cookie } })).text, "{}");
+  console.log(`ok: ${n} requests that no page would send, none did anything`);
+}

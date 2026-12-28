@@ -1,0 +1,177 @@
+namespace tasks_server
+
+/// Every request to the site.
+pub fn handle(req: platelix.WebRequest) -> platelix.WebAnswer {
+    if req.is_call() { return calls(req) }
+    match req.path {
+        "/" => page(200, start(cookie(req, "session").is_empty())),
+        "/add" | "/sign-in" => posted(req),
+        _ => platelix.WebAnswer.file(),
+    }
+}
+
+fn page(status: u32, data: str) -> platelix.WebAnswer {
+    platelix.WebAnswer.page(tasks.init, data, tasks.app, "/style.css", "/start.js").status(status)
+}
+
+fn start(out: bool) -> str { platelix.start_data("/", if out { "out" } else { "" }) }
+
+/// A form that was sent before JavaScript had arrived.
+fn posted(req: platelix.WebRequest) -> platelix.WebAnswer {
+    match req.form_call(10_000, tasks.init, start(req.path == "/sign-in"), tasks.app, "/", calls) {
+        .Answer(a) => a,
+        .Again(data) => page(422, data),
+    }
+}
+
+/// What a page may call. A function that is not named here cannot be.
+fn calls(req: platelix.WebRequest) -> platelix.WebAnswer {
+    let c = req.calls(10_000)
+    c.on(tasks_api.sign_in()) { given => sign_in(req, given) }
+    c.on(tasks_api.mine()) { _ => mine(req) }
+    c.on(tasks_api.add()) { given => add(req, given) }
+    c.on(tasks_api.mark()) { given => mark(req, given) }
+    c.answer()
+}
+
+// --- the database ---
+
+@derive(std.Json)
+struct Row { id: u64, owner: str, title: str, done: bool }
+
+@derive(std.Json)
+struct NewRow { owner: str, title: str }
+
+@derive(std.Json)
+struct Session { token: str, name: str, password: str }
+
+fn ask(method: str, path: str, body: str) -> platelix.Request {
+    platelix.Request { tag: "", method: method.clone(), url: "service://STORE$path", body: body.clone(), headers: ["content-type: application/json"] }
+}
+
+fn row(req: platelix.WebRequest, at: u64) -> Option<Row> {
+    if req.answers[at].status != 200 { return .None }
+    let r: Option<Row> = try std.json.decode<Row>(req.answers[at].text())
+    r
+}
+
+// --- who is asking ---
+
+/// Who is asking, and how far their request has come: a handler cannot wait, so it is called again
+/// with each answer.
+struct Asker { name: str, at: str }
+
+enum Who { Known(Asker), Ask { with: platelix.Request }, Nobody, Lost }
+
+/// Only the cookie says who it is, and only the database knows whose cookie it is.
+fn who(req: platelix.WebRequest) -> Who {
+    if req.step.is_empty() {
+        let token = cookie(req, "session")
+        if token.is_empty() { return .Nobody }
+        return .Ask { with: ask("GET", "/sessions/$token", "") }
+    }
+    if req.step == "who" {
+        return match req.answers[0].status {
+            200 => .Known(Asker { name: req.answers[0].text(), at: "" }),
+            404 => .Nobody,
+            _ => .Lost,
+        }
+    }
+    let cut = req.step.find(" ") ?? req.step.len()
+    .Known(Asker { name: req.step[cut + 1..].clone(), at: req.step[..cut].clone() })
+}
+
+/// Letters and digits only, as it goes into an address.
+fn cookie(req: platelix.WebRequest, name: str) -> str {
+    for one in req.header("cookie").split("; ") {
+        if !one.starts_with("$name=") { continue }
+        let value = one[name.len() + 1..]
+        for b in std.bytes.of_str(value) { if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')) { return "" } }
+        return value.clone()
+    }
+    ""
+}
+
+fn stranger() -> platelix.Refusal {
+    let no = platelix.Refusal.new("Sign in first.")
+    no.sign_in = true
+    no
+}
+
+// --- the functions ---
+
+fn sign_in(req: platelix.WebRequest, given: tasks_api.Login) -> platelix.Outcome<platelix.Nothing> {
+    if req.step.is_empty() {
+        let session = Session { token: req.random.clone(), name: given.name.clone(), password: given.password.clone() }
+        return platelix.Outcome.ask([ask("POST", "/sessions", std.json.encode(session))], "signed ${req.random}")
+    }
+    if req.answers[0].status != 200 { return platelix.Outcome.refuse(platelix.Refusal.new("That name and password do not go together.")) }
+    platelix.Outcome.done(platelix.Nothing {}).header("set-cookie", "session=${req.step[7..]}; HttpOnly; Secure; SameSite=Lax; Path=/")
+}
+
+fn mine(req: platelix.WebRequest) -> platelix.Outcome<tasks_api.Mine> {
+    match who(req) {
+        .Nobody => platelix.Outcome.refuse(stranger()),
+        .Lost => platelix.Outcome.fail(),
+        .Ask { with } => platelix.Outcome.ask([with], "who"),
+        .Known(me) => {
+            if me.at != "rows" { return platelix.Outcome.ask([ask("GET", owned(me.name), "")], "rows ${me.name}") }
+            let .Some(rows) = rows_of(req) else { return platelix.Outcome.fail() }
+            platelix.Outcome.done(tasks_api.Mine { name: me.name.clone(), tasks: [shown(r) for r in rows] })
+        }
+    }
+}
+
+fn add(req: platelix.WebRequest, given: tasks_api.NewTask) -> platelix.Outcome<tasks_api.Task> {
+    match who(req) {
+        .Nobody => platelix.Outcome.refuse(stranger()),
+        .Lost => platelix.Outcome.fail(),
+        .Ask { with } => platelix.Outcome.ask([with], "who"),
+        .Known(me) => {
+            if me.at == "made" { return kept(req) }
+            let title = given.title.trim()
+            if title.is_empty() || title.len() > 200 { return platelix.Outcome.refuse(platelix.Refusal.new("").on_field("title", "Write what is to be done, in up to 200 letters.")) }
+            if me.at != "rows" { return platelix.Outcome.ask([ask("GET", owned(me.name), "")], "rows ${me.name}") }
+            let .Some(rows) = rows_of(req) else { return platelix.Outcome.fail() }
+            if rows.any({ r => r.title == title }) { return platelix.Outcome.refuse(platelix.Refusal.new("").on_field("title", "That is on your list already.")) }
+            if rows.len() >= 5 { return platelix.Outcome.refuse(platelix.Refusal.new("Five tasks are enough for one day.")) }
+            platelix.Outcome.ask([ask("POST", "/tasks", std.json.encode(NewRow { owner: me.name.clone(), title: title.clone() }))], "made ${me.name}")
+        }
+    }
+}
+
+fn mark(req: platelix.WebRequest, given: tasks_api.Mark) -> platelix.Outcome<tasks_api.Task> {
+    match who(req) {
+        .Nobody => platelix.Outcome.refuse(stranger()),
+        .Lost => platelix.Outcome.fail(),
+        .Ask { with } => platelix.Outcome.ask([with], "who"),
+        .Known(me) => {
+            if me.at == "made" { return kept(req) }
+            if me.at != "row" { return platelix.Outcome.ask([ask("GET", "/tasks/${given.id}", "")], "row ${me.name}") }
+            // Someone else's task gets the same answer as none, so nobody learns which there are.
+            let .Some(r) = row(req, 0) else { return platelix.Outcome.refuse(platelix.Refusal.new("You have no such task.")) }
+            if r.owner != me.name { return platelix.Outcome.refuse(platelix.Refusal.new("You have no such task.")) }
+            platelix.Outcome.ask([ask("PUT", "/tasks/${given.id}", "{\"done\":${given.done}}")], "made ${me.name}")
+        }
+    }
+}
+
+fn owned(name: str) -> str {
+    let path = "/tasks?owner="
+    std.url.encode_component(mut path, name)
+    path
+}
+
+fn rows_of(req: platelix.WebRequest) -> Option<Vec<Row>> {
+    if req.answers[0].status != 200 { return .None }
+    let all: Option<Vec<Row>> = try std.json.decode<Vec<Row>>(req.answers[0].text())
+    all
+}
+
+/// The row that the database has just written.
+fn kept(req: platelix.WebRequest) -> platelix.Outcome<tasks_api.Task> {
+    match row(req, 0) { .Some(r) => platelix.Outcome.done(shown(r)), .None => platelix.Outcome.fail() }
+}
+
+/// Without the owner: the page has no use for it.
+fn shown(r: Row) -> tasks_api.Task { tasks_api.Task { id: r.id, title: r.title.clone(), done: r.done } }

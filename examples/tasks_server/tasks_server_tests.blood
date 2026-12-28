@@ -1,0 +1,109 @@
+namespace tasks_server
+
+/// Stands in for the database.
+struct Store { rows: Vec<Row>, down: bool }
+
+fn Store.reply(mut s: Store, r: platelix.Request) -> platelix.WebReply {
+    if s.down { return said(0, "connection to 10.0.0.7 lost") }
+    let path = r.url["service://STORE".len()..]
+    match "${r.method} $path" {
+        "GET /sessions/ann1" | "GET /sessions/random0" => { return said(200, "ann") }
+        "GET /sessions/bob1" => { return said(200, "bob") }
+        "POST /sessions" => { return said(if r.body.contains("\"password\":\"tea\"") { 200 } else { 403 }, "") }
+        "POST /tasks" => {
+            let new: Option<NewRow> = try std.json.decode<NewRow>(r.body)
+            let .Some(n) = new else { return said(400, "") }
+            let made = Row { id: s.rows.len() + 1, owner: n.owner.clone(), title: n.title.clone(), done: false }
+            s.rows.push(made.clone())
+            return said(200, std.json.encode(made))
+        }
+        _ => {}
+    }
+    if path.starts_with("/tasks?owner=") {
+        let mine: Vec<Row> = []
+        for one in s.rows { if one.owner == path["/tasks?owner=".len()..] { mine.push(one.clone()) } }
+        return said(200, std.json.encode(mine))
+    }
+    let id = std.num.parse_u64(path["/tasks/".len()..]) ?? 0
+    for i in 0..s.rows.len() {
+        if s.rows[i].id != id { continue }
+        if r.method == "PUT" { s.rows[i].done = r.body.contains("true") }
+        return said(200, std.json.encode(s.rows[i]))
+    }
+    said(404, "")
+}
+
+fn said(status: u32, body: str) -> platelix.WebReply {
+    let b = std.bytes.Bytes.new()
+    b.push_str(body)
+    platelix.WebReply { status: status, headers: [], body: move b }
+}
+
+fn store() -> Store { Store { rows: [Row { id: 1, owner: "ann", title: "Buy milk", done: false }, Row { id: 2, owner: "bob", title: "Call the bank", done: false }], down: false } }
+
+test "the page and the server together: sign in, add, be refused, finish" {
+    let db = store()
+    let cookie = ""
+    let p = platelix.Page.open(tasks.init, tasks.app, "/")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    p.fill("Name", "ann")
+    p.fill("Password", "wrong")
+    p.press("Sign in")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    p.expect("That name and password do not go together.")
+    assert cookie == ""
+    p.fill("Password", "tea")
+    p.press("Sign in")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    assert cookie == "session=random0"
+    p.expect("Tasks of ann")
+    p.expect("Buy milk")
+    p.expect_gone("Call the bank")
+
+    p.fill("New task", "Buy milk")
+    p.press("Add")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    p.expect("That is on your list already.")
+    assert p.focused() == "New task"
+    for t in ["Bread", "Tea", "Rice", "Salt"] {
+        p.fill("New task", t)
+        p.press("Add")
+        p.serve(mut cookie, handle) { r => db.reply(r) }
+        p.expect(t)
+    }
+    p.fill("New task", "Too much")
+    p.press("Add")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    p.expect("Five tasks are enough for one day.")
+
+    p.press("Buy milk")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    assert db.rows[0].done
+}
+
+test "who is asking decides, not what they send" {
+    let db = store()
+    let cookie = "session=bob1"
+    let p = platelix.Page.open(tasks.init, tasks.app, "/")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    p.expect("Call the bank")
+    // The same page, and now its cookie is someone else's.
+    cookie = "session=ann1"
+    p.press("Call the bank")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    p.expect("You have no such task.")
+    assert !db.rows[1].done
+}
+
+test "when the database is gone the page hears that it failed and not why" {
+    let db = store()
+    let cookie = "session=ann1"
+    let p = platelix.Page.open(tasks.init, tasks.app, "/")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    db.down = true
+    p.fill("New task", "Bread")
+    p.press("Add")
+    p.serve(mut cookie, handle) { r => db.reply(r) }
+    p.expect("We could not reach the server. Try again.")
+    p.expect_gone("10.0.0.7")
+}

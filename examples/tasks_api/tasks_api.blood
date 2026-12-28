@@ -1,0 +1,26 @@
+namespace tasks_api
+
+@derive(std.Json, Eq)
+pub struct Task { pub id: u64, pub title: str, pub done: bool }
+
+/// The person's tasks, and their name.
+@derive(std.Json)
+pub struct Mine { pub name: str, pub tasks: Vec<Task> }
+
+@derive(std.Json)
+pub struct NewTask { pub title: str }
+
+@derive(std.Json)
+pub struct Mark { pub id: u64, pub done: bool }
+
+@derive(std.Json)
+pub struct Login { pub name: str, pub password: str }
+
+pub fn sign_in() -> platelix.ServerFn<Login, platelix.Nothing> { .Change("sign_in") }
+
+pub fn mine() -> platelix.ServerFn<platelix.Nothing, Mine> { .Read("mine") }
+
+/// Refused with a word about the field `title`, or as a whole when there are too many.
+pub fn add() -> platelix.ServerFn<NewTask, Task> { .Change("add") }
+
+pub fn mark() -> platelix.ServerFn<Mark, Task> { .Change("mark") }

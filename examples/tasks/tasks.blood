@@ -1,0 +1,175 @@
+namespace tasks
+
+pub struct State {
+    /// "" until the server has said who it is.
+    pub who: platelix.Signal<str>
+    pub tasks: platelix.Signal<Vec<tasks_api.Task>>
+    pub problem: platelix.Signal<str>
+    pub signed_out: platelix.Signal<bool>
+    pub name: platelix.Field
+    pub password: platelix.Field
+    pub login: platelix.Form
+    pub title: platelix.Field
+    pub form: platelix.Form
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    // The server says "out" to a browser without a session, so that the form to sign in is there
+    // from the first.
+    let start = cx.start()
+    let out = start.data == "out"
+    let s = State {
+        who: cx.signal(""),
+        tasks: cx.signal([]),
+        problem: cx.signal(""),
+        signed_out: cx.signal(out),
+        name: cx.field_from(start, "name"),
+        password: cx.field_from(start, "password"),
+        login: cx.form_from(start),
+        title: cx.field_from(start, "title"),
+        form: cx.form_from(start),
+    }
+    if !out { cx.call(tasks_api.mine(), platelix.Nothing {}) }
+    s
+}
+
+fn loaded(mut s: State, mut cx: platelix.Cx, move got: platelix.Called<tasks_api.Mine>) {
+    match move got {
+        .Done(mine) => {
+            cx.set(mut s.who, mine.name.clone())
+            cx.set(mut s.tasks, mine.tasks.clone())
+            cx.set(mut s.signed_out, false)
+        }
+        .Refused(no) => cx.set(mut s.signed_out, no.sign_in),
+        .Failed => cx.set(mut s.problem, "Your tasks could not be loaded."),
+    }
+}
+
+fn signed_in(mut s: State, mut cx: platelix.Cx, move got: platelix.Called<platelix.Nothing>) {
+    match move got {
+        .Done(_) => {
+            cx.finish(mut s.login, "")
+            cx.reset(mut s.password, "")
+            cx.call(tasks_api.mine(), platelix.Nothing {})
+        }
+        .Refused(no) => cx.finish(mut s.login, no.message),
+        .Failed => cx.finish(mut s.login, "We could not reach the server. Try again."),
+    }
+}
+
+fn added(mut s: State, mut cx: platelix.Cx, move got: platelix.Called<tasks_api.Task>) {
+    match move got {
+        .Done(task) => {
+            cx.finish(mut s.form, "")
+            cx.reset(mut s.title, "")
+            cx.update(mut s.tasks) { all => all.push(task.clone()) }
+        }
+        .Refused(no) => {
+            cx.finish(mut s.form, no.message)
+            cx.fault(mut s.title, no.about("title"))
+            cx.focus_error()
+        }
+        .Failed => cx.finish(mut s.form, "We could not reach the server. Try again."),
+    }
+}
+
+fn marked(mut s: State, mut cx: platelix.Cx, move got: platelix.Called<tasks_api.Task>) {
+    cx.set(mut s.problem, "")
+    match move got {
+        .Done(task) => cx.update(mut s.tasks) { all => for i in 0..all.len() { if all[i].id == task.id { all[i] = task.clone() } } },
+        .Refused(no) => cx.set(mut s.problem, no.message),
+        .Failed => cx.set(mut s.problem, "That was not saved. Try again."),
+    }
+}
+
+fn title_of(s: State, mut r: platelix.Reader, id: u64) -> str {
+    r.with(s.tasks) { all => match all.find({ t => t.id == id }) { .Some(t) => t.title.clone(), .None => "" } }
+}
+
+fn is_done(s: State, mut r: platelix.Reader, id: u64) -> bool {
+    r.with(s.tasks) { all => all.any({ t => t.id == id && t.done }) }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.language { _, _ => "en" }
+    v.title { _, _ => "Tasks" }
+    v.main { v =>
+        v.on_called(tasks_api.mine()) { s, cx, move got => loaded(mut s, mut cx, move got) }
+        v.on_called(tasks_api.sign_in()) { s, cx, move got => signed_in(mut s, mut cx, move got) }
+        v.on_called(tasks_api.add()) { s, cx, move got => added(mut s, mut cx, move got) }
+        v.on_called(tasks_api.mark()) { s, cx, move got => marked(mut s, mut cx, move got) }
+        v.h1 { v => v.show { s, r => if r.get(s.who).is_empty() { "Tasks" } else { "Tasks of ${r.get(s.who)}" } } }
+        v.when({ s, r => r.get(s.signed_out) }) { v => sign_in(mut v) }
+        v.when({ s, r => !r.get(s.signed_out) }) { v => list(mut v) }
+        v.p { v =>
+            v.attr("role", "alert")
+            v.show { s, r => r.get(s.problem) }
+        }
+    }
+}
+
+fn sign_in(mut v: platelix.View<State>) {
+    v.form { v =>
+        v.attr("method", "post")
+        v.attr("action", "/sign-in")
+        v.on_submit { s, cx =>
+            let given = tasks_api.Login { name: cx.text(s.name), password: cx.text(s.password) }
+            cx.submit_call(mut s.login, tasks_api.sign_in(), given)
+        }
+        v.field("Name", { s, r => r.field(s.name) }, { s, cx => cx.enter(mut s.name) }) { v =>
+            v.attr("name", "name")
+            v.attr("autocomplete", "username")
+        }
+        v.field("Password", { s, r => r.field(s.password) }, { s, cx => cx.enter(mut s.password) }) { v =>
+            v.attr("name", "password")
+            v.attr("type", "password")
+            v.attr("autocomplete", "current-password")
+        }
+        v.button { v =>
+            v.attr("type", "submit")
+            v.flag("disabled") { s, r => r.busy(s.login) }
+            v.text("Sign in")
+        }
+        v.p { v =>
+            v.attr("role", "alert")
+            v.show { s, r => r.problem(s.login) }
+        }
+    }
+}
+
+fn list(mut v: platelix.View<State>) {
+    v.form { v =>
+        // For a browser where JavaScript has not arrived yet.
+        v.attr("method", "post")
+        v.attr("action", "/add")
+        v.on_submit { s, cx =>
+            let given = tasks_api.NewTask { title: cx.text(s.title) }
+            cx.submit_call(mut s.form, tasks_api.add(), given)
+        }
+        v.field("New task", { s, r => r.field(s.title) }, { s, cx => cx.enter(mut s.title) }) { v => v.attr("name", "title") }
+        v.button { v =>
+            v.attr("type", "submit")
+            v.flag("disabled") { s, r => r.busy(s.form) }
+            v.text("Add")
+        }
+        v.p { v =>
+            v.attr("role", "alert")
+            v.show { s, r => r.problem(s.form) }
+        }
+    }
+    v.ul { v =>
+        v.each({ s, r => r.with(s.tasks) { all => [t.id for t in all] } }) { v, id =>
+            v.li { v =>
+                v.button { v =>
+                    v.attr("type", "button")
+                    v.bind("aria-pressed") { s, r => if is_done(s, mut r, id) { "true" } else { "false" } }
+                    v.on_click { s, cx =>
+                        let done = cx.peek(s.tasks).any({ t => t.id == id && t.done })
+                        cx.call(tasks_api.mark(), tasks_api.Mark { id: id, done: !done })
+                    }
+                    v.show { s, r => title_of(s, mut r, id) }
+                }
+            }
+        }
+    }
+}

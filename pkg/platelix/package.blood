@@ -1,7 +1,7 @@
 /// Fine-grained UI for the browser: signals, no virtual DOM.
 Package {
     name: "platelix"
-    version: "0.16.0"
+    version: "0.17.0"
     src: "."
     caps: []
     test_caps: []

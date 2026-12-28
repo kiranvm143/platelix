@@ -114,7 +114,7 @@ pub fn app(mut v: platelix.View<State>) {
                     "Values that update the page by themselves", "Menus, dialogs, tabs, search boxes, toasts, dates, trees and grids that work by keyboard",
                     "Lists of 100,000 rows that scroll smoothly", "Nested pages, shared requests, file uploads and live updates",
                     "Apps that work offline and can be installed", "Static sites, with pages that send no code at all",
-                    "Small apps on a plain page, each started when it is wanted", "Whole apps that run on your server",
+                    "Small apps on a plain page, each started when it is wanted", "Whole apps that run on your server", "Pages that call code on your server, with types checked on both sides",
                     "2D drawing, WebGL and sound, from Blood", "Several languages, where a missing text fails the build",
                     "Plain CSS where a misspelt class fails the build", "Charts, maps and other JavaScript libraries",
                     "A dev server with an inspector, and edits that keep your place",
