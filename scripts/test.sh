@@ -25,6 +25,7 @@ node tests/browser.mjs
 node tests/static.mjs
 node tests/offline.mjs
 node tests/islands.mjs
+node tests/phone.mjs
 node tests/access.mjs
 node tests/server.mjs
 node tests/stream.mjs
