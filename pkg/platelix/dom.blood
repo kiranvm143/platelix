@@ -1,0 +1,282 @@
+namespace platelix
+
+/// The page as plain data: what a browser would have after the frames so far. The server prints
+/// it as HTML and [[Page]] reads it in tests. None of this is in a browser build.
+struct Dom {
+    /// The first is the element the app is mounted in. A removed node keeps its place.
+    nodes: Vec<DomNode>
+    ids: Map<u32, u32>
+    names: Vec<str>
+    open: Vec<u32>
+    routes: Vec<DomHook>
+    replies: Vec<DomHook>
+    asks: Vec<DomAsk>
+}
+
+@derive(Copy, Eq)
+enum DomKind { Element, Text, Marker, Group }
+
+struct DomNode {
+    kind: DomKind
+    /// Lowercase tag for an element, contents for text.
+    text: str
+    parent: u32
+    children: Vec<u32>
+    attrs: Vec<DomAttr>
+    value: Option<str>
+    hooks: Vec<DomHook>
+    /// A dialog open over the page.
+    modal: bool
+}
+
+struct DomAttr { name: str, value: str }
+
+/// A handler: `name` is the event, or the tag of a reply.
+struct DomHook { name: str, id: u32, scope: u32, slot: u32 }
+
+/// Something the app asked the browser to do.
+enum DomAsk {
+    Fetch { tag: str, method: str, url: str, body: str }
+    Go { path: str, replace: bool }
+    Timer { tag: str, ms: u32 }
+    Focus { id: str }
+    Title { text: str }
+    Say { text: str }
+    Listen { tag: str, url: str }
+    Stop { tag: str }
+    Upload { file: u32, tag: str, url: str, field: str }
+    Route { hook: DomHook }
+}
+
+fn dom_node(kind: DomKind, move text: str) -> DomNode {
+    DomNode { kind: kind, text: move text, parent: 0, children: [], attrs: [], value: .None, hooks: [], modal: false }
+}
+
+/// Later writes win but keep the first one's place, as in the browser.
+fn dom_set(mut attrs: Vec<DomAttr>, move name: str, move value: str) {
+    for i in 0..attrs.len() {
+        if attrs[i].name == name {
+            attrs[i].value = move value
+            return
+        }
+    }
+    attrs.push(DomAttr { name: move name, value: move value })
+}
+
+fn dom_unset(mut attrs: Vec<DomAttr>, name: str) {
+    let kept = attrs.filter { a => a.name != name }
+    attrs = move kept
+}
+
+struct DomCursor { at: u64 }
+
+fn dom_u32(b: [u8], mut c: DomCursor) -> u32 {
+    let n: u32 = 0
+    for i in 0..4 { n = n * 256 + b[c.at + 3 - i].to_u32() }
+    c.at += 4
+    n
+}
+
+fn dom_str(b: [u8], mut c: DomCursor) -> str {
+    let n = dom_u32(b, mut c).to_u64()
+    let s = std.text.from_utf8_lossy(b[c.at..c.at + n])
+    c.at += n
+    s
+}
+
+fn Dom.new() -> Dom {
+    let ids: Map<u32, u32> = Map.new()
+    ids.insert(ROOT, 0)
+    Dom { nodes: [dom_node(.Element, "")], ids: move ids, names: [""], open: [0], routes: [], replies: [], asks: [] }
+}
+
+fn Dom.name(d: Dom, b: [u8], mut c: DomCursor) -> str {
+    let n = dom_u32(b, mut c)
+    if n == 0 { dom_str(b, mut c) } else { d.names[n.to_u64()].clone() }
+}
+
+fn Dom.node(d: Dom, b: [u8], mut c: DomCursor) -> u64 { (d.ids.lookup(dom_u32(b, mut c)) ?? 0).to_u64() }
+
+/// Add a node under `parent` and answer its index.
+fn Dom.put(mut d: Dom, parent: u32, move node: DomNode) -> u32 {
+    let at = d.nodes.len().to_u32()
+    node.parent = parent
+    d.nodes.push(move node)
+    d.nodes[parent.to_u64()].children.push(at)
+    at
+}
+
+fn Dom.detach(mut d: Dom, at: u32) {
+    let up = d.nodes[at.to_u64()].parent.to_u64()
+    let kept = d.nodes[up].children.filter { c => c != at }
+    d.nodes[up].children = move kept
+}
+
+fn Dom.before(mut d: Dom, next: u64, moved: Vec<u32>) {
+    let up = d.nodes[next].parent
+    let out: Vec<u32> = []
+    for c in d.nodes[up.to_u64()].children {
+        if c.to_u64() == next { for m in moved { out.push(m) } }
+        out.push(c)
+    }
+    d.nodes[up.to_u64()].children = move out
+    for m in moved { d.nodes[m.to_u64()].parent = up }
+}
+
+fn Dom.attr(mut d: Dom, at: u64, name: str, move value: str) {
+    let low = std.text.ascii_lower_str(name)
+    let ok = dom_safe_attr(d.nodes[at].text, low, value)
+    if ok { dom_set(mut d.nodes[at].attrs, move low, move value) } else { dom_unset(mut d.nodes[at].attrs, low) }
+}
+
+fn Dom.hook(d: Dom, b: [u8], mut c: DomCursor) -> DomHook {
+    let id = dom_u32(b, mut c)
+    let scope = dom_u32(b, mut c)
+    let slot = dom_u32(b, mut c)
+    DomHook { name: "", id: id, scope: scope, slot: slot }
+}
+
+fn Dom.apply(mut d: Dom, b: [u8]) {
+    let c = DomCursor { at: 0 }
+    while c.at < b.len() {
+        let op = b[c.at]
+        c.at += 1
+        let top = d.open[d.open.len() - 1]
+        match op {
+            OP_NAME => d.names.push(dom_str(b, mut c)),
+            OP_OPEN => {
+                let tag = std.text.ascii_lower_str(d.name(b, mut c))
+                let at = d.put(top, dom_node(.Element, move tag))
+                d.open.push(at)
+            }
+            OP_CLOSE => { let _ = d.open.pop() ?? 0 }
+            OP_TEXT => { let _ = d.put(top, dom_node(.Text, dom_str(b, mut c))) }
+            OP_ATTR => {
+                let name = d.name(b, mut c)
+                let value = d.name(b, mut c)
+                d.attr(top.to_u64(), name, move value)
+            }
+            OP_REF => d.ids.insert(dom_u32(b, mut c), top),
+            OP_LIVE_TEXT => {
+                let id = dom_u32(b, mut c)
+                let at = d.put(top, dom_node(.Text, dom_str(b, mut c)))
+                d.ids.insert(id, at)
+            }
+            OP_ANCHOR => {
+                let id = dom_u32(b, mut c)
+                let at = d.put(top, dom_node(.Marker, ""))
+                d.ids.insert(id, at)
+            }
+            OP_FRAG => {
+                let _ = dom_u32(b, mut c)
+                d.nodes.push(dom_node(.Group, ""))
+                d.open.push((d.nodes.len() - 1).to_u32())
+            }
+            OP_INSERT => {
+                let next = d.node(b, mut c)
+                let _ = d.open.pop() ?? 0
+                let moved = std.mem.take(mut d.nodes[top.to_u64()].children)
+                d.before(next, moved)
+            }
+            OP_BEFORE => {
+                let next = d.node(b, mut c)
+                let moved = d.node(b, mut c).to_u32()
+                d.detach(moved)
+                d.before(next, [moved])
+            }
+            OP_REMOVE => {
+                let at = d.node(b, mut c).to_u32()
+                d.detach(at)
+            }
+            OP_FREE => {
+                let id = dom_u32(b, mut c)
+                let _ = d.ids.remove(id)
+                let routes = d.routes.filter { h => h.id != id }
+                d.routes = move routes
+                let replies = d.replies.filter { h => h.id != id }
+                d.replies = move replies
+            }
+            OP_SET_TEXT => {
+                let at = d.node(b, mut c)
+                d.nodes[at].text = dom_str(b, mut c)
+            }
+            OP_SET_ATTR => {
+                let at = d.node(b, mut c)
+                let name = d.name(b, mut c)
+                d.attr(at, name, dom_str(b, mut c))
+            }
+            OP_VALUE => {
+                let at = d.node(b, mut c)
+                d.nodes[at].value = .Some(dom_str(b, mut c))
+            }
+            OP_FLAG => {
+                let at = d.node(b, mut c)
+                let name = std.text.ascii_lower_str(d.name(b, mut c))
+                let on = b[c.at] == 1
+                c.at += 1
+                // A property with no boolean attribute, such as `indeterminate`, cannot be written as HTML.
+                if dom_is_flag(name) {
+                    if on { dom_set(mut d.nodes[at].attrs, move name, "") } else { dom_unset(mut d.nodes[at].attrs, name) }
+                }
+            }
+            OP_LISTEN => {
+                let h = d.hook(b, mut c)
+                h.name = d.name(b, mut c)
+                let at = (d.ids.lookup(h.id) ?? 0).to_u64()
+                d.nodes[at].hooks.push(move h)
+            }
+            OP_ROUTE => {
+                let h = d.hook(b, mut c)
+                d.routes.push(h.clone())
+                d.asks.push(.Route(move h))
+            }
+            OP_REPLY => {
+                let h = d.hook(b, mut c)
+                h.name = dom_str(b, mut c)
+                let kept = d.replies.filter { r => r.name != h.name }
+                d.replies = move kept
+                d.replies.push(move h)
+            }
+            OP_FETCH => {
+                let tag = dom_str(b, mut c)
+                let method = dom_str(b, mut c)
+                let url = dom_str(b, mut c)
+                let body = dom_str(b, mut c)
+                d.asks.push(.Fetch { tag: move tag, method: move method, url: move url, body: move body })
+            }
+            OP_GO => d.asks.push(.Go { path: dom_str(b, mut c), replace: false }),
+            OP_REPLACE => d.asks.push(.Go { path: dom_str(b, mut c), replace: true }),
+            OP_TIMER => {
+                let ms = dom_u32(b, mut c)
+                d.asks.push(.Timer { tag: dom_str(b, mut c), ms: ms })
+            }
+            OP_FOCUS => d.asks.push(.Focus(dom_str(b, mut c))),
+            OP_TITLE => d.asks.push(.Title(dom_str(b, mut c))),
+            OP_SAY => d.asks.push(.Say(dom_str(b, mut c))),
+            OP_STOP => d.asks.push(.Stop(dom_str(b, mut c))),
+            OP_STREAM => {
+                let tag = dom_str(b, mut c)
+                d.asks.push(.Listen { tag: move tag, url: dom_str(b, mut c) })
+            }
+            OP_UPLOAD => {
+                let file = dom_u32(b, mut c)
+                let tag = dom_str(b, mut c)
+                let url = dom_str(b, mut c)
+                d.asks.push(.Upload { file: file, tag: move tag, url: move url, field: dom_str(b, mut c) })
+            }
+            OP_MODAL => {
+                let at = d.node(b, mut c)
+                d.nodes[at].modal = true
+            }
+            // Skipping would misread everything after it, so stop: ops.blood has an op this file lacks.
+            _ => assert false,
+        }
+    }
+}
+
+fn Dom.get(d: Dom, at: u32, name: str) -> Option<str> {
+    for a in d.nodes[at.to_u64()].attrs { if a.name == name { return .Some(a.value.clone()) } }
+    .None
+}
+
+fn Dom.has(d: Dom, at: u32, name: str) -> bool { d.get(at, name).is_some() }

@@ -128,9 +128,9 @@ test "a repeated key is shown once" {
     assert count(v, OP_OPEN) == 1
 }
 
-struct Page { path: Signal<str>, body: Signal<str> }
+struct Loader { path: Signal<str>, body: Signal<str> }
 
-fn web_page(mut v: View<Page>) {
+fn web_page(mut v: View<Loader>) {
     v.div { v =>
         v.on_route { s, cx =>
             cx.set(mut s.path, cx.input())
@@ -142,7 +142,7 @@ fn web_page(mut v: View<Page>) {
 }
 
 test "a route change asks for data and only a good answer is shown" {
-    let v = View.new({ cx => Page { path: cx.signal(""), body: cx.signal("") } })
+    let v = View.new({ cx => Loader { path: cx.signal(""), body: cx.signal("") } })
     v.mount(web_page)
     v.event(0, 0, 0, "/home", web_page)
     assert v.state().path.value == "/home"

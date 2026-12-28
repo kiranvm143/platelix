@@ -20,6 +20,9 @@ pub fn Cx.arrive(mut cx: Cx, mut to: Route) {
     cx.set(mut to.query, cx.query.clone())
 }
 
+/// The current path, inside a handler.
+pub fn Cx.path(cx: Cx, r: Route) -> str { cx.peek(r.path) }
+
 /// A value from the current query, inside a handler.
 pub fn Cx.query_of(cx: Cx, r: Route, key: str) -> str { query_value(cx.peek(r.query), key) }
 

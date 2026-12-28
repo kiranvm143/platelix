@@ -1,0 +1,18 @@
+namespace todo
+
+test "tasks are added, ticked off and removed" {
+    let p = platelix.Page.open(init, app, "/")
+    assert p.disabled("Add")
+    p.fill("New task", "Milk")
+    p.press("Add")
+    p.fill("New task", "Bread")
+    p.key("Enter")
+    assert p.items() == ["Milk Remove", "Bread Remove"]
+    assert p.value("New task") == ""
+    p.press("Milk")
+    assert p.ticked("Milk")
+    p.expect("1 left")
+    p.press_in("Milk", "Remove")
+    p.expect_gone("Milk")
+    p.expect("1 left")
+}

@@ -1,0 +1,783 @@
+namespace platelix
+
+/// An app running in a test, used the way a person uses it: by the names of things on the page.
+/// Nothing here needs a browser. When something cannot be done, the test fails and prints what
+/// is on the page.
+pub struct Page<S> {
+    priv v: View<S>
+    priv app: fn(mut View<S>) -> ()
+    priv dom: Dom
+    priv steps: Vec<str>
+    priv step: u64
+    priv title: str
+    priv said: Vec<str>
+    priv asked: Vec<Request>
+    priv timers: Vec<Timer>
+    priv streams: Vec<Request>
+    /// The node with the cursor, and whether its text has changed since it got it.
+    priv cursor: Option<u32>
+    priv edited: bool
+    priv files: u32
+}
+
+/// A request that is waiting for [[Page.answer]].
+pub struct Request {
+    pub tag: str
+    pub method: str
+    pub url: str
+    pub body: str
+}
+
+struct Timer { tag: str, left: u32 }
+
+/// Open the app at `address`. `app` is its view function.
+pub fn Page.open<S: std.Storable>(init: (mut Cx) -> S, app: fn(mut View<S>) -> (), address: str) -> Page<S> needs { std.test.Asserts } {
+    Page.open_with(init, "", app, address)
+}
+
+/// The same, with data for `init`, as a server would send.
+pub fn Page.open_with<S: std.Storable>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), address: str) -> Page<S> needs { std.test.Asserts } {
+    let p = Page<S> {
+        v: View.with_data(init, data), app: app, dom: Dom.new(), steps: [dom_address(address)], step: 0, title: "", said: [],
+        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0,
+    }
+    p.v.mount { v => app(mut v) }
+    p.dom.apply(p.v.frame().view_of())
+    p.settle()
+    p
+}
+
+// --- doing things ---
+
+/// Press the button, link, checkbox or radio button called `name`.
+pub fn Page.press<S: std.Storable>(mut p: Page<S>, name: str) needs { std.test.Asserts } {
+    let .Some(at) = p.one(p.find(name, true), "button, link, checkbox or radio button", name, "press_in") else { return }
+    p.press_node(at, name)
+    p.settle()
+}
+
+/// The same for one of several with that name: the one nearest to the text `near`, such as the
+/// "Delete" in the row that says "Milk".
+pub fn Page.press_in<S: std.Storable>(mut p: Page<S>, near: str, name: str) needs { std.test.Asserts } {
+    let all = p.find(name, true)
+    let best: Vec<u32> = []
+    let least = std.u64.MAX
+    for at in all {
+        let up = at
+        let steps: u64 = 0
+        while up != 0 && !p.text_in(up).contains(near) {
+            up = p.dom.nodes[up.to_u64()].parent
+            steps += 1
+        }
+        if up == 0 { continue }
+        if steps < least {
+            least = steps
+            best.clear()
+        }
+        if steps == least { best.push(at) }
+    }
+    let .Some(at) = p.one(best, "button or link near \"$near\"", name, "") else { return }
+    p.press_node(at, name)
+    p.settle()
+}
+
+/// Replace what is in the field labelled `label`. Its `on_input` runs once, with all of `text`.
+pub fn Page.fill<S: std.Storable>(mut p: Page<S>, label: str, text: str) needs { std.test.Asserts } {
+    let .Some(at) = p.field(label) else { return }
+    if p.dom.nodes[at.to_u64()].text == "select" {
+        p.fail("\"$label\" is a drop-down. Use choose(\"$label\", option).")
+        return
+    }
+    p.move_to(at)
+    p.dom.nodes[at.to_u64()].value = .Some(text.clone())
+    p.edited = true
+    p.fire(at, "input", "")
+    p.settle()
+}
+
+/// Pick `option` in the drop-down labelled `label`.
+pub fn Page.choose<S: std.Storable>(mut p: Page<S>, label: str, option: str) needs { std.test.Asserts } {
+    let .Some(at) = p.field(label) else { return }
+    let options: Vec<str> = []
+    for o in p.under(at) {
+        if p.dom.nodes[o.to_u64()].text != "option" { continue }
+        let shown = clean(dom_text_of(p.dom.nodes, o))
+        if shown == option {
+            p.move_to(at)
+            p.dom.nodes[at.to_u64()].value = .Some(dom_option_value(p.dom.nodes, o.to_u64()))
+            p.fire(at, "input", "")
+            p.fire(at, "change", "")
+            p.settle()
+            return
+        }
+        options.push(move shown)
+    }
+    p.fail("\"$label\" has no option \"$option\". It has: ${quoted(options)}.")
+}
+
+/// Choose a file in the file input labelled `label`.
+pub fn Page.choose_file<S: std.Storable>(mut p: Page<S>, label: str, name: str, size: u64, kind: str) needs { std.test.Asserts } {
+    let .Some(at) = p.field(label) else { return }
+    p.move_to(at)
+    p.files += 1
+    let safe = ""
+    std.url.encode_component(mut safe, name)
+    p.fire(at, "change", "${p.files}\t$size\t$kind\t$safe")
+    p.settle()
+}
+
+/// Press a key where the cursor is: "Enter" submits a form, "Escape" dismisses a dialog.
+pub fn Page.key<S: std.Storable>(mut p: Page<S>, name: str) needs { std.test.Asserts } {
+    let at = p.cursor ?? 0
+    p.fire(at, "keydown", name)
+    if name == "Escape" {
+        let over = p.over()
+        if over != 0 { p.fire(over, "cancel", "") }
+    }
+    if name == "Enter" && p.dom.nodes[at.to_u64()].text == "input" { p.submit(at) }
+    p.settle()
+}
+
+/// Leave the field that has the cursor, as the Tab key does.
+pub fn Page.leave<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
+    p.move_to(0)
+    p.settle()
+}
+
+/// Type an address into the browser's bar. Unlike a real one, the app keeps its state.
+pub fn Page.visit<S: std.Storable>(mut p: Page<S>, address: str) needs { std.test.Asserts } {
+    p.go(address, false)
+    p.settle()
+}
+
+pub fn Page.back<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
+    if p.step == 0 {
+        p.fail("There is no earlier page to go back to.")
+        return
+    }
+    p.step -= 1
+    p.arrive()
+    p.settle()
+}
+
+pub fn Page.forward<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
+    if p.step + 1 >= p.steps.len() {
+        p.fail("There is no later page to go forward to.")
+        return
+    }
+    p.step += 1
+    p.arrive()
+    p.settle()
+}
+
+/// Answer the oldest waiting request to exactly `url`. Status 0 is no answer at all. There are no
+/// automatic retries here: the app hears this answer.
+pub fn Page.answer<S: std.Storable>(mut p: Page<S>, url: str, status: u32, body: str) needs { std.test.Asserts } {
+    for i in 0..p.asked.len() {
+        if p.asked[i].url != url { continue }
+        let ask = p.asked[i].clone()
+        let rest: Vec<Request> = []
+        for j in 0..p.asked.len() { if j != i { rest.push(p.asked[j].clone()) } }
+        p.asked = move rest
+        p.reply(ask.tag, body, status)
+        p.settle()
+        return
+    }
+    let urls: Vec<str> = [a.url.clone() for a in p.asked]
+    p.fail(if urls.is_empty() { "Nothing is waiting for an answer from $url." } else { "Nothing is waiting for an answer from $url. Waiting: ${quoted(urls)}." })
+}
+
+/// Send a server-sent event on the connection to `url`.
+pub fn Page.push_event<S: std.Storable>(mut p: Page<S>, url: str, data: str) needs { std.test.Asserts } {
+    for i in 0..p.streams.len() {
+        if p.streams[i].url == url {
+            let tag = p.streams[i].tag.clone()
+            p.reply(tag, data, 200)
+            p.settle()
+            return
+        }
+    }
+    p.fail("The app is not listening to $url.")
+}
+
+/// Let `ms` pass, so that timers from [[Cx.after]] run.
+pub fn Page.wait<S: std.Storable>(mut p: Page<S>, ms: u32) needs { std.test.Asserts } {
+    let left = ms
+    loop {
+        let soon: Option<u64> = .None
+        for i in 0..p.timers.len() {
+            if p.timers[i].left > left { continue }
+            if soon is .Some(j) && p.timers[j].left <= p.timers[i].left { continue }
+            soon = .Some(i)
+        }
+        let .Some(i) = soon else { break }
+        let due = p.timers[i].clone()
+        left -= due.left
+        let rest: Vec<Timer> = []
+        for j in 0..p.timers.len() {
+            if j != i { rest.push(Timer { tag: p.timers[j].tag.clone(), left: p.timers[j].left - due.left }) }
+        }
+        p.timers = move rest
+        p.reply(due.tag, "", 0)
+        p.settle()
+    }
+    for i in 0..p.timers.len() { p.timers[i].left -= left }
+}
+
+// --- looking ---
+
+/// Is `text` somewhere on the page? Text split between elements is joined, and runs of spaces
+/// count as one.
+pub fn Page.sees<S: std.Storable>(p: Page<S>, text: str) -> bool { p.text_in(0).contains(text) }
+
+/// Fail unless `text` is on the page.
+pub fn Page.expect<S: std.Storable>(p: Page<S>, text: str) needs { std.test.Asserts } {
+    if !p.sees(text) { p.fail("\"$text\" is not on the page.") }
+}
+
+/// Fail if `text` is on the page.
+pub fn Page.expect_gone<S: std.Storable>(p: Page<S>, text: str) needs { std.test.Asserts } {
+    if p.sees(text) { p.fail("\"$text\" is still on the page.") }
+}
+
+/// The main heading.
+pub fn Page.heading<S: std.Storable>(p: Page<S>) -> str {
+    for at in p.under(0) { if p.dom.nodes[at.to_u64()].text == "h1" && p.is_element(at) { return clean(dom_text_of(p.dom.nodes, at)) } }
+    ""
+}
+
+/// The text of each list item, in order.
+pub fn Page.items<S: std.Storable>(p: Page<S>) -> Vec<str> {
+    [p.text_in(at) for at in p.under(p.over()) if p.role(at) == "listitem"]
+}
+
+/// What is in the field, or chosen in the drop-down, labelled `label`.
+pub fn Page.value<S: std.Storable>(p: Page<S>, label: str) -> str needs { std.test.Asserts } {
+    let .Some(at) = p.field(label) else { return "" }
+    p.value_of(at)
+}
+
+/// Is the checkbox or radio button called `name` ticked?
+pub fn Page.ticked<S: std.Storable>(p: Page<S>, name: str) -> bool needs { std.test.Asserts } {
+    let .Some(at) = p.one(p.find(name, true), "checkbox or radio button", name, "") else { return false }
+    p.dom.has(at, "checked")
+}
+
+/// Is the button or field called `name` disabled?
+pub fn Page.disabled<S: std.Storable>(p: Page<S>, name: str) -> bool needs { std.test.Asserts } {
+    let .Some(at) = p.one(p.find(name, false), "button or field", name, "") else { return false }
+    p.dom.has(at, "disabled")
+}
+
+/// Is there a button, link or field called `name`?
+pub fn Page.has<S: std.Storable>(p: Page<S>, name: str) -> bool { p.find(name, false).len() > 0 }
+
+/// The name of what has the cursor, or "".
+pub fn Page.focused<S: std.Storable>(p: Page<S>) -> str {
+    let .Some(at) = p.cursor else { return "" }
+    p.name_of(at)
+}
+
+/// The path and query in the address bar.
+pub fn Page.address<S: std.Storable>(p: Page<S>) -> str { p.steps[p.step].clone() }
+
+pub fn Page.title<S: std.Storable>(p: Page<S>) -> str { p.title.clone() }
+
+/// What was announced with [[Cx.say]], oldest first.
+pub fn Page.said<S: std.Storable>(p: Page<S>) -> Vec<str> { p.said.clone() }
+
+/// The requests waiting for an answer, oldest first.
+pub fn Page.waiting<S: std.Storable>(p: Page<S>) -> Vec<Request> { p.asked.clone() }
+
+/// The app's state, for what the page does not show.
+pub fn Page.state<S: std.Storable>(p: Page<S>) -> view S { p.v.state }
+
+/// The page as an indented outline, one thing to a line. Print it with `dbg(p.outline())`.
+pub fn Page.outline<S: std.Storable>(p: Page<S>) -> str {
+    let out = "address ${p.address()}\n"
+    let over = p.over()
+    if over == 0 {
+        for c in p.dom.nodes[0].children { p.draw(c, 0, mut out) }
+    } else {
+        out.push("(a dialog is open, so the rest of the page is out of reach)\n")
+        p.draw(over, 0, mut out)
+    }
+    out
+}
+
+// --- finding ---
+
+fn quoted(all: Vec<str>) -> str { std.text.join([ "\"$s\"" for s in all ], ", ") }
+
+/// Trimmed, with each run of white space as one space.
+fn clean(s: str) -> str {
+    let words = s.replace("\n", " ").replace("\t", " ").split(" ").filter { w => w.len() > 0 }
+    std.text.join(words, " ")
+}
+
+priv fn Page.fail<S: std.Storable>(p: Page<S>, why: str) needs { std.test.Asserts } {
+    std.test.fail_msg("$why\n\nThe page:\n${p.outline()}")
+}
+
+priv fn Page.is_element<S: std.Storable>(p: Page<S>, at: u32) -> bool { p.dom.nodes[at.to_u64()].kind == .Element }
+
+/// Everything below `at` that is not hidden, in page order.
+priv fn Page.under<S: std.Storable>(p: Page<S>, at: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    p.gather(at, mut out)
+    out
+}
+
+priv fn Page.gather<S: std.Storable>(p: Page<S>, at: u32, mut out: Vec<u32>) {
+    for c in p.dom.nodes[at.to_u64()].children {
+        if p.dom.has(c, "hidden") { continue }
+        // A dialog that is not open does not show.
+        if p.dom.nodes[c.to_u64()].text == "dialog" && p.is_element(c) && !p.dom.nodes[c.to_u64()].modal { continue }
+        out.push(c)
+        p.gather(c, mut out)
+    }
+}
+
+/// The dialog open over the page, or 0.
+priv fn Page.over<S: std.Storable>(p: Page<S>) -> u32 {
+    let top: u32 = 0
+    for at in p.under(0) { if p.dom.nodes[at.to_u64()].modal { top = at } }
+    top
+}
+
+/// The text shown inside `at`, with a space wherever a box begins or ends.
+priv fn Page.text_in<S: std.Storable>(p: Page<S>, at: u32) -> str {
+    let all = ""
+    p.text_part(at, mut all)
+    clean(all)
+}
+
+priv fn Page.text_part<S: std.Storable>(p: Page<S>, at: u32, mut all: str) {
+    let n = at.to_u64()
+    if p.dom.nodes[n].kind == .Text { all.push(p.dom.nodes[n].text) }
+    if at != 0 && (!p.is_element(at) || p.dom.has(at, "hidden") || (p.dom.nodes[n].text == "dialog" && !p.dom.nodes[n].modal)) { return }
+    let box = !is_inline(p.dom.nodes[n].text)
+    if box { all.push(" ") }
+    for c in p.dom.nodes[n].children { p.text_part(c, mut all) }
+    if box { all.push(" ") }
+}
+
+fn is_inline(tag: str) -> bool {
+    let all: Vec<str> = ["a", "b", "i", "u", "em", "strong", "small", "span", "code", "label", "sub", "sup"]
+    all.contains(tag)
+}
+
+priv fn Page.role<S: std.Storable>(p: Page<S>, at: u32) -> str {
+    if !p.is_element(at) { return "" }
+    if p.dom.get(at, "role") is .Some(r) { return r }
+    let tag = p.dom.nodes[at.to_u64()].text
+    if tag == "input" {
+        let kind = p.dom.get(at, "type") ?? "text"
+        if kind == "checkbox" || kind == "radio" { return kind }
+        if kind == "submit" || kind == "button" || kind == "reset" { return "button" }
+        return if kind == "hidden" { "" } else { "textbox" }
+    }
+    match tag {
+        "button" | "summary" => "button",
+        "a" => if p.dom.has(at, "href") { "link" } else { "" },
+        "textarea" => "textbox",
+        "select" => "combobox",
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading",
+        "li" => "listitem",
+        "dialog" => "dialog",
+        _ => "",
+    }
+}
+
+/// What a screen reader would call it.
+priv fn Page.name_of<S: std.Storable>(p: Page<S>, at: u32) -> str {
+    if p.dom.get(at, "aria-labelledby") is .Some(ids) {
+        let parts: Vec<str> = []
+        for id in ids.split(" ") { if p.by_id(id) is .Some(n) { parts.push(clean(dom_text_of(p.dom.nodes, n))) } }
+        return std.text.join(parts, " ")
+    }
+    if p.dom.get(at, "aria-label") is .Some(l) && l.len() > 0 { return clean(l) }
+    let role = p.role(at)
+    if role == "textbox" || role == "combobox" || role == "checkbox" || role == "radio" {
+        if p.dom.get(at, "id") is .Some(id) {
+            for n in 0..p.dom.nodes.len() {
+                if p.dom.nodes[n].text == "label" && p.dom.get(n.to_u32(), "for") is .Some(f) && f == id && id.len() > 0 && p.is_shown(n.to_u32()) {
+                    return p.label_text(n.to_u32())
+                }
+            }
+        }
+        let up = p.dom.nodes[at.to_u64()].parent
+        while up != 0 {
+            if p.dom.nodes[up.to_u64()].text == "label" { return p.label_text(up) }
+            up = p.dom.nodes[up.to_u64()].parent
+        }
+        return p.dom.get(at, "placeholder") ?? p.dom.get(at, "title") ?? ""
+    }
+    if p.dom.nodes[at.to_u64()].text == "input" { return p.dom.get(at, "value") ?? "" }
+    let text = clean(dom_text_of(p.dom.nodes, at))
+    if text.len() > 0 { return text }
+    for n in p.under(at) { if p.dom.get(n, "alt") is .Some(a) { return a } }
+    p.dom.get(at, "title") ?? ""
+}
+
+/// A label's text without that of the fields inside it.
+priv fn Page.label_text<S: std.Storable>(p: Page<S>, at: u32) -> str {
+    let all = ""
+    p.label_part(at, mut all)
+    clean(all)
+}
+
+priv fn Page.label_part<S: std.Storable>(p: Page<S>, at: u32, mut all: str) {
+    for c in p.dom.nodes[at.to_u64()].children {
+        let n = c.to_u64()
+        if p.dom.nodes[n].kind == .Text { all.push(p.dom.nodes[n].text) }
+        let tag = p.dom.nodes[n].text
+        if p.is_element(c) && tag != "select" && tag != "textarea" && tag != "button" { p.label_part(c, mut all) }
+    }
+}
+
+/// Still part of the page?
+priv fn Page.is_shown<S: std.Storable>(p: Page<S>, at: u32) -> bool {
+    let n = at
+    while n != 0 {
+        let up = p.dom.nodes[n.to_u64()].parent
+        if !p.dom.nodes[up.to_u64()].children.contains(n) { return false }
+        n = up
+    }
+    true
+}
+
+priv fn Page.by_id<S: std.Storable>(p: Page<S>, id: str) -> Option<u32> {
+    for at in p.under(0) { if p.dom.get(at, "id") is .Some(x) && x == id { return .Some(at) } }
+    .None
+}
+
+/// What can be used now, by its name. `press` leaves out what is only typed in.
+priv fn Page.find<S: std.Storable>(p: Page<S>, name: str, press: bool) -> Vec<u32> {
+    [at for at in p.under(p.over()) if p.usable(at, press) && p.name_of(at) == name]
+}
+
+priv fn Page.usable<S: std.Storable>(p: Page<S>, at: u32, press: bool) -> bool {
+    let role = p.role(at)
+    if role == "button" || role == "link" || role == "checkbox" || role == "radio" || role == "tab" || role == "menuitem" || role == "switch" { return true }
+    !press && (role == "textbox" || role == "combobox")
+}
+
+/// The one thing asked for, or a failure that says what there is instead.
+priv fn Page.one<S: std.Storable>(p: Page<S>, found: Vec<u32>, what: str, name: str, narrower: str) -> Option<u32> needs { std.test.Asserts } {
+    if found.len() == 1 { return .Some(found[0]) }
+    if found.len() > 1 {
+        let hint = if narrower.is_empty() { "" } else { " Say which with $narrower(\"text near it\", \"$name\")." }
+        p.fail("There are ${found.len()} called \"$name\".$hint")
+        return .None
+    }
+    let names: Vec<str> = []
+    for at in p.under(p.over()) {
+        if !p.usable(at, true) { continue }
+        let n = p.name_of(at)
+        if !names.contains(n) { names.push(move n) }
+    }
+    p.fail(if names.is_empty() { "There is no $what called \"$name\", nor any other." } else { "There is no $what called \"$name\". There is: ${quoted(names)}." })
+    .None
+}
+
+priv fn Page.field<S: std.Storable>(p: Page<S>, label: str) -> Option<u32> needs { std.test.Asserts } {
+    let found: Vec<u32> = []
+    let names: Vec<str> = []
+    for at in p.under(p.over()) {
+        let role = p.role(at)
+        if role != "textbox" && role != "combobox" { continue }
+        let n = p.name_of(at)
+        if n == label { found.push(at) }
+        names.push(move n)
+    }
+    if found.len() == 1 {
+        if p.dom.has(found[0], "disabled") {
+            p.fail("The field \"$label\" is disabled.")
+            return .None
+        }
+        return .Some(found[0])
+    }
+    if found.len() > 1 { p.fail("There are ${found.len()} fields labelled \"$label\".") }
+    else if names.is_empty() { p.fail("There is no field labelled \"$label\", nor any other field.") }
+    else { p.fail("There is no field labelled \"$label\". There is: ${quoted(names)}.") }
+    .None
+}
+
+priv fn Page.value_of<S: std.Storable>(p: Page<S>, at: u32) -> str {
+    if p.dom.nodes[at.to_u64()].value is .Some(v) { return v.clone() }
+    if p.dom.nodes[at.to_u64()].text == "select" {
+        for o in p.under(at) { if p.dom.nodes[o.to_u64()].text == "option" && p.is_element(o) { return dom_option_value(p.dom.nodes, o.to_u64()) } }
+    }
+    if p.dom.nodes[at.to_u64()].text == "textarea" { return dom_text_of(p.dom.nodes, at) }
+    let kind = p.dom.get(at, "type") ?? ""
+    p.dom.get(at, "value") ?? (if kind == "checkbox" || kind == "radio" { "on" } else { "" })
+}
+
+priv fn Page.draw<S: std.Storable>(p: Page<S>, at: u32, depth: u64, mut out: str) {
+    let n = at.to_u64()
+    let pad = ""
+    for _ in 0..depth { pad.push("  ") }
+    if p.dom.nodes[n].kind == .Text {
+        let t = clean(p.dom.nodes[n].text)
+        if t.len() > 0 { out.push("$pad\"$t\"\n") }
+        return
+    }
+    if !p.is_element(at) || p.dom.has(at, "hidden") { return }
+    if p.dom.nodes[n].text == "dialog" && !p.dom.nodes[n].modal { return }
+    let role = p.role(at)
+    let name = p.name_of(at)
+    let state = if p.dom.has(at, "disabled") { " (disabled)" } else { "" }
+    if role == "textbox" || role == "combobox" {
+        let bad = if (p.dom.get(at, "aria-invalid") ?? "") == "true" { " (in error)" } else { "" }
+        out.push("$pad$role \"$name\" = \"${p.value_of(at)}\"$state$bad\n")
+    } else if role == "checkbox" || role == "radio" {
+        out.push("$pad$role \"$name\"${if p.dom.has(at, "checked") { " (ticked)" } else { "" }}$state\n")
+    } else if role == "button" || role == "link" || role == "heading" {
+        out.push("$pad$role \"$name\"$state\n")
+    } else {
+        let mark = if role.len() > 0 { role } else { p.dom.nodes[n].text.clone() }
+        // A label is already said by its field.
+        if mark == "label" {
+            for c in p.dom.nodes[n].children { if p.is_element(c) { p.draw(c, depth, mut out) } }
+            return
+        }
+        let inner = ""
+        for c in p.dom.nodes[n].children { p.draw(c, depth + 1, mut inner) }
+        if inner.is_empty() { return }
+        out.push("$pad$mark${if role == "dialog" { " \"$name\"" } else { "" }}\n$inner")
+    }
+}
+
+// --- making it happen ---
+
+priv fn Page.press_node<S: std.Storable>(mut p: Page<S>, at: u32, name: str) needs { std.test.Asserts } {
+    if p.dom.has(at, "disabled") {
+        p.fail("\"$name\" is disabled.")
+        return
+    }
+    p.move_to(at)
+    // Leaving a field can redraw the page under the pointer.
+    if !p.is_shown(at) {
+        p.fail("\"$name\" went away when the cursor left the last field, before it could be pressed.")
+        return
+    }
+    let role = p.role(at)
+    p.fire(at, "click", "")
+    if role == "checkbox" || role == "radio" {
+        let n = at.to_u64()
+        if role == "radio" {
+            if p.dom.has(at, "checked") { return }
+            let group = p.dom.get(at, "name") ?? ""
+            for other in p.under(0) {
+                if group.len() > 0 && p.role(other) == "radio" && (p.dom.get(other, "name") ?? "") == group { dom_unset(mut p.dom.nodes[other.to_u64()].attrs, "checked") }
+            }
+            dom_set(mut p.dom.nodes[n].attrs, "checked", "")
+        } else if p.dom.has(at, "checked") { dom_unset(mut p.dom.nodes[n].attrs, "checked") } else { dom_set(mut p.dom.nodes[n].attrs, "checked", "") }
+        p.fire(at, "input", "")
+        p.fire(at, "change", "")
+        return
+    }
+    if role == "link" {
+        let to = p.dom.get(at, "href") ?? ""
+        if !p.dom.has(at, "data-platelix-link") {
+            p.fail("\"$name\" is a plain link to $to, which would load another page. Links inside the app are made with v.link.")
+            return
+        }
+        p.go(to, false)
+        return
+    }
+    let kind = p.dom.get(at, "type") ?? (if p.dom.nodes[at.to_u64()].text == "button" { "submit" } else { "" })
+    if role == "button" && kind == "submit" && p.is_shown(at) { p.submit(at) }
+}
+
+/// Submit the form around `from`, if there is one, as the browser would.
+priv fn Page.submit<S: std.Storable>(mut p: Page<S>, from: u32) needs { std.test.Asserts } {
+    let form = from
+    while form != 0 && p.dom.nodes[form.to_u64()].text != "form" { form = p.dom.nodes[form.to_u64()].parent }
+    if form == 0 { return }
+    for at in p.under(form) {
+        // Enter does nothing while the form's button is disabled.
+        if p.role(at) == "button" && (p.dom.get(at, "type") ?? "submit") == "submit" {
+            if p.dom.has(at, "disabled") { return }
+            break
+        }
+    }
+    if !p.dom.has(form, "novalidate") {
+        for at in p.under(form) {
+            let empty = p.role(at) == "textbox" && p.value_of(at).is_empty()
+            let kind = p.dom.get(at, "type") ?? ""
+            if (p.dom.has(at, "required") && empty) || (kind == "email" && !empty && !p.value_of(at).contains("@")) {
+                p.fail("The browser stops this form itself, with its own message at \"${p.name_of(at)}\", so on_submit does not run. Put v.attr(\"novalidate\", \"\") on the form to show your own messages.")
+                return
+            }
+        }
+    }
+    p.fire(form, "submit", "")
+}
+
+/// Put the cursor somewhere else. Leaving a field runs its `on_change` and `focusout`.
+priv fn Page.move_to<S: std.Storable>(mut p: Page<S>, at: u32) {
+    let old = p.cursor ?? 0
+    if old == at { return }
+    let changed = p.edited
+    p.edited = false
+    p.cursor = if at == 0 { .None } else { .Some(at) }
+    if old == 0 || !p.is_shown(old) { return }
+    if changed { p.fire(old, "change", "") }
+    p.fire(old, "focusout", "")
+}
+
+/// Run the handlers for an event, from the inside out.
+priv fn Page.fire<S: std.Storable>(mut p: Page<S>, from: u32, event: str, carried: str) {
+    let hooks: Vec<(u32, DomHook)> = []
+    let at = from
+    loop {
+        for h in p.dom.nodes[at.to_u64()].hooks { if h.name == event { hooks.push((at, h.clone())) } }
+        if at == 0 || event == "cancel" { break }
+        at = p.dom.nodes[at.to_u64()].parent
+    }
+    for (n, h) in hooks {
+        // An earlier handler may have taken this one's element away.
+        if (p.dom.ids.lookup(h.id) ?? 0) != n || !p.is_shown(n) { continue }
+        let kind = p.dom.get(n, "type") ?? ""
+        let input = if carried.len() > 0 { carried.clone() }
+            else if kind == "checkbox" { if p.dom.has(n, "checked") { "true" } else { "false" } }
+            else { p.value_of(n) }
+        p.run(h, input, 0)
+    }
+}
+
+priv fn Page.run<S: std.Storable>(mut p: Page<S>, h: DomHook, input: str, status: u32) {
+    drive(mut p.v, p.app, h.scope, h.slot, status, input)
+    p.dom.apply(p.v.frame().view_of())
+}
+
+fn drive<S: std.Storable>(mut v: View<S>, app: fn(mut View<S>) -> (), scope: u32, slot: u32, status: u32, input: str) {
+    v.event(scope, slot, status, input) { v => app(mut v) }
+}
+
+priv fn Page.reply<S: std.Storable>(mut p: Page<S>, tag: str, body: str, status: u32) {
+    for i in 0..p.dom.replies.len() {
+        if p.dom.replies[i].name == tag {
+            let h = p.dom.replies[i].clone()
+            p.run(h, body, status)
+            return
+        }
+    }
+    let cut = tag.find(":") ?? return
+    for i in 0..p.dom.replies.len() {
+        if p.dom.replies[i].name == "${tag[..cut]}:*" {
+            let h = p.dom.replies[i].clone()
+            p.run(h, "${tag[cut + 1..]}\n$body", status)
+            return
+        }
+    }
+}
+
+priv fn Page.forget<S: std.Storable>(mut p: Page<S>, tag: str) {
+    let asked = p.asked.filter { a => a.tag != tag }
+    p.asked = move asked
+    let streams = p.streams.filter { a => a.tag != tag }
+    p.streams = move streams
+}
+
+/// Do what the app asked for, until it asks for nothing more. A browser, too, waits for the
+/// event to finish before it does any of this.
+priv fn Page.settle<S: std.Storable>(mut p: Page<S>) {
+    let rounds: u64 = 0
+    while p.dom.asks.len() > 0 {
+        rounds += 1
+        // The app keeps sending itself from page to page.
+        assert rounds < 100
+        let asks = std.mem.take(mut p.dom.asks)
+        for a in asks { p.grant(a) }
+    }
+    let live = p.streams.filter { a => p.dom.replies.any({ h => h.name == a.tag }) }
+    p.streams = move live
+}
+
+priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {
+    match a {
+        .Fetch { tag, method, url, body } => {
+            p.forget(tag)
+            p.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone() })
+        }
+        .Upload { file, tag, url, field } => {
+            p.forget(tag)
+            p.asked.push(Request { tag: tag.clone(), method: "POST", url: url.clone(), body: "$field=file $file" })
+        }
+        .Listen { tag, url } => {
+            p.forget(tag)
+            p.streams.push(Request { tag: tag.clone(), method: "GET", url: url.clone(), body: "" })
+        }
+        .Stop { tag } => p.forget(tag),
+        .Timer { tag, ms } => {
+            let rest = p.timers.filter { t => t.tag != tag }
+            p.timers = move rest
+            p.timers.push(Timer { tag: tag.clone(), left: ms })
+        }
+        .Title { text } => p.title = text.clone(),
+        .Say { text } => p.said.push(text.clone()),
+        .Focus { id } => {
+            let found: Option<u32> = if id.len() > 0 { p.by_id(id) } else { p.first_error() }
+            if found is .Some(at) { p.move_to(at) }
+        }
+        .Go { path, replace } => p.go(path, replace),
+        .Route { hook } => {
+            let here = p.where_now()
+            p.run(hook, here, 0)
+        }
+    }
+}
+
+priv fn Page.first_error<S: std.Storable>(p: Page<S>) -> Option<u32> {
+    for at in p.under(0) { if (p.dom.get(at, "aria-invalid") ?? "") == "true" { return .Some(at) } }
+    .None
+}
+
+/// The address as a route handler gets it.
+priv fn Page.where_now<S: std.Storable>(p: Page<S>) -> str {
+    let (path, query) = split_address(p.steps[p.step])
+    "$path\n$query"
+}
+
+priv fn Page.go<S: std.Storable>(mut p: Page<S>, address: str, replace: bool) {
+    // Leaving the site is refused, as in the browser.
+    if !address.starts_with("/") && !address.starts_with("?") { return }
+    if address.starts_with("//") || address.starts_with("/\\") { return }
+    let to = if address.starts_with("?") { "${split_address(p.steps[p.step]).0}$address" } else { address.clone() }
+    if replace { p.steps[p.step] = dom_address(to) } else {
+        let kept = p.steps.slice(0, p.step + 1)
+        p.steps = move kept
+        if p.steps[p.step] != dom_address(to) {
+            p.steps.push(dom_address(to))
+            p.step += 1
+        }
+    }
+    p.arrive()
+}
+
+priv fn Page.arrive<S: std.Storable>(mut p: Page<S>) {
+    let ids: Vec<u32> = [h.id for h in p.dom.routes]
+    for id in ids {
+        // An earlier one may have taken this one's element away.
+        for i in 0..p.dom.routes.len() {
+            if p.dom.routes[i].id != id { continue }
+            let h = p.dom.routes[i].clone()
+            let here = p.where_now()
+            p.run(h, here, 0)
+            break
+        }
+    }
+}
+
+/// Encoded as a browser writes it in the address bar.
+fn dom_address(s: str) -> str {
+    let out = ""
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c > ' ' && c < 127 && c != '"' && c != '<' && c != '>' { out.push(s[i..i + 1]) } else { std.url.encode_component_bytes(mut out, [c]) }
+    }
+    out
+}

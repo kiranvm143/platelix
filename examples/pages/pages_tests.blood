@@ -1,0 +1,47 @@
+namespace pages
+
+test "settings ask for a sign-in, then open" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Settings")
+    assert p.address() == "/sign-in?next=%2Fsettings%2Fprofile"
+    p.press("Continue")
+    assert p.address() == "/settings/profile"
+    p.press("Alerts")
+    p.expect("Your alerts")
+    p.back()
+    p.expect("Your profile")
+}
+
+test "signing out asks first, and Escape is a no" {
+    let p = platelix.Page.open(init, app, "/sign-in?next=/settings/profile")
+    p.press("Continue")
+    p.press("Sign out")
+    assert !p.has("Alerts")
+    p.key("Escape")
+    p.expect("Your profile")
+    p.press("Sign out")
+    p.press("Leave")
+    assert p.heading() == "Articles"
+    assert p.said() == ["Signed out"]
+}
+
+test "a search narrows the list and lives in the address" {
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("Search articles", "e 20")
+    assert p.items() == ["article 20", "article 200"]
+    assert p.address() == "/?q=e+20"
+    p.wait(600)
+    assert p.said() == ["2 articles"]
+    p.press("article 200")
+    assert p.title() == "Article 200"
+    p.back()
+    assert p.value("Search articles") == "e 20"
+}
+
+test "a late page fills in" {
+    let p = platelix.Page.open(init, app, "/late")
+    p.wait(299)
+    p.expect_gone("Line 1")
+    p.wait(1)
+    p.expect("Line 200")
+}

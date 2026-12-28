@@ -48,12 +48,34 @@ fn Cx.fill<T>(mut cx: Cx, mut e: Entry<T>, move value: T) {
     cx.set(mut e.busy, false)
 }
 
+/// Read an answer in a handler. `missing` is for when there is none.
+pub fn Cx.data<T, R>(_cx: Cx, c: Cache<T>, url: str, move missing: R, f: T -> R) -> R {
+    let .Some(at) = c.places.lookup(url) else { return missing }
+    match c.all[at].value.value { .Some(x) => f(x), .None => missing }
+}
+
+/// Change an answer that is here, such as adding what was just saved. Nothing is sent.
+pub fn Cx.edit_data<T: std.Storable>(mut cx: Cx, mut c: Cache<T>, url: str, f: (mut T) -> ()) {
+    let .Some(at) = c.places.lookup(url) else { return }
+    let old = std.mem.replace(mut c.all[at].value.value, .None)
+    match move old {
+        .Some(x) => {
+            let next = move x
+            f(mut next)
+            c.all[at].value.value = .Some(move next)
+            cx.dirty.insert(c.all[at].value.id.to_u64(), 0)
+        }
+        .None => {}
+    }
+}
+
 /// Ask again for every address here that starts with `prefix`, after a save, say. What is
 /// already shown stays until the new answer is in.
 pub fn Cx.refresh<T>(mut cx: Cx, mut c: Cache<T>, prefix: str) {
     for i in 0..c.all.len() {
         if !c.all[i].url.starts_with(prefix) { continue }
         cx.set(mut c.all[i].busy, true)
+        cx.set(mut c.all[i].failed, false)
         cx.ask(c, c.all[i].url)
     }
 }

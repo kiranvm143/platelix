@@ -313,6 +313,15 @@ fn View.close_el<S>(mut v: View<S>, outer: u32) {
     v.ops.op(OP_CLOSE)
 }
 
+/// An id for the next element, the same on the server and in the browser.
+fn View.fresh_id<S>(v: View<S>, what: str) -> str { "$what-${v.scope}-${v.cursor}" }
+
+/// Read a field once, outside any binding, for what never changes about it.
+fn View.field_view<S>(v: View<S>, read: (S, mut Reader) -> FieldView) -> FieldView {
+    let r = Reader { deps: [] }
+    read(v.state, mut r)
+}
+
 /// Text that never changes.
 pub fn View.text<S>(mut v: View<S>, s: str) {
     if !(v.mode is .Build) { return }

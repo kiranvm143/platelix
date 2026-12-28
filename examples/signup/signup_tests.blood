@@ -1,0 +1,27 @@
+namespace signup
+
+test "errors wait until a field is left, and the server's land on theirs" {
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("Email", "kiran")
+    p.expect_gone("An email address has an @ in it.")
+    p.leave()
+    p.expect("An email address has an @ in it.")
+    p.press("Sign up")
+    p.expect("Use at least 8 characters.")
+    assert p.focused() == "Email"
+    assert p.waiting().is_empty()
+
+    p.fill("Email", "kiran@example.com")
+    p.fill("Password", "correct horse")
+    p.press("Sign up")
+    assert p.waiting()[0].body == "{\"email\":\"kiran@example.com\",\"password\":\"correct horse\"}"
+    assert p.disabled("Signing up")
+    p.answer("/api/signup", 422, "{\"field\":\"email\",\"message\":\"Taken.\"}")
+    p.expect("Taken.")
+
+    // The same address may be free by now, so it can be sent again as it is.
+    p.press("Sign up")
+    p.expect_gone("Taken.")
+    p.answer("/api/signup", 200, "{}")
+    p.expect("Welcome, kiran@example.com.")
+}

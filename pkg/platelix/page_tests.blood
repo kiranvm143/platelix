@@ -1,0 +1,56 @@
+namespace platelix
+
+struct Mix { size: Signal<str>, kind: Signal<str>, log: Signal<str>, note: Field, gone: Signal<bool> }
+
+fn mix(mut cx: Cx) -> Mix {
+    Mix { size: cx.signal(""), kind: cx.signal("Food"), log: cx.signal(""), note: cx.field(""), gone: cx.signal(false) }
+}
+
+fn mix_page(mut v: View<Mix>) {
+    v.div { v =>
+        v.on_click { s, cx => cx.update(mut s.log) { l => l.push("outer ") } }
+        v.button { v =>
+            v.on_click { s, cx => cx.update(mut s.log) { l => l.push("inner ") } }
+            v.text("Go")
+        }
+    }
+    v.radio_field("Size", ["S", "M"], { s, r => r.get(s.size) }, { s, r => r.get(s.size) == "M" }) { s, cx => cx.set(mut s.size, cx.input()) }
+    v.select_field("Kind", ["Food", "Travel"], { s, r => r.get(s.kind) }) { s, cx => cx.set(mut s.kind, cx.input()) }
+    v.text_area("Note", { s, r => r.field(s.note) }, { s, cx => cx.enter(mut s.note) }) { v => v.attr("rows", "3") }
+    v.button { v =>
+        v.on_click { s, cx => cx.focus_field(s.note) }
+        v.text("Write")
+    }
+    v.p { v =>
+        v.attr("hidden", "")
+        v.text("secret")
+    }
+}
+
+test "events go from the inside out" {
+    let p = Page.open(mix, mix_page, "/")
+    p.press("Go")
+    assert p.state().log.value == "inner outer "
+}
+
+test "choices, drop-downs and long text" {
+    let p = Page.open(mix, mix_page, "/")
+    p.press("S")
+    assert p.ticked("S") && !p.ticked("M")
+    p.press("M")
+    assert p.ticked("M") && !p.ticked("S") && p.disabled("S")
+    assert p.value("Kind") == "Food"
+    p.choose("Kind", "Travel")
+    assert p.state().kind.value == "Travel" && p.value("Kind") == "Travel"
+    p.press("Write")
+    assert p.focused() == "Note"
+    p.fill("Note", "two\nlines")
+    assert p.state().note.text.value == "two\nlines"
+    assert !p.sees("secret")
+}
+
+test "the outline says what a person would find" {
+    let p = Page.open(mix, mix_page, "/a b")
+    p.press("S")
+    assert p.outline() == "address /a%20b\ndiv\n  button \"Go\"\nfieldset\n  legend\n    \"Size\"\n  radio \"S\" (ticked)\n  radio \"M\"\ndiv\n  combobox \"Kind\" = \"Food\"\ndiv\n  textbox \"Note\" = \"\"\nbutton \"Write\"\n"
+}

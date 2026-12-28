@@ -5,25 +5,33 @@ namespace platelix
 pub struct Field {
     priv text: Signal<str>
     priv error: Signal<str>
+    /// From [[Cx.fault]], until the text changes or the form is sent again.
+    priv fault: Signal<str>
     priv shown: Signal<bool>
 }
 
 /// What a [[View.field]] shows.
 pub struct FieldView {
+    /// The input's id on the page.
+    pub id: str
     pub text: str
     pub error: str
 }
 
 pub fn Cx.field(mut cx: Cx, start: str) -> Field {
-    Field { text: cx.signal(start.clone()), error: cx.signal(""), shown: cx.signal(false) }
+    Field { text: cx.signal(start.clone()), error: cx.signal(""), fault: cx.signal(""), shown: cx.signal(false) }
 }
 
 pub fn Reader.text(mut r: Reader, f: Field) -> str { r.get(f.text) }
 
 pub fn Reader.field(mut r: Reader, f: Field) -> FieldView {
-    let error = if r.get(f.shown) { r.get(f.error) } else { "" }
-    FieldView { text: r.get(f.text), error: move error }
+    let fault = r.get(f.fault)
+    let error = if fault.len() > 0 { move fault } else if r.get(f.shown) { r.get(f.error) } else { "" }
+    FieldView { id: field_id(f), text: r.get(f.text), error: move error }
 }
+
+/// The same on the server and in the browser, as signals are made in the same order on both.
+fn field_id(f: Field) -> str { "field-${f.text.id}" }
 
 /// The text, inside a handler.
 pub fn Cx.text(cx: Cx, f: Field) -> str { cx.peek(f.text) }
@@ -34,6 +42,7 @@ pub fn Cx.enter(mut cx: Cx, mut f: Field) {
         if cx.peek(f.text).len() > 0 { cx.set(mut f.shown, true) }
     } else {
         cx.set(mut f.text, cx.input())
+        cx.set(mut f.fault, "")
     }
 }
 
@@ -41,24 +50,27 @@ pub fn Cx.enter(mut cx: Cx, mut f: Field) {
 /// worked out again as the person types.
 pub fn Cx.check(mut cx: Cx, mut f: Field, error: str) { cx.set(mut f.error, error.clone()) }
 
-/// Report an error now, such as one from the server. It lasts until the field is checked again.
-pub fn Cx.fault(mut cx: Cx, mut f: Field, error: str) {
-    cx.set(mut f.error, error.clone())
-    cx.set(mut f.shown, true)
-}
+/// Report an error now, such as one from the server. It goes when the text changes, or at the next
+/// [[Cx.passes]], so the same text can be sent again.
+pub fn Cx.fault(mut cx: Cx, mut f: Field, error: str) { cx.set(mut f.fault, error.clone()) }
 
 /// Show this field's error if it has one. True when the field is fine. Call it for every field
 /// on submit, before deciding.
 pub fn Cx.passes(mut cx: Cx, mut f: Field) -> bool {
+    cx.set(mut f.fault, "")
     cx.set(mut f.shown, true)
     cx.peek(f.error).is_empty()
 }
 
-/// Empty the field and forget its errors.
-pub fn Cx.reset(mut cx: Cx, mut f: Field) {
-    cx.set(mut f.text, "")
+/// Put `text` in the field and show no error until the person has had another go.
+pub fn Cx.reset(mut cx: Cx, mut f: Field, text: str) {
+    cx.set(mut f.text, text.clone())
+    cx.set(mut f.fault, "")
     cx.set(mut f.shown, false)
 }
+
+/// Move the cursor to this field, once the page is up to date.
+pub fn Cx.focus_field(mut cx: Cx, f: Field) { cx.focus(field_id(f)) }
 
 /// Move the cursor to the first field that shows an error, once the page is up to date.
 pub fn Cx.focus_error(mut cx: Cx) { cx.commands.push(.Focus("")) }
@@ -70,22 +82,36 @@ pub fn Cx.focus(mut cx: Cx, id: str) { cx.commands.push(.Focus(id.clone())) }
 ///
 /// `v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v => v.attr("type", "email") }`
 ///
-/// The last closure adds fixed attributes to the input.
+/// The last closure adds fixed attributes to the input; `{ _ => {} }` for none.
 pub fn View.field<S>(
     mut v: View<S>, label: str,
     read: (S, mut Reader) -> FieldView, enter: (mut S, mut Cx) -> (), extra: (mut View<S>) -> (),
 ) {
+    v.labelled("input", label, read, enter, extra)
+}
+
+/// The same around a `<textarea>`.
+pub fn View.text_area<S>(
+    mut v: View<S>, label: str,
+    read: (S, mut Reader) -> FieldView, enter: (mut S, mut Cx) -> (), extra: (mut View<S>) -> (),
+) {
+    v.labelled("textarea", label, read, enter, extra)
+}
+
+fn View.labelled<S>(
+    mut v: View<S>, tag: str, label: str,
+    read: (S, mut Reader) -> FieldView, enter: (mut S, mut Cx) -> (), extra: (mut View<S>) -> (),
+) {
+    let id = if v.mode is .Build { v.field_view(read).id } else { "" }
     let outer = v.open_el("div")
     v.attr("class", "field")
-    // The wrapper's number is the same on the server and in the browser, so the ids match.
-    let id = if v.mode is .Build { "field-${v.named_element()}" } else { "" }
 
     let above = v.open_el("label")
     v.attr("for", id)
     v.text(label)
     v.close_el(above)
 
-    let above = v.open_el("input")
+    let above = v.open_el(tag)
     v.attr("id", id)
     v.attr("aria-describedby", "$id-error")
     extra(mut v)
@@ -107,6 +133,62 @@ pub fn View.field<S>(
     v.show { s, r => read(s, mut r).error }
     v.close_el(above)
 
+    v.close_el(outer)
+}
+
+/// A drop-down with its label. `options` are the values, which are also what is shown.
+///
+/// `v.select_field("Category", ["Food", "Travel"], { s, r => r.get(s.category) }) { s, cx => cx.set(mut s.category, cx.input()) }`
+pub fn View.select_field<S>(
+    mut v: View<S>, label: str, options: Vec<str>,
+    read: (S, mut Reader) -> str, pick: (mut S, mut Cx) -> (),
+) {
+    let id = if v.mode is .Build { v.fresh_id("select") } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "field")
+    let above = v.open_el("label")
+    v.attr("for", id)
+    v.text(label)
+    v.close_el(above)
+    let above = v.open_el("select")
+    v.attr("id", id)
+    v.value(read)
+    v.on("change", pick)
+    for o in options {
+        let up = v.open_el("option")
+        v.attr("value", o)
+        v.text(o)
+        v.close_el(up)
+    }
+    v.close_el(above)
+    v.close_el(outer)
+}
+
+/// A group of radio buttons called `legend`. `locked` stops them from changing.
+///
+/// `v.radio_field("Size", ["S", "M"], { s, r => r.get(s.size) }, { _, _ => false }) { s, cx => cx.set(mut s.size, cx.input()) }`
+pub fn View.radio_field<S>(
+    mut v: View<S>, legend: str, options: Vec<str>,
+    read: (S, mut Reader) -> str, locked: (S, mut Reader) -> bool, pick: (mut S, mut Cx) -> (),
+) {
+    let group = if v.mode is .Build { v.fresh_id("radio") } else { "" }
+    let outer = v.open_el("fieldset")
+    let above = v.open_el("legend")
+    v.text(legend)
+    v.close_el(above)
+    for o in options {
+        let above = v.open_el("label")
+        let up = v.open_el("input")
+        v.attr("type", "radio")
+        v.attr("name", group)
+        v.attr("value", o)
+        v.flag("checked") { s, r => read(s, mut r) == o }
+        v.flag("disabled", locked)
+        v.on("change", pick)
+        v.close_el(up)
+        v.text(" $o")
+        v.close_el(above)
+    }
     v.close_el(outer)
 }
 

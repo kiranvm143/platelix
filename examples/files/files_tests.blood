@@ -1,0 +1,24 @@
+namespace files
+
+test "a sent file appears in the list, which is asked for again" {
+    let p = platelix.Page.open(init, app, "/")
+    p.expect("Stored: loading")
+    assert p.waiting().len() == 1
+    p.answer("/api/files", 200, "[]")
+    p.expect("In all: 0")
+    p.choose_file("Choose a file", "plan <b>.txt", 12, "text/plain")
+    p.press("Send plan <b>.txt")
+    p.answer("/api/files", 201, "{}")
+    p.expect("Sent.")
+    p.answer("/api/files", 200, "[{\"id\":1,\"name\":\"plan <b>.txt\"}]")
+    assert p.items() == ["plan <b>.txt"]
+}
+
+test "live updates stop with their part of the page" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Watch")
+    p.push_event("/api/live", "new file")
+    p.expect("Latest: new file")
+    p.press("Stop watching")
+    p.expect_gone("Latest")
+}

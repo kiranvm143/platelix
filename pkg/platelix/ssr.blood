@@ -14,7 +14,9 @@ pub fn render_html<S>(init: (mut Cx) -> S, view: (mut View<S>) -> ()) -> str {
 pub fn render_with<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ()) -> str {
     let v = View.with_data(init, data)
     v.mount(view)
-    let tree = ssr_read(v.frame().view_of())
+    let dom = Dom.new()
+    dom.apply(v.frame().view_of())
+    let tree = dom.nodes
     let out = ""
     let chosen: Option<str> = .None
     for child in tree[0].children { ssr_write(tree, child, mut chosen, mut out) }
@@ -28,168 +30,11 @@ pub fn data_script(json: str) -> str {
     "<script type=\"application/json\" id=\"platelix-data\">$safe</script>"
 }
 
-@derive(Copy, Eq)
-priv enum SsrKind {
-    Element
-    Text
-}
-
-priv struct SsrNode {
-    kind: SsrKind
-    /// Lowercase tag for an element, contents for text.
-    text: str
-    parent: u32
-    children: Vec<u32>
-    attrs: Vec<SsrAttr>
-    value: Option<str>
-}
-
-priv fn ssr_node(kind: SsrKind, move text: str) -> SsrNode {
-    SsrNode { kind: kind, text: move text, parent: 0, children: [], attrs: [], value: .None }
-}
-
-priv struct SsrAttr {
-    name: str
-    value: str
-}
-
-/// Later writes win but keep the first one's place, as in the browser.
-priv fn ssr_set(mut attrs: Vec<SsrAttr>, move name: str, move value: str) {
-    for i in 0..attrs.len() {
-        if attrs[i].name == name {
-            attrs[i].value = move value
-            return
-        }
-    }
-    attrs.push(SsrAttr { name: move name, value: move value })
-}
-
-priv fn ssr_unset(mut attrs: Vec<SsrAttr>, name: str) {
-    let kept = attrs.filter { a => a.name != name }
-    attrs = move kept
-}
-
-priv struct SsrCursor { at: u64 }
-
-priv fn ssr_u32(b: [u8], mut c: SsrCursor) -> u32 {
-    let n: u32 = 0
-    for i in 0..4 { n = n * 256 + b[c.at + 3 - i].to_u32() }
-    c.at += 4
-    n
-}
-
-priv fn ssr_str(b: [u8], mut c: SsrCursor) -> str {
-    let n = ssr_u32(b, mut c).to_u64()
-    let s = std.text.from_utf8_lossy(b[c.at..c.at + n])
-    c.at += n
-    s
-}
-
-/// A mount frame only builds, so nothing here moves, removes or frees a node.
-priv fn ssr_read(b: [u8]) -> Vec<SsrNode> {
-    let tree: Vec<SsrNode> = [ssr_node(.Element, "")]
-    let open: Vec<u64> = [0]
-    let names: Vec<str> = [""]
-    let ids: Map<u32, u64> = Map.new()
-    ids.insert(ROOT, 0)
-    let c = SsrCursor { at: 0 }
-    while c.at < b.len() {
-        let op = b[c.at]
-        c.at += 1
-        let top = open[open.len() - 1]
-        if op == OP_NAME {
-            names.push(ssr_str(b, mut c))
-        } else if op == OP_OPEN {
-            let tag = std.text.ascii_lower_str(ssr_name(b, mut c, names))
-            open.push(ssr_put(mut tree, top, ssr_node(.Element, move tag)))
-        } else if op == OP_CLOSE {
-            let _ = open.pop() ?? 0
-        } else if op == OP_TEXT {
-            let _ = ssr_put(mut tree, top, ssr_node(.Text, ssr_str(b, mut c)))
-        } else if op == OP_ATTR {
-            let name = ssr_name(b, mut c, names)
-            let value = ssr_name(b, mut c, names)
-            let tag = tree[top].text.clone()
-            ssr_attr(mut tree[top].attrs, tag, name, move value)
-        } else if op == OP_REF {
-            ids.insert(ssr_u32(b, mut c), top)
-        } else if op == OP_LIVE_TEXT {
-            let _ = ssr_u32(b, mut c)
-            let _ = ssr_put(mut tree, top, ssr_node(.Text, ssr_str(b, mut c)))
-        } else if op == OP_ANCHOR {
-            let _ = ssr_u32(b, mut c)
-        } else if op == OP_SET_ATTR {
-            let at = ids.lookup(ssr_u32(b, mut c)) ?? 0
-            let name = ssr_name(b, mut c, names)
-            let tag = tree[at].text.clone()
-            ssr_attr(mut tree[at].attrs, tag, name, ssr_str(b, mut c))
-        } else if op == OP_VALUE {
-            let at = ids.lookup(ssr_u32(b, mut c)) ?? 0
-            tree[at].value = .Some(ssr_str(b, mut c))
-        } else if op == OP_FLAG {
-            let at = ids.lookup(ssr_u32(b, mut c)) ?? 0
-            let name = std.text.ascii_lower_str(ssr_name(b, mut c, names))
-            let on = b[c.at] == 1
-            c.at += 1
-            // A property with no boolean attribute, such as `indeterminate`, cannot be written as HTML.
-            if ssr_is_flag(name) {
-                if on { ssr_set(mut tree[at].attrs, move name, "") }
-                else { ssr_unset(mut tree[at].attrs, name) }
-            }
-        } else if op == OP_LISTEN {
-            // This and the rest ask the browser to do something; HTML has no place for them.
-            c.at += 12
-            let _ = ssr_name(b, mut c, names)
-        } else if op == OP_MODAL {
-            c.at += 4
-        } else if op == OP_ROUTE {
-            c.at += 12
-        } else if op == OP_REPLY {
-            c.at += 12
-            let _ = ssr_str(b, mut c)
-        } else if op == OP_FETCH {
-            for _ in 0..4 { let _ = ssr_str(b, mut c) }
-        } else if op == OP_GO || op == OP_FOCUS || op == OP_TITLE || op == OP_REPLACE || op == OP_STOP || op == OP_SAY {
-            let _ = ssr_str(b, mut c)
-        } else if op == OP_STREAM {
-            for _ in 0..2 { let _ = ssr_str(b, mut c) }
-        } else if op == OP_UPLOAD {
-            c.at += 4
-            for _ in 0..3 { let _ = ssr_str(b, mut c) }
-        } else if op == OP_TIMER {
-            c.at += 4
-            let _ = ssr_str(b, mut c)
-        } else {
-            // Skipping would misread everything after it, so stop: ops.blood has an op this file lacks.
-            assert false
-        }
-    }
-    tree
-}
-
-priv fn ssr_name(b: [u8], mut c: SsrCursor, names: Vec<str>) -> str {
-    let n = ssr_u32(b, mut c)
-    if n == 0 { ssr_str(b, mut c) } else { names[n.to_u64()].clone() }
-}
-
-priv fn ssr_attr(mut attrs: Vec<SsrAttr>, tag: str, name: str, move value: str) {
-    let low = std.text.ascii_lower_str(name)
-    if ssr_safe_attr(tag, low, value) { ssr_set(mut attrs, move low, move value) } else { ssr_unset(mut attrs, low) }
-}
-
-/// Add a node under `parent` and answer its index.
-priv fn ssr_put(mut tree: Vec<SsrNode>, parent: u64, move node: SsrNode) -> u64 {
-    let at = tree.len()
-    node.parent = parent.to_u32()
-    tree.push(move node)
-    tree[parent].children.push(at.to_u32())
-    at
-}
-
 /// `chosen` is the value set on the enclosing `<select>` until an option matches it.
-priv fn ssr_write(tree: Vec<SsrNode>, id: u32, mut chosen: Option<str>, mut out: str) {
+priv fn ssr_write(tree: Vec<DomNode>, id: u32, mut chosen: Option<str>, mut out: str) {
     let at = id.to_u64()
     match tree[at].kind {
+        .Marker | .Group => return,
         .Text => {
             ssr_write_text(tree, at, mut out)
             return
@@ -207,7 +52,7 @@ priv fn ssr_write(tree: Vec<SsrNode>, id: u32, mut chosen: Option<str>, mut out:
         ssr_write_attr(name, a.value, mut out)
     }
     if tree[at].value is .Some(value) && ssr_value_attr(tag) { ssr_write_attr("value", value, mut out) }
-    if tag == "option" && chosen is .Some(want) && ssr_option_value(tree, at) == want {
+    if tag == "option" && chosen is .Some(want) && dom_option_value(tree, at) == want {
         out.push(" selected")
         chosen = .None
     }
@@ -219,7 +64,7 @@ priv fn ssr_write(tree: Vec<SsrNode>, id: u32, mut chosen: Option<str>, mut out:
         match tree[at].value {
             .Some(value) => ssr_escape(value, false, mut body),
             .None => {
-                for child in tree[at].children { ssr_escape(ssr_text_of(tree, child), false, mut body) }
+                for child in tree[at].children { ssr_escape(dom_text_of(tree, child), false, mut body) }
             }
         }
         ssr_push_block(body, mut out)
@@ -244,7 +89,7 @@ priv fn ssr_push_block(body: str, mut out: str) {
 
 /// `<script>` and `<style>` contents are not unescaped by the parser, so they are written as they
 /// are, and left out whole if anything in the element could end it early or open a comment.
-priv fn ssr_write_text(tree: Vec<SsrNode>, at: u64, mut out: str) {
+priv fn ssr_write_text(tree: Vec<DomNode>, at: u64, mut out: str) {
     let parent = tree[at].parent.to_u64()
     let tag = tree[parent].text
     if parent == 0 || (tag != "script" && tag != "style") {
@@ -252,30 +97,31 @@ priv fn ssr_write_text(tree: Vec<SsrNode>, at: u64, mut out: str) {
         return
     }
     let whole = ""
-    for child in tree[parent].children { whole.push(ssr_text_of(tree, child)) }
+    for child in tree[parent].children { whole.push(dom_text_of(tree, child)) }
     if whole.contains("</") || whole.contains("<!--") { return }
     out.push(tree[at].text)
 }
 
-priv fn ssr_text_of(tree: Vec<SsrNode>, id: u32) -> str {
+fn dom_text_of(tree: Vec<DomNode>, id: u32) -> str {
     let at = id.to_u64()
     match tree[at].kind {
+        .Marker | .Group => "",
         .Text => tree[at].text.clone(),
         .Element => {
             let all = ""
-            for child in tree[at].children { all.push(ssr_text_of(tree, child)) }
+            for child in tree[at].children { all.push(dom_text_of(tree, child)) }
             all
         }
     }
 }
 
-priv fn ssr_option_value(tree: Vec<SsrNode>, at: u64) -> str {
+fn dom_option_value(tree: Vec<DomNode>, at: u64) -> str {
     if tree[at].value is .Some(v) { return v.clone() }
     for a in tree[at].attrs {
         if a.name == "value" { return a.value.clone() }
     }
     let words: Vec<str> = []
-    for w in ssr_text_of(tree, at.to_u32()).replace("\n", " ").replace("\t", " ").split(" ") {
+    for w in dom_text_of(tree, at.to_u32()).replace("\n", " ").replace("\t", " ").split(" ") {
         if !w.is_empty() { words.push(w.clone()) }
     }
     std.text.join(words, " ")
@@ -284,7 +130,7 @@ priv fn ssr_option_value(tree: Vec<SsrNode>, at: u64) -> str {
 priv fn ssr_write_attr(name: str, value: str, mut out: str) {
     out.push(" ")
     out.push(name)
-    if value.is_empty() && ssr_is_flag(name) { return }
+    if value.is_empty() && dom_is_flag(name) { return }
     out.push("=\"")
     ssr_escape(value, true, mut out)
     out.push("\"")
@@ -297,7 +143,7 @@ priv fn ssr_escape(s: str, quoted: bool, mut out: str) {
 }
 
 /// Must refuse what `js/platelix.js` refuses, plus names HTML text cannot carry.
-priv fn ssr_safe_attr(tag: str, name: str, value: str) -> bool {
+fn dom_safe_attr(tag: str, name: str, value: str) -> bool {
     if !ssr_name_ok(name, true) || name.starts_with("on") || name == "srcdoc" { return false }
     if tag == "base" && name == "href" { return false }
     let low = std.text.ascii_lower_str(value)
@@ -343,7 +189,7 @@ priv fn ssr_is_void(tag: str) -> bool {
     all.contains(tag)
 }
 
-priv fn ssr_is_flag(name: str) -> bool {
+fn dom_is_flag(name: str) -> bool {
     let all: Vec<str> = ["allowfullscreen", "async", "autofocus", "autoplay", "checked", "controls", "default", "defer",
         "disabled", "hidden", "inert", "loop", "multiple", "muted", "novalidate", "open", "playsinline",
         "readonly", "required", "reversed", "selected"]
