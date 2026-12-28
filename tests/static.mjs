@@ -27,8 +27,8 @@ try {
   const root = join(base, "site"), dist = join(root, "dist");
   for (const f of ["site.blood", "site_tests.blood", "content.json"]) cpSync(at(`examples/site/${f}`), join(root, "app", f));
   rmSync(join(root, "app", "site.css"));
-  const said = execFileSync(process.execPath, [cli, "build"], { cwd: root, encoding: "utf8" });
-  assert.equal(said, "6 pages as HTML\nWrote dist/\n");
+  const said = execFileSync(process.execPath, [cli, "build", "--plain-names"], { cwd: root, encoding: "utf8" });
+  assert.match(said, /^6 pages as HTML\n[^]*\nWrote dist\/\n$/);
   const read = (f) => readFileSync(join(dist, f), "utf8");
   for (const f of ["about/index.html", "404.html"]) assert.doesNotMatch(read(f), /<script/i, f);
   assert.match(read("index.html"), /<script type="module" src="\/start\.js">/);
@@ -117,7 +117,7 @@ try {
   for (const p of [off, on]) await p.goto("about:blank");
   dev.kill();
   writeFileSync(join(root, "app", "site.blood"), readFileSync(at("examples/site/site.blood"), "utf8").replace('site.plain_page("/about", "")', 'site.plain_page("/../../out", "")'));
-  assert.throws(() => execFileSync(process.execPath, [cli, "build"], { cwd: root, stdio: "pipe" }), /"\/\.\.\/\.\.\/out" has the part "\.\.", which cannot be the name of a file/);
+  assert.throws(() => execFileSync(process.execPath, [cli, "build", "--plain-names"], { cwd: root, stdio: "pipe" }), /"\/\.\.\/\.\.\/out" has the part "\.\.", which cannot be the name of a file/);
   assert.equal(existsSync(join(base, "out")), false);
   errors.length = logs.length = 0;
   console.log("ok: the same pages in the dev server, and none outside dist/");

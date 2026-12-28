@@ -6,7 +6,8 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lint, shown, signatures } from "./lint.mjs";
-import { installable, wanted as wantsOffline } from "./offline.mjs";
+import { allowed, headers, placed, settle, sizes } from "./host.mjs";
+import { installable, keeper, wanted as wantsOffline } from "./offline.mjs";
 import { hasSite, runSite, siteFiles } from "./site.mjs";
 import { beside, styles } from "./styles.mjs";
 import { makeWords } from "./words.mjs";
@@ -169,6 +170,13 @@ function mixed(root) {
   return way ? [{ code: "platelix_server_in_app", file: `${way.at(-1).dir}/package.blood`, line: 1, message: `the app is built with "${server.name}", so the server's code would go to every visitor.`, fix: `Take ${server.name} out of deps. What both sides need, such as the types, goes in a package of its own.` }] : [];
 }
 
+/** Other sites that the app asks something of, which the policy in `_headers` would stop. */
+function elsewhere(texts, html) {
+  const may = allowed(html), found = new Set();
+  for (const text of texts) if (!/^\s*namespace platelix\b/m.test(text)) for (const [, at] of text.replace(/^\s*\/\/.*$/gm, "").matchAll(/\b(?:cx\.\w+\((?:[^\n]*?[(,]\s*)?|v\.attr\("(?:src|srcset|poster)",\s*)"((?:https?|wss?):\/\/[\w.-]+(?::\d+)?)/g)) if (!may.includes(at)) found.add(at);
+  return found.size ? [`The app names ${[...found].join(", ")}, and the content policy in _headers lets it load only from its own site. If it loads something there, put this in the head of public/index.html: <meta name="platelix-allow" content="${[...found].join(" ")}">`] : [];
+}
+
 /** Every place where HTML is taken as it is, for a reviewer: `{ file, line, source }`. */
 export async function trusted(root) {
   const out = [];
@@ -240,45 +248,57 @@ export const BROWSER = ["platelix.js", "platelix-browser.js"];
  * The HTML of the pages that the app's `site` names, as `{ files, notes }`, or null if it has none.
  * `holds` is the folder whose files it may not write over. Only after [[check]].
  */
-export async function pages(root, entry, holds) {
+export async function pages(root, entry, holds, base = "") {
   const space = entry.replace(/\.\w+$/, "");
   const texts = await Promise.all((await sources(join(root, "app"))).map((f) => readFile(f, "utf8")));
   if (!hasSite(texts, space)) return null;
   const site = await runSite(root, space, blood);
   if (site.error) throw new Stop(site.error);
   const taken = (path, folder) => existsSync(join(holds, path)) && !(folder && statSync(join(holds, path)).isDirectory());
-  try { return siteFiles(site, await readFile(join(root, "public", "index.html"), "utf8"), taken); } catch (e) { throw new Stop(e.message); }
+  try { return siteFiles(site, await readFile(join(root, "public", "index.html"), "utf8"), taken, base); } catch (e) { throw new Stop(e.message); }
 }
 
-/** Write a folder any web server can host. */
-export async function build(root, log = () => {}) {
+/**
+ * Write a folder any web server can host. `base` is the folder the site will be in, such as "/shop",
+ * `hashed` gives each file a name that changes with its contents, and `most` is how many bytes with
+ * gzip the front page may need.
+ */
+export async function build(root, log = () => {}, { base = "", hashed = true, most = Infinity } = {}) {
   const entry = findApp(root), pub = join(root, "public"), dist = join(root, "dist"), next = join(root, ".platelix", "dist");
   const apart = await wantsOffline(pub);
   for (const name of [...MADE, ...BROWSER, ...PARTS, "app.css", ...(apart ? ["offline.js", "sw.js", "app.webmanifest"] : [])]) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
   if (existsSync(dist)) {
     const inside = await readdir(dist);
-    if (inside.length && !MADE.every((n) => inside.includes(n))) throw new Stop("dist/ holds files this command did not put there. Move them away first.");
+    if (inside.length && !MADE.every((n) => inside.some((f) => f === n || (f.startsWith(n.replace(/\.\w+$/, ".")) && /^\.[0-9a-f]{10}\.(wasm|js)$/.test(f.slice(n.lastIndexOf("."))))))) throw new Stop("dist/ holds files this command did not put there. Move them away first.");
   }
   const wrong = await check(root);
   if (wrong) throw new Stop(wrong);
-  const half = await buildServer(root);
   await rm(next, { recursive: true, force: true });
   await cp(pub, next, { recursive: true, dereference: true });
   for (const name of [...BROWSER, ...await wanted(pub)]) await cp(runtime(root, name), join(next, name));
   await writeFile(join(next, "app.css"), await sheet(root));
   const failed = await compile(root, entry, join(next, "app.wasm"), true);
   if (failed) throw new Stop(failed);
-  const site = await pages(root, entry, next);
+  const site = await pages(root, entry, next, base);
   for (const [name, text] of site?.files ?? []) {
     await mkdir(dirname(join(next, name)), { recursive: true });
     await writeFile(join(next, name), text);
   }
   for (const name of PARTS) if ([...(site?.files.values() ?? [])].some((t) => t.includes(`src="/${name}`))) await cp(runtime(root, name), join(next, name));
   if (site) log([`${site.files.size - (site.files.has("sitemap.xml") ? 1 : 0)} pages as HTML`, ...site.notes].join("\n"));
-  // Last, as it lists every file there is.
-  if (apart) {
-    try { await installable(next, await readFile(offlineRuntime(root), "utf8"), entry.split(".")[0]); } catch (e) { throw new Stop(e.message); }
-  }
+  let size, half;
+  try {
+    if (apart) await installable(next, await readFile(offlineRuntime(root), "utf8"), entry.split(".")[0], base);
+    const now = await settle(next, { base, hashed });
+    // It lists every file there is.
+    if (apart) await keeper(next, base);
+    const made = hashed ? now.made : new Set(), also = await headers(next, { base, made });
+    for (const note of new Set([...now.notes, ...elsewhere(await Promise.all((await sources(root)).map((f) => readFile(f, "utf8"))), await readFile(join(pub, "index.html"), "utf8")), ...also])) log(note);
+    size = await sizes(next, { base, made: now.made });
+    half = await buildServer(root, base, now.links);
+  } catch (e) { throw e instanceof Stop ? e : new Stop(e.message); }
+  log(size.text);
+  if (size.first > most) throw new Stop(`The front page needs ${size.kb(size.first)}, and --most allows ${size.kb(most)}. dist/ is as it was.`);
   await rm(dist, { recursive: true, force: true });
   await rename(next, dist);
   if (half) {
@@ -292,14 +312,16 @@ export async function build(root, log = () => {}) {
 const SERVED = "dist-server", HALVES = ["worker.wasm", "platelix-server.js", "worker.mjs"];
 
 /** Build server/, if there is one, to a folder of its own: what Cloudflare or Node runs. */
-async function buildServer(root) {
+async function buildServer(root, base, names) {
   const it = findServer(root), to = join(root, ".platelix", "dist-server"), old = join(root, SERVED);
   if (!it) return null;
   if (existsSync(old) && (await readdir(old)).some((f) => !HALVES.includes(f))) throw new Stop(`${SERVED}/ holds files this command did not put there. Move them away first.`);
   await rm(to, { recursive: true, force: true });
   const failed = await compile(root, it.entry, join(to, HALVES[0]), true);
   if (failed) throw new Stop(failed);
-  await cp(runtime(root, HALVES[1]), join(to, HALVES[1]));
+  // Its pages name the files of dist/ as they are called in public/.
+  const own = placed(await readFile(runtime(root, HALVES[1]), "utf8"), HALVES[1], base);
+  await writeFile(join(to, HALVES[1]), own.replace("const NAMES = {};", () => `const NAMES = ${JSON.stringify(names)};`));
   if (existsSync(join(root, "server", HALVES[2]))) await cp(join(root, "server", HALVES[2]), join(to, HALVES[2]));
   return to;
 }
@@ -432,8 +454,8 @@ A web app in Blood with Platelix.
 - \`platelix dev\` runs the app and reloads it when you save.
 - \`platelix check\` finds type errors and view calls that can change the view's shape.
 - \`platelix test\` runs the tests in \`app/${name}_tests.blood\`, without a browser.
-- \`platelix build\` writes \`dist/\`, ready for any web server. If the app has pages, have the server answer unknown paths with \`index.html\`.
-- Have the server send this header too: \`Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'\`.
+- \`platelix build\` writes \`dist/\`, ready for any web server, and says how large it is. If the app has pages, have the server answer unknown paths with \`index.html\`.
+- Netlify and Cloudflare read the headers in \`dist/_headers\`. Have any other server send them too: the content policy and what browsers may keep.
 
 The app is \`app/${name}.blood\`. **\`PLATELIX.md\` explains the framework**: the rules, and complete apps to copy from. \`PLATELIX-API.md\` lists every function. Styles for one Blood file go in a \`.css\` file of the same name beside it, and \`platelix check\` compares the class names. Styles for the whole page go in \`public/style.css\`. Files in \`public/\` are served as they are.
 `;

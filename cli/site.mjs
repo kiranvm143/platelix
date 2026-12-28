@@ -87,7 +87,7 @@ export function fill(template, page, own = false) {
  * The files to write, as a Map from name to text, and what the person should know. `taken` says
  * whether a file of public/ has that name.
  */
-export function siteFiles(site, template, taken = () => false) {
+export function siteFiles(site, template, taken = () => false, base = "") {
   const files = new Map(), seen = new Map(), notes = [], listed = [];
   const stop = (address, why) => { throw new Error(`site: the page ${JSON.stringify(address)} ${why}.`); };
   for (const page of site.pages) {
@@ -111,11 +111,11 @@ export function siteFiles(site, template, taken = () => false) {
   if (site.address) {
     let at;
     try { at = new URL(site.address); } catch {}
-    if (!at || !/^https?:$/.test(at.protocol) || at.pathname !== "/" || at.search || at.hash || at.username) throw new Error(`site: ${JSON.stringify(site.address)} is not the address of a site, such as "https://example.org".`);
+    if (!at || !/^https?:$/.test(at.protocol) || at.pathname !== "/" || at.search || at.hash || at.username) throw new Error(`site: ${JSON.stringify(site.address)} is not the address of a site, such as "https://example.org".${at?.pathname.length > 1 ? " For a site in a folder, leave the folder out here and build with --base." : ""}`);
     if (taken("sitemap.xml", false)) notes.push("public/sitemap.xml is kept as it is.");
     else {
       const xml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/'/g, "&apos;");
-      files.set("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((l) => `  <url><loc>${xml(`${at.origin}/${l.split("/").map(encodeURIComponent).join("/")}`)}</loc></url>\n`).join("")}</urlset>\n`);
+      files.set("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((l) => `  <url><loc>${xml(`${at.origin}${base}/${l.split("/").map(encodeURIComponent).join("/")}`)}</loc></url>\n`).join("")}</urlset>\n`);
     }
   }
   return { files, notes };

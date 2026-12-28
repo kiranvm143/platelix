@@ -6,6 +6,45 @@
 // kind, the number of the frame, the number of the last event done, and the contents. Kind 1 has the
 // visitor's id and the size of the largest event, 2 a frame of `ops.blood`, 3 means that the page
 // must be loaded again, and 4 is only there for its numbers.
+
+// `platelix build` and `platelix dev` put here the folder that the site is in, such as "/shop", and
+// the names that files of the page have in dist/.
+const BASE = "";
+const NAMES = {};
+
+/**
+ * HTML for a page in the folder `base`, whose files have the names in `names`, both as they are in
+ * an address: every address that starts with "/" begins at that folder. `here` is the page's own.
+ * `script(text, attributes)` and `style(text)` do the same for what is inside those.
+ */
+export function settled(html, base, names, { here = "/", script = (text) => text, style = (text) => text } = {}) {
+  const attr = (all, k) => new RegExp(`\\s${k}\\s*=\\s*["']?([^"'\\s>]*)`, "i").exec(all)?.[1].toLowerCase();
+  const to = (url) => {
+    const inside = /^\/(?![/\\])/.test(url);
+    if (!inside && /^(?:[a-z][\w+.-]*:|[/\\?#]|$)/i.test(url)) return url;
+    const [, path, rest] = /^([^?#]*)([^]*)$/.exec(url);
+    let name;
+    try { name = names[new URL(path, `http://x${here}`).pathname]; } catch {}
+    // What it already says after the name stays, in place of a version.
+    if (name) return base + (rest[0] === "?" ? name.split("?")[0] : name) + rest;
+    return inside ? base + url : url;
+  };
+  const tag = (t) => {
+    const kind = /^<([^\s/>]*)/.exec(t)[1].toLowerCase();
+    return t.replace(/(\s)([^\s=>"'/]+)(\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)/g, (all, gap, k, is, v) => {
+      const key = k.toLowerCase(), q = /^["']/.test(v) ? v[0] : "", value = q ? v.slice(1, -1) : v;
+      if (key === "srcset" || key === "imagesrcset") return gap + k + is + q + value.split(/,\s+/).map((x) => to(x.trim())).join(", ") + q;
+      if (!/^(href|src|action|formaction|poster|ping|xlink:href)$/.test(key) && !(key === "data" && kind === "object")) return all;
+      return gap + k + is + q + to(value) + q;
+    });
+  };
+  return html.replace(/<!--[^]*?-->|(<(script|style|textarea|title)(?=[\s>])(?:"[^"]*"|'[^']*'|[^"'>])*>)([^]*?)(<\/\2\s*>)|<[a-z](?:"[^"]*"|'[^']*'|[^"'>])*>/gi, (all, open, kind, text, end) => {
+    if (!open) return all[1] === "!" ? all : tag(all);
+    const is = kind.toLowerCase(), type = attr(open, "type") ?? "";
+    return tag(open) + (is === "style" ? style(text) : is === "script" && /^(|module|text\/javascript|importmap)$/.test(type) ? script(text) : text) + end;
+  });
+}
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const strings = (...all) => {
@@ -336,7 +375,14 @@ export function worker(module, { settings = [], services = [], files = (request,
   }
 
   async function answer(request, env) {
-    const { pathname, search } = new URL(request.url);
+    const url = new URL(request.url), { search } = url;
+    let { pathname } = url;
+    if (BASE) {
+      if (pathname === BASE) return new Response(null, { status: 308, headers: { location: BASE + "/" + search } });
+      if (!pathname.startsWith(BASE + "/")) return new Response("Not found", { status: 404 });
+      pathname = url.pathname = pathname.slice(BASE.length);
+    }
+    const page = (raw, headers) => ((BASE || Object.keys(NAMES).length) && /^text\/html/i.test(headers.get("content-type") ?? "") ? encoder.encode(settled(new TextDecoder().decode(raw), BASE, NAMES, { here: pathname })) : raw);
     const raw = await body(request.clone(), most);
     if (!raw) return new Response("Too much at once.", { status: 413 });
     const first = strings(request.method, pathname, search.slice(1)), none = [];
@@ -354,7 +400,7 @@ export function worker(module, { settings = [], services = [], files = (request,
     }
     let a = await next("");
     if (a.kind === "f") {
-      const res = await files(request, env);
+      const res = await files(BASE ? new Request(url, request) : request, env);
       if (!res) return new Response("Not found", { status: 404 });
       const out = new Response(res.body, res);
       for (const [k, v] of a.headers) out.headers.set(k, v);
@@ -366,8 +412,9 @@ export function worker(module, { settings = [], services = [], files = (request,
       const res = await fetch(new TextDecoder().decode(a.body), { method: request.method, headers, body: raw.length ? raw : undefined, redirect: "manual" });
       return new Response(res.body, res);
     }
-    const headers = new Headers(a.headers), quiet = request.method === "HEAD" || [204, 205, 304].includes(a.status);
-    if (a.kind !== "t") return new Response(quiet ? null : a.body, { status: a.status, headers });
+    const headers = new Headers(a.headers), to = headers.get("location"), quiet = request.method === "HEAD" || [204, 205, 304].includes(a.status);
+    if (BASE && /^\/(?![/\\])/.test(to)) headers.set("location", BASE + to);
+    if (a.kind !== "t") return new Response(quiet ? null : page(a.body, headers), { status: a.status, headers });
     if (quiet) return new Response(null, { status: a.status, headers });
     headers.set("x-accel-buffering", "no");
     let over = false, sent = false;
@@ -381,7 +428,7 @@ export function worker(module, { settings = [], services = [], files = (request,
           }
           sent = true;
           if (over) return;
-          if (a.body.length) to.enqueue(a.body);
+          if (a.body.length) to.enqueue(page(a.body, headers));
           if (a.kind !== "t") to.close(); else if (!a.body.length) return this.pull(to);
         } catch (e) { log(`Platelix: ${request.method} ${pathname} broke off: ${e.message}`); to.error(e); }
       },

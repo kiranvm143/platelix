@@ -169,7 +169,7 @@ try {
   running.close();
   running = undefined;
 
-  await build(root);
+  await build(root, () => {}, { hashed: false });
   assert.deepEqual(readdirSync(join(root, "dist-server")).sort(), ["platelix-server.js", "worker.mjs", "worker.wasm"]);
   assert.ok(!readdirSync(join(root, "dist")).some((f) => /server|worker/.test(f)), "nothing of the server is in the public folder");
   assert.ok(readFileSync(join(root, "dist-server", "worker.wasm"), "latin1").includes("Two will do."));

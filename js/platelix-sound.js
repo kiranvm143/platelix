@@ -3,6 +3,9 @@
 //   await mount(root, "/app.wasm", { widgets: { ...sound } });
 // The commands are written in pkg/platelix/sound.blood, in the format of pack.blood; change them together.
 
+// See the same lines in platelix.js.
+const BASE = "";
+const under = (url) => (BASE && /^\/(?![/\\])/.test(url) ? BASE + url : url);
 const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
 
 function sounds(el) {
@@ -35,7 +38,7 @@ function sounds(el) {
 
   function load(url) {
     if (!files.has(url)) files.set(url, (async () => {
-      const r = await fetch(url);
+      const r = await fetch(under(url));
       if (!r.ok) throw new Error(`the server said ${r.status}`);
       const bytes = await r.arrayBuffer();
       // Works before sounds are allowed.

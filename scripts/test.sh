@@ -33,6 +33,8 @@ node tests/worker.mjs
 node tests/functions.mjs
 node tests/security.mjs
 node tests/cli.mjs
+node tests/start.mjs
+node tests/host.mjs
 node tests/tools.mjs
 for seed in 1 2 3; do SEED=$seed node tests/stress.mjs; done
 CRASH=1 SEED=4 node tests/stress.mjs

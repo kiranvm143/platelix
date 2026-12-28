@@ -40,6 +40,7 @@ pub fn app(mut v: platelix.View<State>) {
                     v.attr("alt", "Platelix")
                 }
                 v.span { v =>
+                    to(mut v, "$REPO/blob/main/docs/start.md", "Learn")
                     to(mut v, "$REPO/blob/main/docs/guide.md", "Docs")
                     to(mut v, "$REPO/tree/main/examples", "Examples")
                     to(mut v, REPO, "GitHub")
@@ -146,8 +147,8 @@ pub fn app(mut v: platelix.View<State>) {
                     v.text("Install ")
                     to(mut v, "https://github.com/anomalyco/blood", "Blood")
                     v.text(" and Node, then make your first app. ")
-                    to(mut v, "$REPO#quick-start", "The quick start")
-                    v.text(" has every step.")
+                    to(mut v, "$REPO/blob/main/docs/start.md", "Your first app")
+                    v.text(" takes you through it, step by step.")
                 }
                 v.p { v =>
                     v.text("Working with an agent? Give it ")

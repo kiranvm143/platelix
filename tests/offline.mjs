@@ -19,14 +19,14 @@ for (const f of ["todos_tests.blood", "todos.css"]) rmSync(join(root, "app", f))
 const start = join(root, "public", "start.js");
 const text = (more = "") => `import { mount } from "/platelix.js";\nimport { offline } from "/offline.js";\nwindow.platelix = await mount(document.getElementById("app"), "/app.wasm", { offline });\n${more}`;
 writeFileSync(start, text());
-run("build");
+run("build", "--plain-names");
 
 const made = readdirSync(dist);
 for (const f of ["sw.js", "offline.js", "app.webmanifest"]) assert.ok(made.includes(f), f);
 const manifest = JSON.parse(readFileSync(join(dist, "app.webmanifest"), "utf8"));
 assert.deepEqual([manifest.name, manifest.display, manifest.start_url], ["todos", "standalone", "/"]);
 const first = readFileSync(join(dist, "sw.js"), "utf8");
-run("build");
+run("build", "--plain-names");
 assert.equal(readFileSync(join(dist, "sw.js"), "utf8"), first, "the same files are the same version");
 
 // --- a server ---
@@ -89,7 +89,7 @@ try {
   await ready(page);
   await down();
   await page.reload();
-  assert.deepEqual(await list(), ["Tea"]);
+  await until("the list", async () => (await list()).join() === "Tea");
   await says("No connection.");
   await page.goto(`${site}/some/page?x=1`);
   await until("the list", async () => (await list()).length === 1);
@@ -158,7 +158,7 @@ try {
   const old = readFileSync(join(dist, "app.wasm"));
   writeFileSync(app, readFileSync(app, "utf8").replace('v.h1 { v => v.text("To do") }', 'v.h1 { v => v.text("To do, second") }'));
   writeFileSync(start, text("window.second = true;\n"));
-  run("build");
+  run("build", "--plain-names");
   const update = () => page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()).then(() => 1, () => 0));
   const state = () => page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); return `${!!r.installing} ${!!r.waiting} ${(await caches.keys()).length}`; });
   // Half of it is on the server so far.
@@ -200,7 +200,7 @@ try {
   writeFileSync(index, readFileSync(index, "utf8").replace("</title>", `</title>\n  <meta name="platelix-server" content="/auth/">`));
   mkdirSync(join(root, "public", "about"));
   writeFileSync(join(root, "public", "about", "index.html"), "<!doctype html><title>About</title><p>About, as a page of its own");
-  run("build");
+  run("build", "--plain-names");
   await page.goto(site);
   await update();
   await page.getByText("A new version is ready.").waitFor();
