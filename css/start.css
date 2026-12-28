@@ -69,8 +69,13 @@
 
   [role=tablist] { margin: 1rem 0; }
 
+  /* Pieces side by side in a row, such as a title and who wrote it. Blood code puts no space between them. */
+  li:not(:has(> button)) > :is(a, span, strong, em, small, time) + :is(a, span, strong, em, small, time) { margin-inline-start: .6rem; }
+
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: .6rem 1rem .6rem 0; text-align: start; border-bottom: 1px solid var(--line); }
+  td { font-variant-numeric: tabular-nums; }
+  td > button { margin: .15rem .4rem .15rem 0; }
 
   dialog { width: min(28rem, calc(100vw - 2rem)); padding: 1.5rem; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: calc(var(--round) * 1.6); box-shadow: 0 16px 48px rgb(0 0 0 / .25); }
   dialog > :first-child, dialog form > :first-child { margin-top: 0; }

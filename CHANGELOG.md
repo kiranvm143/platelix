@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.22.1
+
+Small things that stood in the way of newcomers. We had three apps made by AI agents that had never seen Platelix, and put right what they ran into.
+
+- A new project no longer has a style that `platelix check` complains about once you replace the starter app.
+- `platelix dev` lets a style pass that you do not use yet. `check` and `build` still name it.
+- `platelix look` tells you when two words run together because there is no space between two elements. New projects have looks that keep them apart in lists.
+- `PLATELIX.md` says how to count letters, in any language, and how to read a number that a person typed.
+
 ## 0.22.0
 
 Data that stays fresh, lists that load as you scroll, and pictures that load quickly.

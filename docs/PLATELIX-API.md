@@ -1072,7 +1072,7 @@ The page an app shows, used by the names a person sees.
 - `p.heading() -> str`  
   The main heading.
 - `p.items() -> Vec<str>`  
-  The text of each list item, in order.
+  The text of each list item, in order. For the rows of a table, see `Page.rows`.
 - `p.rows() -> Vec<str>`  
   Each row of a table's body, in order, with its cells joined by " | ".
 - `p.html() -> str`  

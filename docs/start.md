@@ -51,7 +51,6 @@ pub fn app(mut v: platelix.View<State>) {
         v.p { v => v.show { s, r => "Glasses: ${r.get(s.glasses)}" } }
 
         v.button { v =>
-            v.class("count")
             v.on_click { s, cx => cx.update(mut s.glasses) { n => n += 1 } }
             v.text("I drank one")
         }
@@ -80,7 +79,6 @@ And these are the pieces you just used:
 | `v.h1`, `v.p`, `v.button` | Put a heading, some text or a button on the page |
 | `v.text("...")` | Text that stays the same |
 | `v.show { ... }` | Text that changes |
-| `v.class("count")` | Gives the button its looks, from `app/water.css` |
 | `v.on_click { ... }` | What to do when someone clicks |
 | `v.when(...) { ... }` | Something that shows only some of the time |
 

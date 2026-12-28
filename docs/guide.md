@@ -297,6 +297,8 @@ The first text is a **tag**, a name of your choice that joins the request to its
 
 A new app already looks good. `public/style.css` gives plain elements their looks: headings, links, forms, fields, buttons, lists, tables and dialogs, in light and dark, and on a phone. Its colours are at the top of the file. Change `--accent` and the whole app follows, the ready-made components too.
 
+Two elements side by side have no space between them, so `v.a { ... }` and then `v.span { ... }` can read as one word. Put `v.text(" ")` between them, or a `gap` in your style. `platelix look` tells you when words run together.
+
 What you write yourself always wins over those looks. Write ordinary CSS, in a file beside the Blood file it belongs to:
 
 ```

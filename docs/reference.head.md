@@ -44,12 +44,14 @@ Write a test for each thing the app must do, as in the apps below. `platelix.Pag
 - Whole numbers are `u64`, `u32` or `i64`. There is no `usize`.
 - `cx.set` compares old and new, so a struct in a signal needs `@derive(std.Eq)`.
 - A trailing closure starts on the same line: `v.div { v =>`. When a call takes several closures, only the last may follow the parentheses.
-- `??` gives a default for a failure or `.None`: `std.num.parse_u64(s) ?? 0`. `try f()` turns a failure into a `Result`, and `(try f()).ok()` into an `Option`.
+- `??` gives a default for a failure or `.None`: `std.num.parse_u64(s) ?? 0`. `try f()` turns a failure into a `Result`, and `(try f()).ok()` into an `Option`. Reading a number can fail in two ways, so give the type: `let n: Option<u64> = try std.num.parse_u64(s)`.
 - Text: `"${n} left"`, `s.trim()`, `s.contains(t)`, `s.split(",")`, `std.text.lower(s)`. A `str` has no `+`; use `s.push(t)` or `"$a$b"`.
 - Conditions have values: `let word = if n > 5 { "many" } else if n > 0 { "few" } else { "none" }`.
 - A list of numbers needs a type: `[1u64, 2, 3]`.
 - `std.num.parse_u64` refuses spaces and `_`, and accepts a leading `+`.
 - Sorting: `xs.sort()` for numbers, text and tuples; otherwise `xs.sort_by { a, b => b.hits.cmp(a.hits).then(a.name.cmp(b.name)) }`.
+- `text.len()` counts bytes, and "पाणी" has 12. To count letters: `let n: u64 = 0`, then `for _ in text.chars() { n += 1 }`.
+- Nothing puts a space between two elements side by side: `v.a {...}` and then `v.span {...}` read as one word. Put `v.text(" ")` between them, or a gap in the style.
 - Lists: `xs.push(x)`, `xs.len()` (a `u64`), `std.text.join(words, ", ")`, `xs.filter { x => ... }`, `xs.contains(x)`, `[f(x) for x in xs if ok(x)]`, `xs[i]`, `xs[i] = x`.
 - `Map<u64, Item>`: `insert`, `remove`, `for id in m.keys() { ... }`, `get_view(id)` for an `Option` to read, and `with_value_mut(at) { item => ... }` to change, where `at` is `index_of_opt(id) ?? 0`.
 - JSON: `@derive(std.Json)`, `std.json.encode(x)`, and `(try std.json.decode<T>(text)).ok()`.

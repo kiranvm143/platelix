@@ -83,6 +83,10 @@ pub fn app(mut v: platelix.View<State>) {
             }
             v.button { v => v.on_click { s, cx => cx.go("/") } }
             v.p { v =>
+                v.strong { v => v.text("Green") }
+                v.em { v => v.text("tea") }
+            }
+            v.p { v =>
                 v.class("cut")
                 v.text("These words do not fit in their box.")
             }
@@ -134,6 +138,7 @@ try {
   assert.match(page("/about").note, /shows nothing that a server says/);
   assert.match(wrong("/about", "filled"), /to press has no name: <button>\. app\/shop\.blood:\d+/);
   assert.match(wrong("/about", "filled"), /Text is cut off: "These words do not/);
+  assert.match(wrong("/about", "filled"), /Two words run together: "Green" and "tea".* app\/shop\.blood:\d+/);
   assert.match(wrong("/about", "filled"), /"(Under|Over it)" lies over "(Under|Over it)"/);
   assert.match(wrong("/about", "phone"), /Wider than the screen/);
   assert.equal(readFileSync(join(root, page("/").states[0].picture)).subarray(0, 2).toString("hex"), "ffd8", "a JPEG");
