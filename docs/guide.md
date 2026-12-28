@@ -79,7 +79,15 @@ v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) 
 | `cx.finish(mut s.form, problem)` | In `on_reply`: the answer is in. `problem` is for the form as a whole, or `""`. |
 | `cx.fault(mut s.email, message)` | Put a server's error on a field |
 
-`r.busy(s.form)` and `r.problem(s.form)` are for the button and the message. `examples/signup` is a complete form. `v.field` for select boxes and text areas is not there yet.
+`r.busy(s.form)` and `r.problem(s.form)` are for the button and the message. `cx.reset(mut s.email, "")` empties a field for the next entry, without an error, and `cx.focus_field(s.email)` puts the cursor in it. `examples/signup` is a complete form.
+
+`v.text_area` works the same way. `v.select_field` and `v.radio_field` offer a fixed list and keep the choice in a plain text signal:
+
+```blood
+v.select_field("Show", ["All", "Read", "Unread"], { s, r => r.get(s.show) }) { s, cx => cx.set(mut s.show, cx.input()) }
+```
+
+`v.radio_field` takes one more closure before the last, which answers whether the choice is locked.
 
 ## The one rule: a fixed shape
 
@@ -237,6 +245,8 @@ Build the address from signals and a change asks for the new one; an answer alwa
 | `cx.refresh(mut cache, "/api/items")` | After a save: ask again for every address that starts so. The old answer stays until the new one is in. |
 | `cx.put(mut cache, url, value)` | Fill it without asking, from data a server sent with the page |
 
+A handler can read an answer with `cx.data`, in the shape of `r.data`, and change it in place with `cx.edit_data(mut s.items, url) { x => ... }`.
+
 The cache keeps everything until the page is closed.
 
 **One request, without a cache.**
@@ -314,13 +324,32 @@ std.sys.Stdio.write_out("<div id=\"app\">$html</div>${platelix.data_script(data)
 
 ## Testing without a browser
 
+`platelix.Page` opens an app and uses it the way a person does, by the names they see. It runs natively, so a whole file of tests takes about a second.
+
 ```blood
 test "a click counts" {
-    let v = platelix.View.new(init)
-    v.mount(app)
-    v.event(0, 0, 0, "", app)
-    assert v.frame().len() > 0
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Clicked 0 times")
+    p.expect("Clicked 1 times")
 }
 ```
 
-The numbers are the scope, the slot and the HTTP status. The app itself is scope 0. Slots count every binding, handler, `when` and `each` in the order they are written, from 0. `v.state()` gives the state, but only the framework can look inside a signal, so check rendered output with `render_html` or test your handler functions through plain fields.
+`platelix test` runs every `*_tests.blood` file. When something is not there, the message says what was looked for and prints the page as it stands.
+
+| To act | |
+| --- | --- |
+| `p.press("Save")`, `p.press_in("Tea", "Delete")` | A button, link, checkbox or radio button, or the one in the row that mentions Tea |
+| `p.fill("Email", "a@b.c")`, `p.choose("Size", "Large")` | A field, by its label |
+| `p.key("Escape")`, `p.leave()` | The keyboard, and leaving a field |
+| `p.visit("/about")`, `p.back()`, `p.forward()` | Addresses |
+| `p.answer("/api/items", 200, json)` | Answer a request. `p.waiting()` lists the ones that are out. |
+| `p.wait(2000)` | Let time pass for `cx.after` |
+
+| To look | |
+| --- | --- |
+| `p.expect("Saved")`, `p.expect_gone("Saved")` | Text on the page |
+| `p.heading()`, `p.items()`, `p.value("Email")`, `p.disabled("Save")`, `p.ticked("Done")` | One thing |
+| `p.focused()`, `p.address()`, `p.title()`, `p.said()` | The cursor, the address, the tab, and what a screen reader was told |
+| `p.outline()` | The whole page as text. Print it with `dbg`. |
+
+It reads the same instructions the browser gets, but it is not a browser: there is no layout, no CSS and no native form validation. Every example has such tests, and browser tests as well.

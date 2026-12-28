@@ -1,6 +1,6 @@
 // Write docs/PLATELIX.md: the hand-written head, the cookbook apps, and every public function
-// with its comment, from the source. `--check` fails if the file is out of date, or if a public
-// function is used nowhere in the examples.
+// with its comment, from the source. `--check` fails if the file is out of date, if a public
+// function is used nowhere in the examples, or if a page mentions a call that does not exist.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 const at = (p) => new URL("../" + p, import.meta.url);
 const read = (p) => readFileSync(at(p), "utf8");
@@ -68,6 +68,13 @@ if (process.argv.includes("--check")) {
     if (INNER.has(`${owner}.${f.name}`)) continue;
     if (!new RegExp(`\\b${f.name}\\b\\s*[({<]`).test(used)) wrong.push(`${owner}.${f.name} is used in no example or test.`);
     if (!f.doc) wrong.push(`${owner}.${f.name} has no comment.`);
+  }
+  // What the hand-written pages call has to exist.
+  const owners = { v: "View", r: "Reader", cx: "Cx", p: "Page" };
+  for (const page of ["README.md", "docs/guide.md", "docs/reference.head.md", "docs/how-it-works.md"]) {
+    for (const [, who, name] of read(page).matchAll(/\b(v|r|cx|p)\.(\w+)(?=\(| \{|`)/g)) {
+      if (!tags.includes(name) && !fns.get(owners[who]).some((f) => f.name === name)) wrong.push(`${page} mentions ${who}.${name}, which does not exist.`);
+    }
   }
   if (wrong.length) { console.log(wrong.join("\n")); process.exit(1); }
   console.log(`ok: reference covers ${[...fns.values()].flat().length + tags.length} functions, all used in compiled examples or tests`);

@@ -61,14 +61,14 @@ Open the address it prints and edit the app. The page reloads when you save, and
 - Pages rendered on a server and taken over by the browser as they stand
 - Components with their own state, and derived values
 - A dev server with live reload, and a build-time check for shape mistakes
-- Testing an app natively, without a browser
+- [Tests without a browser](docs/guide.md#testing-without-a-browser) that press and read by the names a person sees
+- For coding agents: [one file with everything](docs/PLATELIX.md), kept true by tests, and errors that say how to fix them
 
 Views only read state, and event handlers change it. The compiler enforces that.
 
 ## What does not work yet
 
 - **A published package.** `platelix new` copies the framework into your project.
-- **Ready-made fields** for select boxes and text areas.
 - **Ready-made components**, such as menus and tables.
 - **macOS and Windows** have not been tried. Tests run on Linux.
 
@@ -116,11 +116,12 @@ Choose Blood Web for sites that are mostly content. Platelix is for apps that li
 - [Goals and where we stand](docs/goals.md)
 - [Guide](docs/guide.md)
 - [How it works](docs/how-it-works.md)
-- [Rules for coding agents](AGENTS.md)
+- [Everything in one file, for coding agents](docs/PLATELIX.md)
+- [What we measured with agents](docs/agents.md)
 - [Security](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 
-The examples are [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [uploads and live updates](examples/files/files.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
+The examples are [three small apps to copy from](examples/cookbook), [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [uploads and live updates](examples/files/files.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
 
 ## Licence
 
