@@ -57,6 +57,28 @@ try {
   await page.locator("[aria-sort]").waitFor();
   await audit("ranking, sorted");
 
+  await open("kit");
+  await audit("kit");
+  await button("More").click();
+  await audit("kit, menu open");
+  await page.keyboard.press("Escape");
+  await page.getByRole("combobox", { name: "Person" }).fill("a");
+  await page.keyboard.press("ArrowDown");
+  await audit("kit, suggestions open");
+  await page.keyboard.press("Enter");
+  await button("Add").click();
+  await button("Remove Dev").click();
+  await audit("kit, two messages");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await button("More").click();
+  await audit("kit, dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("menuitem", { name: "Remove everyone" }).click();
+  await audit("kit, dialog");
+  await button("Keep them").click();
+  await page.getByRole("tab", { name: "About" }).click();
+  await audit("kit, the other tab");
+
   // A new page is read from its heading; the first page leaves the cursor alone.
   await open("pages");
   const at = () => page.evaluate(() => document.activeElement.textContent);

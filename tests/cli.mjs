@@ -19,6 +19,7 @@ const good = {
   "when and each": `v.when({ s, r => r.get(s.on) }) { v => v.p { v => v.text("x") } }\nv.each({ s, r => if r.get(s.on) { [1] } else { [] } }) { w, id => w.li { w => w.text("$id") } }`,
   "handlers": `v.button { v => v.on_click { s, cx => for i in 0..3 { cx.push(i) } } }`,
   "a derived value and a field": `v.derive { s, r, cx => for id in s.ids { s.items.push(id) } }\nv.field("A", { s, r => if x { s.a.clone() } else { "" } }, { s, cx => if x { s.a.clear() } }) { _ => {} }\nv.page({ s, r => if x { s.a.path() } else { .None } }) { v => v.text("x") }`,
+  "a handler that comes last": `v.menu("A", ["B"], { s, r => r.picker(s.a) }) { s, cx => if cx.pick(mut s.a) is .Some(x) { s.log.push(x) } }\nv.tabs("A", ["B"], { s, r => r.get(s.a) }) { s, cx => if x { s.a.clear() } }`,
   "comments and strings": `// if x { v.p { v => } }\nv.text("if x { v.p() } \${if a { "}" } else { "{" }}")\nv.text(r#"for "x" { v.p"#)\nlet c: u8 = '{'\nv.text("end")`,
   "a condition that only makes a value": `let label = if x { "a" } else { "b" }\nfor i in 0..3 { log(i) }\nv.text(label)`,
   "the escape": `// platelix: fixed\nif debug {\n    v.p { v => v.text("x") }\n}\nif debug { v.text("x") } // platelix: fixed`,
@@ -30,6 +31,7 @@ const bad = {
   "if": [`if x {\n    v.p { v => v.text("x") }\n}`, [5]],
   "else and else if": [`if x { log(1) } else if y {\n    v.text("x")\n} else {\n    v.text("y")\n}`, [5, 7]],
   "in the last closure of a field": [`v.field("A", { s, r => "" }, { s, cx => {} }) { v =>\n    if x { v.text("x") }\n}`, [5]],
+  "in the body of a component": [`v.component({ s, cx, me => {} }) { v, me =>\n    if x { v.text("x") }\n}`, [5]],
   "for": [`v.ul { v =>\n    for i in xs {\n        v.li { v => v.text("x") }\n    }\n}`, [6]],
   "while": [`while x {\n    v.text("x")\n}`, [5]],
   "match": [`match x {\n    .A => v.text("a"),\n    .B => { v.text("b") }\n}`, [5]],
@@ -45,7 +47,7 @@ const bad = {
 const card = `fn card(mut v: platelix.View<State>, body: (mut platelix.View<State>) -> ()) { v.div(body) }
 fn field(mut v: platelix.View<State>, read: (State, mut platelix.Reader) -> str) { v.show(read) }`;
 const known = signatures([{ text: card }]);
-for (const app of ["todo", "shop", "signup", "pages", "ranking", "files", "stress", "hostile"]) {
+for (const app of ["todo", "shop", "signup", "pages", "ranking", "kit", "files", "stress", "hostile"]) {
   assert.deepEqual(lint(readFileSync(new URL(`../examples/${app}/${app}.blood`, import.meta.url), "utf8")), [], `examples/${app}`);
 }
 for (const [name, body] of Object.entries(good)) assert.deepEqual(lint(view(body), known), [], name);

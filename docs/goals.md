@@ -10,6 +10,6 @@ Platelix aims to be the best UI framework for Blood. We expect most Blood code t
 | Correct | The page always matches the state, and nothing leaks | Met. Random changes to nested lists, components and derived values are compared with a model of the page on every step (`tests/stress.mjs`). |
 | Safe | Text is never HTML, and unsafe links and attributes are refused | Met for the attacks in `tests/security.mjs`, in the browser and on the server. No outside review yet. |
 | Easy | Small API, clear errors, a new app in one command | Partly. A lint finds most breaks of the fixed-shape rule at build time, and the app stops with a message on any it misses. |
-| Complete | Pages, data, forms, server rendering, component state, tools | Partly. Server pages, component state, derived values and forms, pages, data and accessibility are in. A component kit is to come. |
+| Complete | Pages, data, forms, server rendering, component state, tools | Partly. Server pages, component state, derived values and forms, pages, data and accessibility are in. A component kit has a menu, combobox, tabs, sortable headings and toasts; date pickers, trees and grids are missing. |
 
 What comes next is in the [roadmap](roadmap.md).

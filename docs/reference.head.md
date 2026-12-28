@@ -1,8 +1,8 @@
-# Platelix, in one file
+# Writing a Platelix app
 
-Everything needed to write a Platelix app: the rules, complete apps to copy from, and every function. The apps are compiled and tested, and the function list is made from the source, so neither can be out of date.
+The rules, what the helpers do, and complete apps to copy from. The apps are compiled and tested, so they cannot be out of date.
 
-It is long, so read it in parts if your tool cuts it off: the rules, how to work, Blood, what the helpers do, three apps with tests, types, then the functions by letter: `v`, `r`, `cx`, `Parts`, plain ones, `Page`.
+`PLATELIX-API.md` lists every function. Search it when you need one that is not here, such as `grep 'v\.each' PLATELIX-API.md`; there is no need to read it through.
 
 ## The rules
 
@@ -55,6 +55,29 @@ Write a test for each thing the app must do, as in the apps below. `platelix.Pag
 - **Addresses.** `cx.go` adds a step for Back; `cx.redirect` and `cx.set_query` replace the current one. All three run `on_route` again once the handler is done; until then `cx.path` and `cx.query_of` give the old address.
 - **Guards.** In `on_route`, call `cx.redirect("/login")` instead of `cx.arrive(...)`. `on_route` then runs for `/login`, which arrives. Before the first `on_route`, the page shows whatever address `cx.route(...)` was given in `init`.
 - **The cache.** `cx.refresh` drops a request that is under way and asks again. `cx.edit_data` does nothing when that address has not loaded.
+- **Ready-made components** each have a small state made in `init`, a closure that reads it, and a handler that passes the event on. They need `kit.css`, which a new project has. Use these before building your own:
+
+```blood
+// in State: more: platelix.Picker, city: platelix.Picker, tab: platelix.Signal<str>, order: platelix.Order, toasts: platelix.Toasts
+// in init:  cx.picker(""),         cx.picker(""),         cx.signal("Profile"),      cx.order("Name"),      cx.toasts()
+
+v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
+    if cx.pick(mut s.more) is .Some(item) { if item == "Delete" { cx.set(mut s.asking, true) } }
+}
+
+v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }
+v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }   // then r.picked(s.city)
+
+v.tabs("Account", ["Profile", "Billing"], { s, r => r.get(s.tab) }) { s, cx => cx.set(mut s.tab, cx.input()) }
+v.tab_panel("Account", "Profile", { s, r => r.get(s.tab) }) { v => profile(mut v) }          // one for each name
+
+v.sort_heading("Name", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }       // in a <tr>; sort the rows in a derive
+
+v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toasts) }       // once, last in v.main
+cx.toast(mut s.toasts, "Saved")                                                              // in any handler
+```
+
+- **In a test**, `p.press` works on menu items, suggestions and tabs, and `p.fill("City", "pu")` types in a combobox.
 - **Whole-app parts** (`on_route`, `on_data`, `on_reply` and `derive`) go at the top of `v.main`, outside every page.
 
 ## Apps to copy from

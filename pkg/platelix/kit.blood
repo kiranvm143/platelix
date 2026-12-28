@@ -1,0 +1,553 @@
+namespace platelix
+
+// Components that follow the patterns of the ARIA Authoring Practices Guide. They are drawn by
+// `css/kit.css`, and an app that does not use them does not carry them.
+//
+// A closure cannot hold two of a caller's closures, so each component listens on its outermost
+// parts, and `data-value` says which item was pressed.
+
+const PART_MENU_BUTTON: u32 = 1
+const PART_MENU_BUTTON_KEY: u32 = 2
+const PART_MENU_ITEM: u32 = 3
+const PART_MENU_KEY: u32 = 4
+const PART_COMBO_TEXT: u32 = 5
+const PART_COMBO_KEY: u32 = 6
+const PART_COMBO_ITEM: u32 = 7
+const PART_LEFT: u32 = 8
+const PART_TOAST_PRESS: u32 = 9
+const PART_TOAST_HOLD: u32 = 10
+const PART_TOAST_FREE: u32 = 11
+const PART_TOAST_TIME: u32 = 12
+
+/// More suggestions than this help nobody, and each one costs work on every key.
+const MOST_OFFERED: u64 = 50
+
+// --- menu and combobox ---
+
+/// The state of a [[View.menu]] or a [[View.combobox]].
+pub struct Picker {
+    priv text: Signal<str>
+    priv chosen: Signal<str>
+    priv offered: Signal<Vec<str>>
+    priv open: Signal<bool>
+    /// The place of the item in use, from 1; 0 for none.
+    priv at: Signal<u64>
+}
+
+/// What a [[View.menu]] or a [[View.combobox]] shows.
+pub struct PickerView {
+    pub id: str
+    pub text: str
+    pub offered: Vec<str>
+    pub open: bool
+    pub at: u64
+}
+
+/// A closed one. `start` is the text a combobox begins with; use "" for a menu.
+pub fn Cx.picker(mut cx: Cx, start: str) -> Picker {
+    Picker { text: cx.signal(start.clone()), chosen: cx.signal(start.clone()), offered: cx.signal([]), open: cx.signal(false), at: cx.signal(0) }
+}
+
+/// What `v.menu` and `v.combobox` need to know.
+pub fn Reader.picker(mut r: Reader, p: Picker) -> PickerView {
+    PickerView { id: picker_id(p), text: r.get(p.text), offered: r.get(p.offered), open: r.get(p.open), at: r.get(p.at) }
+}
+
+/// What has been typed in a combobox, for working out what to offer.
+pub fn Reader.typed(mut r: Reader, p: Picker) -> str { r.get(p.text) }
+
+/// What was picked from the list of a combobox, or "" once the text has been changed by hand.
+pub fn Reader.picked(mut r: Reader, p: Picker) -> str { r.get(p.chosen) }
+
+/// The same, inside a handler.
+pub fn Cx.picked(cx: Cx, p: Picker) -> str { cx.peek(p.chosen) }
+
+/// Set what a combobox offers: the first 50 of `options`. Call it in a `derive`, with
+/// [[matching]] for a list you have, or with what a server found.
+pub fn Cx.offer(mut cx: Cx, mut p: Picker, options: Vec<str>) {
+    cx.set(mut p.offered, options.slice(0, if options.len() < MOST_OFFERED { options.len() } else { MOST_OFFERED }))
+    if cx.peek(p.at) > cx.peek(p.offered).len() { cx.set(mut p.at, 0) }
+}
+
+/// Put `text` in a combobox and close it, as if it had been picked.
+pub fn Cx.set_picker(mut cx: Cx, mut p: Picker, text: str) {
+    cx.set(mut p.text, text.clone())
+    cx.set(mut p.chosen, text.clone())
+    cx.set(mut p.open, false)
+    cx.set(mut p.at, 0)
+}
+
+/// Those of `options` that contain `text`, whatever the capitals.
+pub fn matching(options: Vec<str>, text: str) -> Vec<str> {
+    let low = std.text.lower(text.trim())
+    options.filter { o => std.text.lower(o).contains(low) }
+}
+
+/// The handler of a [[View.menu]] or a [[View.combobox]]. `.Some` with the item when one is picked.
+pub fn Cx.pick(mut cx: Cx, mut p: Picker) -> Option<str> {
+    let input = cx.input()
+    let id = picker_id(p)
+    match cx.part {
+        PART_MENU_BUTTON => if cx.peek(p.open) { cx.shut(mut p) } else { cx.show_item(mut p, 1) },
+        PART_MENU_BUTTON_KEY => {
+            if input == "ArrowDown" { cx.show_item(mut p, 1) }
+            if input == "ArrowUp" { cx.show_item(mut p, cx.items.len()) }
+        }
+        PART_MENU_KEY => {
+            let n = cx.items.len()
+            let at = cx.peek(p.at)
+            if input == "Escape" {
+                cx.shut(mut p)
+                cx.focus("$id-button")
+            } else if step_to(input, at, n) is .Some(to) {
+                cx.show_item(mut p, to)
+            } else if starting_with(cx.items, input, at) is .Some(to) {
+                cx.show_item(mut p, to)
+            }
+        }
+        PART_MENU_ITEM => {
+            if input.is_empty() { return .None }
+            cx.shut(mut p)
+            cx.focus("$id-button")
+            return .Some(input)
+        }
+        PART_COMBO_TEXT => {
+            cx.set(mut p.text, input)
+            cx.set(mut p.chosen, "")
+            cx.set(mut p.at, 0)
+            cx.set(mut p.open, true)
+        }
+        PART_COMBO_KEY => {
+            let offered = cx.peek(p.offered)
+            let at = cx.peek(p.at)
+            let open = cx.peek(p.open)
+            if input == "Escape" { cx.shut(mut p) }
+            else if input == "ArrowDown" || input == "ArrowUp" {
+                cx.set(mut p.open, true)
+                if step_to(input, at, offered.len()) is .Some(to) { cx.set(mut p.at, to) }
+            } else if input == "Enter" && open && at > 0 {
+                let item = offered[at - 1].clone()
+                cx.set_picker(mut p, item)
+                return .Some(item)
+            }
+        }
+        PART_COMBO_ITEM => {
+            if input.is_empty() { return .None }
+            cx.set_picker(mut p, input)
+            cx.focus("$id-text")
+            return .Some(input)
+        }
+        PART_LEFT => if input != "inside" { cx.shut(mut p) },
+        _ => {}
+    }
+    .None
+}
+
+/// A button that opens a list of things to do.
+///
+/// `v.menu("Actions", ["Rename", "Delete"], { s, r => r.picker(s.actions) }) { s, cx => if cx.pick(mut s.actions) is .Some(item) { ... } }`
+///
+/// Works with the arrow keys, Home, End, Escape and first letters.
+pub fn View.menu<S>(mut v: View<S>, label: str, items: Vec<str>, read: (S, mut Reader) -> PickerView, act: (mut S, mut Cx) -> ()) {
+    let id = if v.mode is .Build { v.picker_view(read).id } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "menu")
+    v.on_part("focusout", PART_LEFT, "", [], act)
+
+    let above = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("id", "$id-button")
+    v.attr("aria-haspopup", "menu")
+    v.attr("aria-controls", "$id-list")
+    v.attr("data-keys", "ArrowDown ArrowUp")
+    v.bind("aria-expanded") { s, r => if read(s, mut r).open { "true" } else { "false" } }
+    v.on_part("click", PART_MENU_BUTTON, "", items, act)
+    v.on_part("keydown", PART_MENU_BUTTON_KEY, "", items, act)
+    v.text(label)
+    v.close_el(above)
+
+    let above = v.open_el("div")
+    v.attr("id", "$id-list")
+    v.attr("role", "menu")
+    v.attr("aria-labelledby", "$id-button")
+    v.attr("data-keys", "ArrowDown ArrowUp Home End Escape")
+    v.flag("hidden") { s, r => !read(s, mut r).open }
+    v.on_part("click", PART_MENU_ITEM, "", items, act)
+    v.on_part("keydown", PART_MENU_KEY, "", items, act)
+    for i in 0..items.len() {
+        let up = v.open_el("button")
+        v.attr("type", "button")
+        v.attr("id", "$id-${i + 1}")
+        v.attr("role", "menuitem")
+        v.attr("tabindex", "-1")
+        v.attr("data-value", items[i])
+        v.text(items[i])
+        v.close_el(up)
+    }
+    v.close_el(above)
+    v.close_el(outer)
+}
+
+/// A text field that suggests as the person types. They may also type something else: to accept
+/// only what is on the list, check that `r.picked` is not "".
+///
+/// `v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }`
+///
+/// `v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }`
+pub fn View.combobox<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> PickerView, act: (mut S, mut Cx) -> ()) {
+    let id = if v.mode is .Build { v.picker_view(read).id } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "field combobox")
+    v.on_part("focusout", PART_LEFT, "", [], act)
+
+    let above = v.open_el("label")
+    v.attr("for", "$id-text")
+    v.text(label)
+    v.close_el(above)
+
+    let above = v.open_el("input")
+    v.attr("id", "$id-text")
+    v.attr("role", "combobox")
+    v.attr("autocomplete", "off")
+    v.attr("aria-autocomplete", "list")
+    v.attr("aria-controls", "$id-list")
+    v.value { s, r => read(s, mut r).text }
+    v.bind("aria-expanded") { s, r => if is_offering(read(s, mut r)) { "true" } else { "false" } }
+    v.bind_opt("aria-activedescendant") { s, r =>
+        let p = read(s, mut r)
+        if is_offering(p) && p.at > 0 { .Some("${p.id}-${p.at}") } else { .None }
+    }
+    // Enter still sends the form when there is nothing to pick, and Escape still closes a dialog.
+    v.bind("data-keys") { s, r =>
+        let p = read(s, mut r)
+        if !is_offering(p) { "ArrowDown ArrowUp" } else if p.at == 0 { "ArrowDown ArrowUp Escape" } else { "ArrowDown ArrowUp Escape Enter" }
+    }
+    v.on_part("input", PART_COMBO_TEXT, "", [], act)
+    v.on_part("keydown", PART_COMBO_KEY, "", [], act)
+    v.close_el(above)
+
+    v.combo_list(id, label, read, act)
+    v.close_el(outer)
+}
+
+priv fn View.combo_list<S>(mut v: View<S>, id: str, label: str, read: (S, mut Reader) -> PickerView, act: (mut S, mut Cx) -> ()) {
+    let above = v.open_el("ul")
+    v.attr("id", "$id-list")
+    v.attr("role", "listbox")
+    v.attr("aria-label", label)
+    // Pressing an item must not count as leaving, so the list can take the cursor for a moment.
+    v.attr("tabindex", "-1")
+    v.on_part("click", PART_COMBO_ITEM, "", [], act)
+    v.flag("hidden") { s, r => !is_offering(read(s, mut r)) }
+    v.want({ s, r =>
+        let n = read(s, mut r).offered.len()
+        [i + 1 for i in 0..n]
+    })
+    v.rows({ v, i => v.combo_option(i, read) })
+    v.close_el(above)
+}
+
+priv fn View.combo_option<S>(mut v: View<S>, i: u64, read: (S, mut Reader) -> PickerView) {
+    let up = v.open_el("li")
+    v.attr("role", "option")
+    v.bind("id") { s, r => "${read(s, mut r).id}-$i" }
+    v.bind("data-value") { s, r => offer_at(read(s, mut r), i) }
+    v.bind("aria-selected") { s, r => if read(s, mut r).at == i { "true" } else { "false" } }
+    v.show { s, r => offer_at(read(s, mut r), i) }
+    v.close_el(up)
+}
+
+/// A row can be asked for its text while it is being removed.
+priv fn offer_at(p: PickerView, i: u64) -> str { if i <= p.offered.len() { p.offered[i - 1].clone() } else { "" } }
+
+priv fn is_offering(p: PickerView) -> bool { p.open && p.offered.len() > 0 }
+
+/// The same on the server and in the browser, as signals are made in the same order on both.
+priv fn picker_id(p: Picker) -> str { "pick-${p.open.id}" }
+
+priv fn View.picker_view<S>(v: View<S>, read: (S, mut Reader) -> PickerView) -> PickerView {
+    let r = Reader { deps: [] }
+    read(v.state, mut r)
+}
+
+priv fn Cx.shut(mut cx: Cx, mut p: Picker) {
+    cx.set(mut p.open, false)
+    cx.set(mut p.at, 0)
+}
+
+/// Open a menu, if it is not open, with the cursor on the item at this place.
+priv fn Cx.show_item(mut cx: Cx, mut p: Picker, at: u64) {
+    cx.set(mut p.open, true)
+    cx.set(mut p.at, at)
+    cx.focus("${picker_id(p)}-$at")
+}
+
+/// Where a key leads in a list of `n`, from place `at`, round and round. Places count from 1.
+priv fn step_to(key: str, at: u64, n: u64) -> Option<u64> {
+    if n == 0 { return .None }
+    match key {
+        "ArrowDown" | "ArrowRight" => .Some(if at >= n { 1 } else { at + 1 }),
+        "ArrowUp" | "ArrowLeft" => .Some(if at <= 1 { n } else { at - 1 }),
+        "Home" => .Some(1),
+        "End" => .Some(n),
+        _ => .None,
+    }
+}
+
+/// The next item after `at` that starts with the letter typed.
+priv fn starting_with(items: Vec<str>, key: str, at: u64) -> Option<u64> {
+    if key.is_empty() || key == " " || key == "Tab" || key == "Enter" || key == "Shift" { return .None }
+    let low = std.text.lower(key)
+    for k in 0..items.len() {
+        let i = (at + k) % items.len()
+        if std.text.lower(items[i]).starts_with(low) { return .Some(i + 1) }
+    }
+    .None
+}
+
+// --- tabs ---
+
+/// A row of tabs. The name of the open one is kept in a text signal, or in the address.
+///
+/// `v.tabs("Account", ["Profile", "Billing"], { s, r => r.get(s.tab) }) { s, cx => cx.set(mut s.tab, cx.input()) }`
+///
+/// Put a [[View.tab_panel]] for each name after it. The arrow keys, Home and End move between them.
+pub fn View.tabs<S>(mut v: View<S>, label: str, names: Vec<str>, read: (S, mut Reader) -> str, pick: (mut S, mut Cx) -> ()) {
+    let outer = v.open_el("div")
+    v.attr("class", "tabs")
+    v.attr("role", "tablist")
+    v.attr("aria-label", label)
+    // The space between two tabs is no tab.
+    v.on("click") { s, cx => if cx.input.len() > 0 { pick(mut s, mut cx) } }
+    let place: u32 = 0
+    for name in names {
+        place += 1
+        let up = v.open_el("button")
+        v.attr("type", "button")
+        v.attr("role", "tab")
+        v.attr("id", tab_id("tab", label, name))
+        v.attr("data-value", name)
+        v.attr("data-keys", "ArrowLeft ArrowRight Home End")
+        v.bind("aria-selected") { s, r => if read(s, mut r) == name { "true" } else { "false" } }
+        v.bind("tabindex") { s, r => if read(s, mut r) == name { "0" } else { "-1" } }
+        v.bind_opt("aria-controls") { s, r => if read(s, mut r) == name { .Some(tab_id("panel", label, name)) } else { .None } }
+        v.on_part("keydown", place, label, names, { s, cx => if cx.next_tab() { pick(mut s, mut cx) } })
+        v.text(name)
+        v.close_el(up)
+    }
+    v.close_el(outer)
+}
+
+/// What shows while the tab called `name` is open. `label` is that of the [[View.tabs]].
+pub fn View.tab_panel<S>(mut v: View<S>, label: str, name: str, read: (S, mut Reader) -> str, body: (mut View<S>) -> ()) {
+    v.when({ s, r => read(s, mut r) == name }) { v =>
+        v.el("div") { v =>
+            v.attr("role", "tabpanel")
+            v.attr("id", tab_id("panel", label, name))
+            v.attr("aria-labelledby", tab_id("tab", label, name))
+            v.attr("tabindex", "0")
+            body(mut v)
+        }
+    }
+}
+
+/// An id cannot hold a space where others refer to it.
+priv fn tab_id(what: str, label: str, name: str) -> str { "$what-$label-$name".replace(" ", "-") }
+
+/// Does the key lead to another tab? If so its name becomes the input, and it takes the cursor.
+priv fn Cx.next_tab(mut cx: Cx) -> bool {
+    let .Some(to) = step_to(cx.input, cx.part.to_u64(), cx.items.len()) else { return false }
+    if cx.input == "ArrowUp" || cx.input == "ArrowDown" { return false }
+    let name = cx.items[to - 1].clone()
+    cx.focus(tab_id("tab", cx.whose, name))
+    cx.input = move name
+    true
+}
+
+// --- sorting a table ---
+
+/// Which column a table is sorted by, and which way.
+pub struct Order {
+    priv by: Signal<str>
+    priv down: Signal<bool>
+}
+
+/// What a [[View.sort_heading]] shows. Make one yourself to keep the order in the address.
+pub struct OrderView {
+    /// The label of the column in use.
+    pub by: str
+    /// Largest first?
+    pub down: bool
+}
+
+/// Sorted upwards by the column labelled `by`.
+pub fn Cx.order(mut cx: Cx, by: str) -> Order { Order { by: cx.signal(by.clone()), down: cx.signal(false) } }
+
+/// The order now, for [[View.sort_heading]] and for the `derive` that sorts.
+pub fn Reader.order(mut r: Reader, o: Order) -> OrderView { OrderView { by: r.get(o.by), down: r.get(o.down) } }
+
+/// The handler of a [[View.sort_heading]]: sorts by that column, or turns the order round if it
+/// already did.
+pub fn Cx.sort(mut cx: Cx, mut o: Order) {
+    let column = cx.input()
+    let again = cx.peek(o.by) == column
+    cx.set(mut o.down, again && !cx.peek(o.down))
+    cx.set(mut o.by, column)
+}
+
+/// A `<th>` with a button that sorts by its column. Tells screen readers which way it is sorted.
+///
+/// `v.sort_heading("Price", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }`
+///
+/// `cx.input()` is the label, for a handler that keeps the order somewhere else.
+pub fn View.sort_heading<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> OrderView, act: (mut S, mut Cx) -> ()) {
+    let outer = v.open_el("th")
+    v.attr("scope", "col")
+    v.attr("class", "sortable")
+    v.bind_opt("aria-sort") { s, r =>
+        let o = read(s, mut r)
+        if o.by != label { .None } else if o.down { .Some("descending") } else { .Some("ascending") }
+    }
+    v.on("click") { s, cx => if cx.input.len() > 0 { act(mut s, mut cx) } }
+    let above = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("data-value", label)
+    v.text(label)
+    v.close_el(above)
+    v.close_el(outer)
+}
+
+// --- toasts ---
+
+const TOAST_TIME: u32 = 6000
+
+/// Short messages that show over the page for a while.
+pub struct Toasts {
+    priv all: Signal<Vec<Toast>>
+    priv next: Signal<u64>
+}
+
+/// One message. It goes by itself, unless it offers something to press.
+@derive(Eq)
+pub struct Toast {
+    pub id: u64
+    pub text: str
+    /// The name of its button, or "".
+    pub action: str
+}
+
+/// What a [[View.toasts]] shows.
+pub struct ToastsView {
+    pub id: str
+    pub all: Vec<Toast>
+}
+
+/// None yet.
+pub fn Cx.toasts(mut cx: Cx) -> Toasts { Toasts { all: cx.signal([]), next: cx.signal(1) } }
+
+/// What `v.toasts` needs to know.
+pub fn Reader.toasts(mut r: Reader, t: Toasts) -> ToastsView { ToastsView { id: toasts_id(t), all: r.get(t.all) } }
+
+/// Show `text` for six seconds, and have a screen reader say it.
+pub fn Cx.toast(mut cx: Cx, mut t: Toasts, text: str) { let _ = cx.toast_with(mut t, text, "") }
+
+/// Show `text` with a button called `action`, such as "Undo", until the person presses it or
+/// closes the message. Answers the message's number, which [[Cx.toasted]] gives back.
+pub fn Cx.toast_with(mut cx: Cx, mut t: Toasts, text: str, action: str) -> u64 {
+    let id = cx.peek(t.next)
+    cx.set(mut t.next, id + 1)
+    cx.update(mut t.all) { all => all.push(Toast { id: id, text: text.clone(), action: action.clone() }) }
+    if action.is_empty() { cx.after(toasts_id(t), TOAST_TIME) }
+    cx.say(if action.is_empty() { text.clone() } else { "$text. $action" })
+    id
+}
+
+/// The handler of a [[View.toasts]]. `.Some` with the number of a message whose button was pressed.
+pub fn Cx.toasted(mut cx: Cx, mut t: Toasts) -> Option<u64> {
+    let tag = toasts_id(t)
+    let input = cx.input()
+    match cx.part {
+        PART_TOAST_HOLD => cx.stop(tag),
+        PART_TOAST_FREE => if input != "inside" { cx.after(tag, TOAST_TIME) },
+        PART_TOAST_TIME => {
+            let gone = false
+            let rest: Vec<Toast> = []
+            for one in cx.peek(t.all) {
+                if !gone && one.action.is_empty() { gone = true } else { rest.push(one.clone()) }
+            }
+            if rest.any({ one => one.action.is_empty() }) { cx.after(tag, 2000) }
+            cx.set(mut t.all, move rest)
+        }
+        PART_TOAST_PRESS => {
+            let parts = input.split(" ")
+            if parts.len() != 2 { return .None }
+            let id = std.num.parse_u64(parts[1]) ?? 0
+            cx.update(mut t.all) { all =>
+                let rest = all.filter { one => one.id != id }
+                all = move rest
+            }
+            // The button that had the cursor is gone.
+            cx.focus(tag)
+            if parts[0] == "do" { return .Some(id) }
+        }
+        _ => {}
+    }
+    .None
+}
+
+/// Where the messages show. Put one in the app, last in `v.main`.
+///
+/// `v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => if cx.toasted(mut s.toasts) is .Some(id) { ... } }`
+///
+/// They wait while the pointer or the cursor is on them.
+pub fn View.toasts<S>(mut v: View<S>, read: (S, mut Reader) -> ToastsView, act: (mut S, mut Cx) -> ()) {
+    let id = if v.mode is .Build { v.toasts_view(read).id } else { "" }
+    let outer = v.open_el("section")
+    v.attr("class", "toasts")
+    v.attr("id", id)
+    v.attr("aria-label", "Notifications")
+    v.attr("tabindex", "-1")
+    v.on_part("click", PART_TOAST_PRESS, "", [], act)
+    v.on_part("pointerenter", PART_TOAST_HOLD, "", [], act)
+    v.on_part("pointerleave", PART_TOAST_FREE, "", [], act)
+    v.on_part("focusin", PART_TOAST_HOLD, "", [], act)
+    v.on_part("focusout", PART_TOAST_FREE, "", [], act)
+    v.on_part_reply(id, PART_TOAST_TIME, act)
+    v.want({ s, r => [one.id for one in read(s, mut r).all] })
+    v.rows({ v, one => v.toast_row(one, read) })
+    v.close_el(outer)
+}
+
+priv fn View.toast_row<S>(mut v: View<S>, id: u64, read: (S, mut Reader) -> ToastsView) {
+    let up = v.open_el("div")
+    v.attr("class", "toast")
+    let in = v.open_el("p")
+    v.show { s, r => toast_at(read(s, mut r), id).text }
+    v.close_el(in)
+    let in = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("data-value", "do $id")
+    v.flag("hidden") { s, r => toast_at(read(s, mut r), id).action.is_empty() }
+    v.show { s, r => toast_at(read(s, mut r), id).action }
+    v.close_el(in)
+    let in = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("class", "close")
+    v.attr("data-value", "close $id")
+    v.bind("aria-label") { s, r => "Close: ${toast_at(read(s, mut r), id).text}" }
+    v.text("×")
+    v.close_el(in)
+    v.close_el(up)
+}
+
+priv fn toast_at(t: ToastsView, id: u64) -> Toast {
+    for one in t.all { if one.id == id { return one.clone() } }
+    Toast { id: id, text: "", action: "" }
+}
+
+priv fn toasts_id(t: Toasts) -> str { "toasts-${t.all.id}" }
+
+priv fn View.toasts_view<S>(v: View<S>, read: (S, mut Reader) -> ToastsView) -> ToastsView {
+    let r = Reader { deps: [] }
+    read(v.state, mut r)
+}

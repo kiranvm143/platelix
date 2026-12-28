@@ -1,6 +1,6 @@
 {
   "name": "platelix",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "A web UI framework for Blood, built on signals",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
@@ -17,10 +17,12 @@
   "files": [
     "cli",
     "js/platelix.js",
+    "css/kit.css",
     "pkg/platelix",
     "!pkg/platelix/*_tests.blood",
     "examples/todo/exports.blood",
     "docs/PLATELIX.md",
+    "docs/PLATELIX-API.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"
   ],

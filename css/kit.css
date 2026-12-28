@@ -1,0 +1,67 @@
+/* Looks for the Platelix component kit. Change the values below, or write your own rules after
+   this file. It uses the system's colours, so it follows light and dark mode. */
+:root {
+  --kit-accent: light-dark(#a3172a, #ff8a96);
+  --kit-on-accent: light-dark(#fff, #1a1214);
+  --kit-line: light-dark(#8d857a, #8d857a);
+  --kit-radius: 6px;
+  --kit-shadow: 0 6px 24px rgb(0 0 0 / .2);
+}
+
+.menu, .combobox { position: relative; }
+.menu { display: inline-block; }
+.menu [role=menu], .combobox [role=listbox] {
+  position: absolute; z-index: 10; inset-inline-start: 0; top: calc(100% + 4px);
+  min-width: 100%; max-height: 16rem; overflow-y: auto; box-sizing: border-box;
+  margin: 0; padding: 4px; list-style: none;
+  background: Canvas; color: CanvasText;
+  border: 1px solid var(--kit-line); border-radius: var(--kit-radius); box-shadow: var(--kit-shadow);
+}
+.menu [role=menu][hidden], .combobox [role=listbox][hidden], .toast button[hidden] { display: none; }
+.menu [role=menuitem], .combobox [role=option] {
+  display: block; width: 100%; box-sizing: border-box; padding: .5rem .75rem;
+  background: none; color: inherit; border: 0; border-radius: calc(var(--kit-radius) - 2px);
+  font: inherit; text-align: start; white-space: nowrap; cursor: pointer;
+}
+.menu [role=menuitem]:hover, .menu [role=menuitem]:focus,
+.combobox [role=option]:hover, .combobox [role=option][aria-selected=true] {
+  background: var(--kit-accent); color: var(--kit-on-accent); outline: 0;
+}
+
+/* Turn to the side that has room. A browser without this opens the list downwards from the start. */
+@supports (position-area: block-end) {
+  .menu, .combobox { anchor-scope: --kit; }
+  .menu > button, .combobox > input { anchor-name: --kit; }
+  .menu [role=menu], .combobox [role=listbox] {
+    position: fixed; position-anchor: --kit; inset: auto; position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+    min-width: anchor-size(width); max-width: calc(100vw - 1rem); margin-block: 4px;
+  }
+}
+
+.tabs { display: flex; gap: .25rem; overflow-x: auto; border-bottom: 1px solid var(--kit-line); }
+.tabs [role=tab] {
+  padding: .6rem 1rem; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer;
+  border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+}
+.tabs [role=tab][aria-selected=true] { border-bottom-color: var(--kit-accent); font-weight: 600; }
+.tabs [role=tab]:focus-visible { outline: 2px solid var(--kit-accent); outline-offset: -2px; }
+
+/* The empty text after the slash keeps the arrow out of the button's name. */
+.sortable button { padding: .25rem 0; background: none; color: inherit; border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.sortable button::after { content: "↕"; content: "↕" / ""; display: inline-block; width: 1.25em; text-align: end; opacity: .6; }
+.sortable[aria-sort=ascending] button::after { content: "↑"; content: "↑" / ""; opacity: 1; }
+.sortable[aria-sort=descending] button::after { content: "↓"; content: "↓" / ""; opacity: 1; }
+
+.toasts { position: fixed; z-index: 20; inset-inline: 1rem; bottom: 1rem; display: grid; gap: .5rem; justify-items: center; pointer-events: none; outline: 0; }
+.toast {
+  display: flex; align-items: center; gap: .75rem; max-width: 30rem; box-sizing: border-box; padding: .5rem .5rem .5rem 1rem;
+  background: CanvasText; color: Canvas; border-radius: var(--kit-radius); box-shadow: var(--kit-shadow); pointer-events: auto;
+}
+.toast p { margin: 0; }
+.toast button { padding: .35rem .75rem; background: none; color: inherit; border: 1px solid currentColor; border-radius: var(--kit-radius); font: inherit; cursor: pointer; }
+.toast .close { border-color: transparent; }
+
+@media (forced-colors: active) {
+  .combobox [role=option][aria-selected=true], .menu [role=menuitem]:focus { outline: 2px solid Highlight; outline-offset: -2px; }
+}

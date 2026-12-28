@@ -281,6 +281,34 @@ v.input { v =>
 
 `examples/files` uses all of this, and `tests/files.mjs` has a server for it.
 
+## Ready-made components
+
+A menu, a combobox, tabs, sortable headings and toasts, with the keys and roles of the [ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/). Dialogs are [below](#accessibility). An app that uses none of them does not carry their code. New projects have `public/kit.css` for their looks; change the values at its top, or replace it.
+
+| | State, in `init` | Keys |
+| --- | --- | --- |
+| `v.menu` | `cx.picker("")` | Arrows, Home, End, first letters, Escape |
+| `v.combobox` | `cx.picker("")` | Arrows, Enter, Escape |
+| `v.tabs`, `v.tab_panel` | any text signal, or the address | Left, Right, Home, End |
+| `v.sort_heading` | `cx.order("Name")` | It is a button |
+| `v.toasts` | `cx.toasts()` | Its buttons |
+
+Each takes a closure that reads its state and a handler that passes the event on:
+
+```blood
+v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
+    if cx.pick(mut s.more) is .Some(item) { ... }
+}
+```
+
+**A combobox** shows what `cx.offer` gave it, 50 at most. For a list you have, use `platelix.matching`; for a server's, ask with a `Cache` in the same `derive`. The person can also type something that is not on the list, and then `r.picked` is `""`.
+
+**Toasts** go after six seconds, and wait while the pointer or the cursor is on them. One with a button stays until it is pressed or closed: `let id = cx.toast_with(mut s.toasts, "Removed Tea", "Undo")`, and `cx.toasted` answers `.Some(id)` when it is pressed. While a dialog is open nothing outside it can be reached, toasts included, so show what matters inside the dialog.
+
+**To keep the order in the address**, give `v.sort_heading` a `platelix.OrderView` made from `r.query`, and use `cx.input()`, the column's label, in the handler.
+
+`examples/kit` uses all of them.
+
 ## Accessibility
 
 Some of it needs nothing from you:

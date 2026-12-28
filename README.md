@@ -61,19 +61,20 @@ Most Platelix apps will be written by agents and reviewed by people. So a new pr
 - Nested pages, guards, search in the address, and scroll position kept on Back
 - Shared requests, retries, file uploads with progress, and live updates
 - Dialogs, announcements and a cursor that follows page changes
+- A [component kit](docs/guide.md#ready-made-components): menu, combobox, tabs, sortable headings and toasts, all by keyboard
 - SVG
 - Pages rendered on a server and taken over by the browser as they stand
 - Components with their own state, and derived values
 - A dev server with live reload, and a build-time check for shape mistakes
 - [Tests without a browser](docs/guide.md#testing-without-a-browser) that press and read by the names a person sees
-- For coding agents: [one file with everything](docs/PLATELIX.md), kept true by tests, and errors that say how to fix them
+- For coding agents: [a short guide](docs/PLATELIX.md) and [a list of every function](docs/PLATELIX-API.md), kept true by tests, and errors that say how to fix them
 
 Views only read state, and event handlers change it. The compiler enforces that.
 
 ## What does not work yet
 
 - **A published package.** `platelix new` copies the framework into your project.
-- **Ready-made components**, such as menus and tables.
+- **Date pickers, trees and grids** are not in the component kit yet.
 - **macOS and Windows** have not been tried. Tests run on Linux.
 
 What comes next is in the [roadmap](docs/roadmap.md).
@@ -120,12 +121,12 @@ Choose Blood Web for sites that are mostly content. Platelix is for apps that li
 - [Goals and where we stand](docs/goals.md)
 - [Guide](docs/guide.md)
 - [How it works](docs/how-it-works.md)
-- [Everything in one file, for coding agents](docs/PLATELIX.md)
+- [The short guide for coding agents](docs/PLATELIX.md)
 - [What we measured with agents](docs/agents.md)
 - [Security](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 
-The examples are [three small apps to copy from](examples/cookbook), [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [uploads and live updates](examples/files/files.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
+The examples are [three small apps to copy from](examples/cookbook), [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [uploads and live updates](examples/files/files.blood), [the component kit](examples/kit/kit.blood), [a table sorted from the address](examples/ranking/ranking.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
 
 ## Licence
 

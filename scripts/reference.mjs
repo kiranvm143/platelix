@@ -1,5 +1,5 @@
-// Write docs/PLATELIX.md: the hand-written head, the cookbook apps, and every public function
-// with its comment, from the source. `--check` fails if the file is out of date, if a public
+// Write docs/PLATELIX.md, the hand-written head and the cookbook apps, and docs/PLATELIX-API.md,
+// every public function with its comment. `--check` fails if either is out of date, if a public
 // function is used nowhere in the examples, or if a page mentions a call that does not exist.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 const at = (p) => new URL("../" + p, import.meta.url);
@@ -51,6 +51,12 @@ let out = read("docs/reference.head.md");
 for (const [name, title] of [["shelf", "A list: adding, ticking, filtering, totals and a dialog"], ["poll", "Components with their own state, radio buttons, announcements"], ["notes", "Pages, data from a server, and a form that saves"]]) {
   out += `### ${title}\n\n\`\`\`blood\n${read(`examples/cookbook/${name}.blood`).trim()}\n\`\`\`\n\nIts test:\n\n\`\`\`blood\n${read(`examples/cookbook/${name}_tests.blood`).split("\n").slice(2).join("\n").trim()}\n\`\`\`\n\n`;
 }
+const guide = out.trimEnd() + "\n";
+out = `# Platelix: every function
+
+Made from the source. Search it for a name; there is no need to read it through. [PLATELIX.md](PLATELIX.md) explains how to use them. \`mut s\`, \`mut cx\` and \`mut r\` are passed as they are written here.
+
+`;
 out += "## Types\n\n";
 for (const t of types.filter((t) => !["View", "Reader", "Cx", "Page"].includes(t.name))) out += `- \`${t.name}\`: ${link(t.doc)}${t.fields.length ? ` Fields: \`${t.fields.join("`, `")}\`.` : ""}\n`;
 for (const [owner, title, note] of GROUPS) {
@@ -60,7 +66,7 @@ for (const [owner, title, note] of GROUPS) {
 
 if (process.argv.includes("--check")) {
   const wrong = [];
-  if (read("docs/PLATELIX.md") !== out) wrong.push("docs/PLATELIX.md is out of date. Run: node scripts/reference.mjs");
+  for (const [name, text] of [["PLATELIX", guide], ["PLATELIX-API", out]]) if (read(`docs/${name}.md`) !== text) wrong.push(`docs/${name}.md is out of date. Run: node scripts/reference.mjs`);
   let used = "";
   for (const d of readdirSync(at("examples"))) for (const f of readdirSync(at(`examples/${d}`))) if (f.endsWith(".blood")) used += read(`examples/${d}/${f}`);
   for (const f of files.length ? readdirSync(at("pkg/platelix")).filter((f) => f.endsWith("_tests.blood")) : []) used += read(`pkg/platelix/${f}`);
@@ -78,4 +84,7 @@ if (process.argv.includes("--check")) {
   }
   if (wrong.length) { console.log(wrong.join("\n")); process.exit(1); }
   console.log(`ok: reference covers ${[...fns.values()].flat().length + tags.length} functions, all used in compiled examples or tests`);
-} else writeFileSync(at("docs/PLATELIX.md"), out);
+} else {
+  writeFileSync(at("docs/PLATELIX.md"), guide);
+  writeFileSync(at("docs/PLATELIX-API.md"), out);
+}

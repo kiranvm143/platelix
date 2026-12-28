@@ -63,6 +63,11 @@ pub struct Cx {
     priv status: u32
     /// The event running now is the person leaving a [[Field]].
     priv leaving: bool
+    /// For the component kit: which part of a component this event is for, whose it is, and what
+    /// that component offers. See [[View.on_part]].
+    priv part: u32
+    priv whose: str
+    priv items: Vec<str>
     priv commands: Vec<Command>
 }
 
@@ -80,7 +85,7 @@ enum Command {
 }
 
 pub fn Cx.new() -> Cx {
-    Cx { next: 0, dirty: Map.new(), input: "", query: "", status: 0, leaving: false, commands: [] }
+    Cx { next: 0, dirty: Map.new(), input: "", query: "", status: 0, leaving: false, part: 0, whose: "", items: [], commands: [] }
 }
 
 /// Make a signal, in `init` or when an item is added.

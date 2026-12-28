@@ -1,0 +1,78 @@
+namespace kit
+
+test "the menu works by keyboard" {
+    let p = platelix.Page.open(init, app, "/")
+    assert !p.has("Copy names")
+    p.press("More")
+    assert p.focused() == "Copy names"
+    p.key("ArrowDown")
+    assert p.focused() == "Remove everyone"
+    p.key("ArrowDown")
+    assert p.focused() == "Copy names"
+    p.key("r")
+    assert p.focused() == "Remove everyone"
+    p.key("Home")
+    p.key("End")
+    assert p.focused() == "Remove everyone"
+    p.key("Escape")
+    assert p.focused() == "More" && !p.has("Copy names")
+    p.key("ArrowUp")
+    p.key("Enter")
+    assert p.has("Yes, remove them")
+    p.press("Keep them")
+    p.press("More")
+    p.leave()
+    assert !p.has("Copy names")
+}
+
+test "a person is picked from what is offered" {
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("Person", "A")
+    assert p.has("Aarav") && p.has("Ishaan")
+    p.fill("Person", "ro")
+    p.key("ArrowDown")
+    assert p.html().contains("aria-activedescendant")
+    p.key("Enter")
+    assert p.value("Person") == "Rohan" && !p.has("Rohan")
+    p.press("Add")
+    p.expect("Added Rohan")
+    assert p.said()[0] == "Added Rohan"
+    assert p.rows()[2] == "Rohan | Viewer | Remove"
+    p.wait(6000)
+    p.expect_gone("Added Rohan")
+
+    p.fill("Person", "somebody")
+    p.key("Enter")
+    p.expect("Pick a person from the list.")
+    p.fill("Person", "dev")
+    p.press("Dev")
+    p.press("Add")
+    p.expect("Dev is already a member.")
+    p.fill("Person", "z")
+    p.key("Escape")
+    assert !p.has("Zoya") && p.value("Person") == "z"
+}
+
+test "tabs, sorting, and taking a removal back" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Members")
+    p.key("ArrowRight")
+    assert p.focused() == "About"
+    p.expect("Owners can add")
+    p.key("ArrowRight")
+    p.key("End")
+    p.key("Home")
+    assert p.focused() == "Members"
+    p.press("Role")
+    assert p.rows()[0] == "Priya | Owner | Remove"
+    p.press("Role")
+    assert p.rows()[0] == "Dev | Viewer | Remove"
+    assert p.html().contains("aria-sort=\"descending\"")
+    p.press("Remove Dev")
+    p.wait(60000)
+    p.press("Undo")
+    assert p.rows().len() == 2 && !p.sees("Removed Dev")
+    p.press("Remove Dev")
+    p.press("Close: Removed Dev")
+    assert p.rows().len() == 1 && !p.sees("Removed Dev")
+}

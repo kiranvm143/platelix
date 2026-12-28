@@ -334,6 +334,7 @@ export async function mount(root, source, { data = document.getElementById("plat
       node.removeAttribute(key);
       console.warn(`Platelix: refused unsafe attribute ${key}`);
     } else node.setAttribute(key, value);
+    if (k === "aria-activedescendant") queueMicrotask(() => document.getElementById(value)?.scrollIntoView({ block: "nearest" }));
   }
 
   // Events that bubble share one listener on the root; the element only holds its slot number.
@@ -346,10 +347,14 @@ export async function mount(root, source, { data = document.getElementById("plat
     }
   }
   function dispatch(e, n, slot) {
-    if (e.type === "submit") e.preventDefault();
+    // Keys that are still composing a letter are not for the app yet.
+    if (e.isComposing && e.type.startsWith("key")) return;
+    // `data-keys` lists the keys that do something here in place of what the browser does.
+    if (e.type === "submit" || (e.type === "keydown" && n.dataset.keys?.split(" ").includes(e.key))) e.preventDefault();
     const text = e.type.startsWith("key") ? e.key
+      : e.type === "focusout" && !("value" in n) ? (n.contains(e.relatedTarget) ? "inside" : "")
       : n.type === "file" && e.type === "change" ? choose(n)
-      : n.type === "checkbox" ? String(n.checked) : String(n.value ?? "");
+      : n.type === "checkbox" ? String(n.checked) : String(n.value ?? e.target.closest?.("[data-value]")?.dataset.value ?? "");
     send(n.$id, n.$scope, slot, text);
   }
   function listen(node, id, scope, slot, type) {

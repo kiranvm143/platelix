@@ -1,0 +1,10 @@
+/// The component kit: menu, combobox, tabs, sorted table, dialog and toasts.
+Package {
+    name: "kit"
+    src: "."
+    entry: "kit.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

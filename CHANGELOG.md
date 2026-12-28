@@ -1,5 +1,26 @@
 # Release notes
 
+## 0.8.0
+
+A component kit. Each part has the roles and keys of the ARIA Authoring Practices, works in tests without a browser, and is audited with axe-core in light and dark. An app that does not use the kit does not carry it.
+
+- **Menu** with `v.menu`: arrows, Home, End, first letters and Escape.
+- **Combobox** with `v.combobox`: suggestions as the person types, from a list or a server.
+- **Tabs** with `v.tabs` and `v.tab_panel`: the open one in a signal or in the address.
+- **Sortable headings** with `v.sort_heading`.
+- **Toasts** with `v.toasts` and `cx.toast`: they wait under the pointer, and can offer "Undo".
+- **Looks** in `css/kit.css`, which new projects get as `public/kit.css`. Light, dark and high contrast.
+- `data-keys` on an element lists the keys the app handles in place of the browser. `data-value` on a child tells a handler further out, such as one on a list, what was pressed.
+
+In tests, `p.key("Enter")` now presses the button that has the cursor.
+
+Fixed:
+
+- Keys used while composing a letter, as with Hindi or Japanese keyboards, no longer reach `on_keydown`.
+- `platelix check` took an `if` in the last handler of `v.select_field` and `v.radio_field` for a shape mistake.
+
+Not yet tried with a real screen reader. The words "Notifications" and "Close" are in English until 0.15.
+
 ## 0.7.0
 
 Made for agents. We gave coding agents only a new project and a plain request, let them finish, and tested what they built in a real browser. The results are in [docs/agents.md](docs/agents.md), and most of what follows is what they ran into.

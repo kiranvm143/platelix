@@ -112,8 +112,8 @@ function advice(code, message, source) {
   if ((code === "live_view" || code === "call_aliases") && /\bmut r\b/.test(source)) return "r is used twice in one call. Put the inner read in a let first: let id = r.get(s.id), then f(mut r, id).";
   if (code === "call_aliases" || code === "live_view") return "The same thing is changed and read in one call. Put the read in a let on the line before.";
   if (code === "dot_call" && /on `platelix\.Reader`|`r\.\w+`/.test(message)) return "Bindings only read. Change signals in a handler, in init or in v.derive, which have cx.";
-  if (code === "dot_call" && /on `platelix\.Cx`|`cx\.\w+`/.test(message)) return "In a handler, read a signal with cx.peek(s.x) and change it with cx.set(mut s.x, value). PLATELIX.md lists what cx can do.";
-  if (code === "dot_call" && /on `platelix\.View<|`v\.\w+`/.test(message)) return "PLATELIX.md lists the elements and calls. For another element use v.el(\"tag\") { v => ... }.";
+  if (code === "dot_call" && /on `platelix\.Cx`|`cx\.\w+`/.test(message)) return "In a handler, read a signal with cx.peek(s.x) and change it with cx.set(mut s.x, value). Search PLATELIX-API.md for what cx can do.";
+  if (code === "dot_call" && /on `platelix\.View<|`v\.\w+`/.test(message)) return "Search PLATELIX-API.md for the elements and calls. For another element use v.el(\"tag\") { v => ... }.";
 }
 
 export function print(found) {
@@ -199,10 +199,12 @@ export async function create(name, parent = process.cwd()) {
     "public/index.html": PAGE(name),
     "public/start.js": START,
     "public/style.css": STYLE,
+    "public/kit.css": await readFile(join(home, "css", "kit.css"), "utf8"),
     ".gitignore": "dist/\n.platelix/\n",
     "README.md": README(name),
     "AGENTS.md": AGENTS(name),
     "PLATELIX.md": await readFile(join(home, "docs", "PLATELIX.md"), "utf8"),
+    "PLATELIX-API.md": await readFile(join(home, "docs", "PLATELIX-API.md"), "utf8"),
   };
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
@@ -259,6 +261,7 @@ const PAGE = (name) => `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${name}</title>
+  <link rel="stylesheet" href="/kit.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -298,12 +301,12 @@ A web app in Blood with Platelix.
 - \`platelix build\` writes \`dist/\`, ready for any web server. If the app has pages, have the server answer unknown paths with \`index.html\`.
 - Have the server send this header too: \`Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'\`.
 
-The app is \`app/${name}.blood\`. **\`PLATELIX.md\` has everything about the framework**: the rules, complete apps to copy from, and every function. Files in \`public/\` are served as they are.
+The app is \`app/${name}.blood\`. **\`PLATELIX.md\` explains the framework**: the rules, and complete apps to copy from. \`PLATELIX-API.md\` lists every function. Files in \`public/\` are served as they are.
 `;
 
 const AGENTS = (name) => `# For coding agents
 
-1. Read \`PLATELIX.md\` before writing code. It is complete, so there is no need to read \`vendor/\`.
+1. Read \`PLATELIX.md\` before writing code. Search \`PLATELIX-API.md\` for any function it does not show. There is no need to read \`vendor/\`.
 2. Write the app in \`app/${name}.blood\`. Leave \`app/exports.blood\` and \`vendor/\` alone.
 3. Write a test in \`app/${name}_tests.blood\` for each thing the app must do, using the names a person sees.
 4. Run \`platelix check\`, then \`platelix test\`. Each error has a line that says how to fix it. \`platelix check --json\` gives the same as JSON.

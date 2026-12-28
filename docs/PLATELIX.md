@@ -1,8 +1,8 @@
-# Platelix, in one file
+# Writing a Platelix app
 
-Everything needed to write a Platelix app: the rules, complete apps to copy from, and every function. The apps are compiled and tested, and the function list is made from the source, so neither can be out of date.
+The rules, what the helpers do, and complete apps to copy from. The apps are compiled and tested, so they cannot be out of date.
 
-It is long, so read it in parts if your tool cuts it off: the rules, how to work, Blood, what the helpers do, three apps with tests, types, then the functions by letter: `v`, `r`, `cx`, `Parts`, plain ones, `Page`.
+`PLATELIX-API.md` lists every function. Search it when you need one that is not here, such as `grep 'v\.each' PLATELIX-API.md`; there is no need to read it through.
 
 ## The rules
 
@@ -55,6 +55,29 @@ Write a test for each thing the app must do, as in the apps below. `platelix.Pag
 - **Addresses.** `cx.go` adds a step for Back; `cx.redirect` and `cx.set_query` replace the current one. All three run `on_route` again once the handler is done; until then `cx.path` and `cx.query_of` give the old address.
 - **Guards.** In `on_route`, call `cx.redirect("/login")` instead of `cx.arrive(...)`. `on_route` then runs for `/login`, which arrives. Before the first `on_route`, the page shows whatever address `cx.route(...)` was given in `init`.
 - **The cache.** `cx.refresh` drops a request that is under way and asks again. `cx.edit_data` does nothing when that address has not loaded.
+- **Ready-made components** each have a small state made in `init`, a closure that reads it, and a handler that passes the event on. They need `kit.css`, which a new project has. Use these before building your own:
+
+```blood
+// in State: more: platelix.Picker, city: platelix.Picker, tab: platelix.Signal<str>, order: platelix.Order, toasts: platelix.Toasts
+// in init:  cx.picker(""),         cx.picker(""),         cx.signal("Profile"),      cx.order("Name"),      cx.toasts()
+
+v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
+    if cx.pick(mut s.more) is .Some(item) { if item == "Delete" { cx.set(mut s.asking, true) } }
+}
+
+v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }
+v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }   // then r.picked(s.city)
+
+v.tabs("Account", ["Profile", "Billing"], { s, r => r.get(s.tab) }) { s, cx => cx.set(mut s.tab, cx.input()) }
+v.tab_panel("Account", "Profile", { s, r => r.get(s.tab) }) { v => profile(mut v) }          // one for each name
+
+v.sort_heading("Name", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }       // in a <tr>; sort the rows in a derive
+
+v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toasts) }       // once, last in v.main
+cx.toast(mut s.toasts, "Saved")                                                              // in any handler
+```
+
+- **In a test**, `p.press` works on menu items, suggestions and tabs, and `p.fill("City", "pu")` types in a combobox.
 - **Whole-app parts** (`on_route`, `on_data`, `on_reply` and `derive`) go at the top of `v.main`, outside every page.
 
 ## Apps to copy from
@@ -447,317 +470,3 @@ test "notes load, open and are added" {
     assert p.items() == ["Buy milk", "Call home"]
 }
 ```
-
-## Types
-
-- `Cache`: What the server said, by address. Any number of parts may ask for the same address; it is asked for once. `T` is what an answer is decoded into.
-- `File`:  Fields: `id: u32`, `name: str`, `size: u64`, `kind: str`.
-- `Field`: One text field: what is in it, what is wrong with it, and whether to say so yet. An error stays hidden until the person leaves the field or tries to submit.
-- `FieldView`: What a `View.field` shows. Fields: `id: str`, `text: str`, `error: str`.
-- `Form`: The state of one submission: whether it is on its way, and what went wrong with it as a whole.
-- `Request`: A request that is waiting for `Page.answer`. Fields: `tag: str`, `method: str`, `url: str`, `body: str`.
-- `Route`: Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a search box that lives in the address does not touch parts that only follow the path.
-- `Signal`: A value the page can depend on. Fields are private, so every write goes through `Cx` and every tracked read goes through `Reader`; a change cannot be missed.
-- `Choice`: Which one of many is selected, open or current. Keys are the `u64` keys of a list; 0 is none.
-- `Part`: 
-- `Parts`: State owned by the running copies of a component. Keep one in the app's state per component, and fill it from `View.component`. A closed part's state is dropped when its place is reused.
-
-## `v`: building the page
-
-Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.li`, `v.button`, `v.input`, `v.label`, `v.form`, `v.header`, `v.footer`, `v.main`, `v.section`, `v.nav`, `v.a`, `v.strong`, `v.em`, `v.small`, `v.table`, `v.thead`, `v.tbody`, `v.tr`, `v.td`, `v.th`, `v.textarea`, `v.select`, `v.option`, `v.img`, each with a body `{ v => ... }`. For any other, `v.el("tag") { v => ... }`.
-
-- `v.dialog(title: str, open: (S, mut Reader) -> bool, body: (mut View<S>) -> ())`  
-  A dialog over the page while `open` holds, named by `title`. The rest of the page cannot be reached until it closes, and then the cursor goes back to where it was.  Put `v.on_dismiss` in the body to let the person leave with the Escape key.
-- `v.on_dismiss(run: (mut S, mut Cx) -> ())`  
-  Runs when the person asks to leave the dialog with the Escape key. Close it here, or not: without this, or if it does nothing, the dialog stays.
-- `v.on_data(name: str, run: (mut S, mut Cx) -> ())`  
-  Runs for each answer to a cache called `name`. Put it on an element that is always there: `v.on_data("items") { s, cx => cx.received(mut s.items) { move text => decode(text) } }`.
-- `v.on_progress(tag: str, run: (mut S, mut Cx) -> ())`  
-  Runs as an upload goes on; `Cx.percent` is how far it has got.
-- `v.field(label: str, read: (S, mut Reader) -> FieldView, enter: (mut S, mut Cx) -> (), extra: (mut View<S>) -> ())`  
-  A label, its input and its error, tied together for screen readers.  `v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v => v.attr("type", "email") }`  The last closure adds fixed attributes to the input; `{ _ => {} }` for none.
-- `v.text_area(label: str, read: (S, mut Reader) -> FieldView, enter: (mut S, mut Cx) -> (), extra: (mut View<S>) -> ())`  
-  The same around a `<textarea>`.
-- `v.select_field(label: str, options: Vec<str>, read: (S, mut Reader) -> str, pick: (mut S, mut Cx) -> ())`  
-  A drop-down with its label. `options` are the values, which are also what is shown.  `v.select_field("Sort by", ["Name", "Date"], { s, r => r.get(s.sort) }) { s, cx => cx.set(mut s.sort, cx.input()) }`
-- `v.radio_field(legend: str, options: Vec<str>, read: (S, mut Reader) -> str, locked: (S, mut Reader) -> bool, pick: (mut S, mut Cx) -> ())`  
-  A group of radio buttons called `legend`. `locked` stops them from changing.  `v.radio_field("Size", ["S", "M"], { s, r => r.get(s.size) }, { _, _ => false }) { s, cx => cx.set(mut s.size, cx.input()) }`
-- `v.class(name: str)`  
-  The same as `v.attr("class", name)`. For a class that changes, `v.bind("class")`.
-- `v.on_click(run: (mut S, mut Cx) -> ())`  
-  The mouse, a finger, or Enter or Space on a button.
-- `v.on_input(run: (mut S, mut Cx) -> ())`  
-  At every change while typing. `cx.input()` is the text.
-- `v.on_change(run: (mut S, mut Cx) -> ())`  
-  When a choice is made, or a changed field is left. `cx.input()` is the value.
-- `v.on_submit(run: (mut S, mut Cx) -> ())`  
-  Enter in a field, or the form's button. Goes on the `v.form`. The page is not reloaded.
-- `v.on_keydown(run: (mut S, mut Cx) -> ())`  
-  `cx.input()` is the key, such as "ArrowDown".
-- `v.page(read: (S, mut Reader) -> Option<str>, body: (mut View<S>) -> ())`  
-  Part of the page that is there while `read` answers something, usually `Reader.at`. A different answer is a different page and is built afresh. Pages may hold pages: a frame at `/settings/*` stays put while the page inside it changes.
-- `v.title(read: (S, mut Reader) -> str)`  
-  The title in the browser's tab.
-- `v.el(tag: str, body: (mut View<S>) -> ())`  
-  Any element.
-- `v.text(s: str)`  
-  Text that never changes.
-- `v.attr(name: str, value: str)`  
-  An attribute that never changes. Belongs inside an element's body, before its children.
-- `v.show(read: (S, mut Reader) -> str)`  
-  Text that follows signals: `v.show { s, r => "${r.get(s.count)}" }`.
-- `v.bind(name: str, read: (S, mut Reader) -> str)`  
-  An attribute that follows signals.
-- `v.bind_opt(name: str, read: (S, mut Reader) -> Option<str>)`  
-  An attribute that is there only sometimes: `.None` takes it off. `v.bind_opt("aria-sort") { s, r => if r.get(s.up) { .Some("ascending") } else { .None } }`
-- `v.value(read: (S, mut Reader) -> str)`  
-  A field's current value. The browser's live value is overwritten only when it differs.
-- `v.flag(name: str, read: (S, mut Reader) -> bool)`  
-  A boolean property such as `checked` or `disabled`.
-- `v.on(event: str, run: (mut S, mut Cx) -> ())`  
-  Listen for a DOM event. The handler is the only place state can change.
-- `v.on_route(run: (mut S, mut Cx) -> ())`  
-  Runs when an address is opened, before its page shows: straight after the first page, and after every navigation. `cx.input()` is the path. Call `Cx.arrive` or `Cx.redirect` in it.
-- `v.on_reply(tag: str, run: (mut S, mut Cx) -> ())`  
-  Runs when the request or timer called `tag` finishes. `cx.input()` is the body.
-- `v.link(path: str, body: (mut View<S>) -> ())`  
-  A link inside the app: no page load, but it opens in a new tab like any other link.
-- `v.derive(run: (mut S, mut Reader, mut Cx) -> ())`  
-  Keep something in step with signals: a total, a filtered list, a request to the server. Runs once at the start and again whenever a signal it read changes, before the page is updated. It must not change a signal that it reads, and should use `cx.set`, which ignores equal values.
-- `v.component(open: (mut S, mut Cx, Part) -> (), body: (mut View<S>, Part) -> ())`  
-  A part of the page with state of its own. `open` runs once for each copy, to put its starting state in a `Parts`; the state goes away with the copy.
-- `v.when(cond: (S, mut Reader) -> bool, body: (mut View<S>) -> ())`  
-  Show `body` only while `cond` holds. Closing it discards its nodes; opening builds them afresh.
-- `v.each(keys: (S, mut Reader) -> Vec<u64>, row: (mut View<S>, u64) -> ())`  
-  A keyed list. Rows keep their nodes while their key stays, and only rows out of order move. Keys must be unique; a repeated key is dropped.
-
-## `r`: reading, in bindings and `derive`
-
-- `r.data(c: Cache<T>, url: str, move missing: R, f: T -> R) -> R`  
-  Read an answer in place. `missing` is for when there is none yet.
-- `r.waiting(c: Cache<T>, url: str) -> bool`  
-  Nothing to show yet, and no failure.
-- `r.failed(c: Cache<T>, url: str) -> bool`  
-  The last attempt failed. An older answer may still be there to show.
-- `r.asking(c: Cache<T>, url: str) -> bool`  
-  A request for this address is on its way.
-- `r.text(f: Field) -> str`  
-  The text, in a binding or a `derive`.
-- `r.field(f: Field) -> FieldView`  
-  What `v.field` needs to know.
-- `r.busy(f: Form) -> bool`  
-  Is it on its way? For `disabled` on the button.
-- `r.problem(f: Form) -> str`  
-  What went wrong with the form as a whole, or "".
-- `r.at(to: Route, pattern: str) -> Option<str>`  
-  For `View.page`: does the path match `pattern`? `:name` matches one part, and a final `*` matches whatever is left. Pages under the same pattern with other values are other pages.
-- `r.param(to: Route, pattern: str, name: str) -> str`  
-  The value of `:name` in `pattern`, or "" when the path does not match.
-- `r.query(to: Route, key: str) -> str`  
-  A value from the query, or "".
-- `r.current(to: Route, pattern: str) -> str`  
-  For `aria-current` on a link: "page" when the path matches, otherwise "false".
-- `r.lost(to: Route, patterns: Vec<str>) -> bool`  
-  True when none of the patterns match, for a "no such page" page.
-- `r.get(s: Signal<T>) -> T`  
-  Read a signal and follow it.
-- `r.with(s: Signal<T>, f: T -> R) -> R`  
-  Read without cloning the whole value.
-- `r.chosen(c: Choice, key: u64) -> bool`  
-  Is `key` the chosen one? Only the rows that gain or lose the choice are refreshed, however long the list.
-- `r.choice(c: Choice) -> u64`  
-  The chosen key itself, or 0 for none.
-
-## `cx`: changing things, in `init`, handlers and `derive`
-
-- `cx.say(text: str)`  
-  Have a screen reader say something, once it has finished what it is saying: "3 results", or "Saved". It does not show on the page, so show it as well if everyone should know.
-- `cx.cache(name: str) -> Cache<T>`  
-  `name` ties the cache to its `View.on_data`. Give each cache its own.
-- `cx.want(mut c: Cache<T>, url: str)`  
-  Say that `url` is needed. Asks for it unless it is here or on its way. Call it from a `derive`, so a change of address asks for the new one.
-- `cx.put(mut c: Cache<T>, url: str, move value: T)`  
-  Put an answer in without asking, such as one a server sent along with the page.
-- `cx.data(c: Cache<T>, url: str, move missing: R, f: T -> R) -> R`  
-  Read an answer in a handler. `missing` is for when there is none.
-- `cx.edit_data(mut c: Cache<T>, url: str, f: (mut T) -> ())`  
-  Change an answer that is here, such as adding what was just saved. Nothing is sent.
-- `cx.refresh(mut c: Cache<T>, prefix: str)`  
-  Ask again for every address here that starts with `prefix`, after a save, say. What is already shown stays until the new answer is in.
-- `cx.received(mut c: Cache<T>, decode: (move str) -> Option<T>)`  
-  The handler of `View.on_data`. `decode` answers `.None` for something it cannot read.
-- `cx.files() -> Vec<File>`  
-  The files just chosen, in the `on_change` of an `<input type="file">`.
-- `cx.upload(tag: str, url: str, field: str, file: File)`  
-  Send a chosen file as the form field `field`. The answer goes to `on_reply(tag)`.
-- `cx.percent() -> u64`  
-  In `on_progress`: how much has been sent, from 0 to 100.
-- `cx.listen(tag: str, url: str)`  
-  Stay connected to `url` for server-sent events. Each one runs `on_reply(tag)` with its data. The browser reconnects by itself; if it gives up, `on_reply` runs with status 0. The connection closes when the element with `on_reply` leaves the page.
-- `cx.stop(tag: str)`  
-  Close a connection, call off a timer, or give up on a request or an upload.
-- `cx.field(start: str) -> Field`  
-  A field that starts with this text.
-- `cx.text(f: Field) -> str`  
-  The text, inside a handler.
-- `cx.enter(mut f: Field)`  
-  The handler of a `View.field`: takes in what was typed, or notes that the person has left.
-- `cx.check(mut f: Field, error: str)`  
-  Record what is wrong, or "" for nothing. Call it in a `derive` that reads the field, so it is worked out again as the person types.
-- `cx.fault(mut f: Field, error: str)`  
-  Report an error now, such as one from the server. It goes when the text changes, or at the next `Cx.passes`, so the same text can be sent again.
-- `cx.passes(mut f: Field) -> bool`  
-  Show this field's error if it has one. True when the field is fine. Call it for every field on submit, before deciding.
-- `cx.reset(mut f: Field, text: str)`  
-  Put `text` in the field and show no error until the person has had another go.
-- `cx.focus_field(f: Field)`  
-  Move the cursor to this field, once the page is up to date.
-- `cx.focus_error()`  
-  Move the cursor to the first field that shows an error, once the page is up to date.
-- `cx.focus(id: str)`  
-  Move the cursor to the element with this id, once the page is up to date.
-- `cx.form() -> Form`  
-  A form that has not been sent.
-- `cx.busy(f: Form) -> bool`  
-  Is it on its way? For a handler.
-- `cx.submit(mut f: Form, tag: str, url: str, json: str)`  
-  Send the form, unless it is already on its way, so a double click cannot send it twice.
-- `cx.finish(mut f: Form, problem: str)`  
-  The answer is in. `problem` is shown for the form as a whole; "" for none.
-- `cx.route(address: str) -> Route`  
-  Start at `address`, which may have a query. On a server, pass the address that was asked for.
-- `cx.arrive(mut to: Route)`  
-  Accept the address being opened. Call it from `View.on_route`, after any check of whether the person may be there; to turn them away, call `Cx.redirect` instead.
-- `cx.path(r: Route) -> str`  
-  The current path, inside a handler.
-- `cx.query_of(r: Route, key: str) -> str`  
-  A value from the current query, inside a handler.
-- `cx.opening_query(key: str) -> str`  
-  The query of the address being opened, inside `View.on_route`.
-- `cx.redirect(address: str)`  
-  Go to another page of the app in place of this one, so Back does not return here.
-- `cx.set_query(r: Route, key: str, value: str)`  
-  Put `value` in the address as `key`, or take `key` out when it is "". Adds no step to the history, so a search can follow each letter typed. Calls in one handler add up, also after `Cx.go` or `Cx.redirect`. `View.on_route` runs again afterwards.
-- `cx.signal(move value: T) -> Signal<T>`  
-  Make a signal, in `init` or when an item is added.
-- `cx.choice() -> Choice`  
-  A choice with nothing chosen.
-- `cx.choose(mut c: Choice, key: u64)`  
-  Choose `key`, or 0 for none.
-- `cx.chosen(c: Choice) -> u64`  
-  The chosen key, inside a handler.
-- `cx.peek(s: Signal<T>) -> T`  
-  Read a signal inside a handler.
-- `cx.set(mut s: Signal<T>, move value: T)`  
-  Setting an equal value is not a change.
-- `cx.update(mut s: Signal<T>, f: (mut T) -> ())`  
-  Edit in place. Always counts as a change.
-- `cx.input() -> str`  
-  In `init`: the data the page was started with. In a handler: the field's value, the key's name, or "true"/"false" for a checkbox.
-- `cx.fetch(tag: str, url: str)`  
-  GET `url`. The answer goes to the view's `on_reply(tag)`. A newer request with the same tag cancels the older one, so a slow answer cannot overwrite a fresh one.
-- `cx.request(tag: str, method: str, url: str, body: str)`  
-  Any method. A body is sent as JSON. A GET that fails on the way, or meets a busy server, is tried twice more; nothing else is ever repeated.
-- `cx.go(path: str)`  
-  Go to another page of the app. `on_route` hears about it.
-- `cx.after(tag: str, ms: u32)`  
-  Call `on_reply(tag)` once after `ms`. Setting it again restarts the wait, and `Cx.stop` calls it off.
-- `cx.status() -> u32`  
-  Inside `on_reply`: the HTTP status, or 0 when the request never got an answer.
-- `cx.ok() -> bool`  
-  True for a 2xx answer.
-
-## `Parts`: state of a component's copies
-
-- `Parts.new<T>() -> Parts<T>`  
-  For `init`.
-- `parts.open(part: Part, move start: T)`  
-  Give `part` its starting state.
-- `parts.at(part: Part) -> view T`  
-  Read a part's state, in a binding or a handler. Stops the app if the part was never opened.
-- `parts.edit(part: Part, f: (mut T) -> ())`  
-  Change a part's state, in a handler.
-
-## Plain functions, called as `platelix.name(...)`
-
-- `address(path: str, key: str, value: str) -> str`  
-  `path` with one more query field, safely encoded: `address("/login", "next", "/a?b=c")`.
-- `match_path(pattern: str, path: str) -> Option<Vec<str>>`  
-  Match a path against a pattern such as `/users/:id`. Answers the `:` parts in order. They are percent-decoded, and one that is not valid text matches nothing. A trailing slash is ignored. A final `*` matches the rest of the path, even if there is none, and is not answered.
-- `render_html<S>(init: (mut Cx) -> S, view: (mut View<S>) -> ()) -> str`  
-  The page as text: the first render of an app, for a server or a static build.  Runs `init` and `view` once and turns the frame the browser would have applied into HTML. Applies the same refusals as `js/platelix.js`. An element with an invalid name is left out, contents included. Event handlers leave no trace.
-- `render_with<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ()) -> str`  
-  The same, with data for `init`. Put `data_script` of the same data in the page, and the browser takes this HTML over as it stands.
-- `data_script(json: str) -> str`  
-  Carries JSON to the browser, where `mount` finds it and `init` reads it. JSON only: `<` is written as an escape, which JSON strings undo and other formats do not.
-
-## `Page`: driving an app in a test
-
-The page an app shows, used by the names a person sees.
-
-- `Page.open<S>(init: (mut Cx) -> S, app: fn(mut View<S>) -> (), address: str) -> Page<S>`  
-  Open the app at `address`. `app` is its view function.
-- `Page.open_with<S>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), address: str) -> Page<S>`  
-  The same, with data for `init`, as a server would send.
-- `p.press(name: str)`  
-  Press the button, link, checkbox or radio button called `name`.
-- `p.press_in(near: str, name: str)`  
-  The same for one of several with that name: the one nearest to the text `near`, such as the "Delete" in the row that says "Milk".
-- `p.fill(label: str, text: str)`  
-  Replace what is in the field labelled `label`. Its `on_input` runs once, with all of `text`.
-- `p.choose(label: str, option: str)`  
-  Pick `option` in the drop-down labelled `label`.
-- `p.choose_file(label: str, name: str, size: u64, kind: str)`  
-  Choose a file in the file input labelled `label`.
-- `p.key(name: str)`  
-  Press a key where the cursor is: "Enter" submits a form, "Escape" dismisses a dialog.
-- `p.leave()`  
-  Leave the field that has the cursor, as the Tab key does.
-- `p.visit(address: str)`  
-  Type an address into the browser's bar. Unlike a real one, the app keeps its state.
-- `p.back()`  
-  Press the browser's Back button.
-- `p.forward()`  
-  Press the browser's Forward button.
-- `p.answer(url: str, status: u32, body: str)`  
-  Answer the oldest waiting request to exactly `url`. When a GET and a POST to one address are both waiting, say which: `p.answer("POST /api/items", 422, "")`. Status 0 is no answer at all. There are no automatic retries here: the app hears this answer.
-- `p.push_event(url: str, data: str)`  
-  Send a server-sent event on the connection to `url`.
-- `p.wait(ms: u32)`  
-  Let `ms` pass, so that timers from `Cx.after` run.
-- `p.sees(text: str) -> bool`  
-  Is `text` somewhere on the page? Text split between elements is joined, and runs of spaces count as one.
-- `p.expect(text: str)`  
-  Fail unless `text` is on the page.
-- `p.expect_gone(text: str)`  
-  Fail if `text` is on the page.
-- `p.heading() -> str`  
-  The main heading.
-- `p.items() -> Vec<str>`  
-  The text of each list item, in order.
-- `p.rows() -> Vec<str>`  
-  Each row of a table's body, in order, with its cells joined by " | ".
-- `p.html() -> str`  
-  The page as HTML, for attributes that nothing else here shows: `assert p.html().contains("aria-sort=\"ascending\"")`.
-- `p.value(label: str) -> str`  
-  What is in the field, or chosen in the drop-down, labelled `label`.
-- `p.ticked(name: str) -> bool`  
-  Is the checkbox or radio button called `name` ticked, or the button pressed in (`aria-pressed`)?
-- `p.disabled(name: str) -> bool`  
-  Is the button or field called `name` disabled?
-- `p.has(name: str) -> bool`  
-  Is there a button, link or field called `name`?
-- `p.focused() -> str`  
-  The name of what has the cursor, or "".
-- `p.address() -> str`  
-  The path and query in the address bar.
-- `p.title() -> str`  
-  The title in the browser's tab.
-- `p.said() -> Vec<str>`  
-  What was announced with `Cx.say`, oldest first.
-- `p.waiting() -> Vec<Request>`  
-  The requests waiting for an answer, oldest first.
-- `p.state() -> view S`  
-  The app's state, for what the page does not show.
-- `p.outline() -> str`  
-  The page as an indented outline, one thing to a line. To see it, write `dbg(p.outline())` and then `assert false`: Blood prints nothing from a test that passes.

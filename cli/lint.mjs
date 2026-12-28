@@ -6,6 +6,7 @@ const OPEN = { "(": ")", "[": "]", "{": "}" };
 const LOOPS = new Set(["for", "while", "loop"]);
 // Closures given to these get state and a reader or a context, never a view.
 const BINDINGS = new Set(["show", "bind", "bind_opt", "value", "flag", "title", "derive"]);
+const ROWS = new Set(["each", "component"]);
 const READ_ONLY = new Set(["state", "frame"]);
 const HEADER = new Set([".", ",", ":", "<", ">", "(", ")", "->", "[", "]"]);
 const KEYWORDS = new Set(["if", "else", "for", "while", "loop", "match", "let", "return", "break", "continue", "fn", "try", "catch", "provide", "assert", "fail", "in", "is", "defer"]);
@@ -324,9 +325,10 @@ export function lint(text, known = signatures([{ text }])) {
           if (READ_ONLY.has(method)) { i += 2; continue; }
           viewCall(i, cx, `${x.v}.${method}`);
           const inner = cx.why ? { ...cx, why: null, frame: {} } : cx;
-          // Every call that takes more than one closure takes the view's body last.
+          // Every call that takes more than one closure takes the view's body last, if it takes one.
+          // A closure of two is a handler, `{ s, cx => }`, except in the calls that give a row.
           i = call(i + 3, to, inner, (_, given, final) =>
-            BINDINGS.has(method) || method === "on" || method.startsWith("on_") || !final ? "binding" : "view");
+            BINDINGS.has(method) || method === "on" || method.startsWith("on_") || !final || (given.length > 1 && !ROWS.has(method)) ? "binding" : "view");
           continue;
         }
         if (isP(k[i + 1], "(") || (i + 1 < to && isP(k[i + 1], "{") && closure(i + 1) >= 0)) {
