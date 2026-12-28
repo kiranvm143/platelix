@@ -95,6 +95,15 @@ try {
   await page.getByRole("cell", { name: "No. 1", exact: true }).waitFor();
   await audit("long table");
 
+  await open("languages");
+  for (const lang of ["en", "mr", "ar"]) {
+    await page.getByRole("combobox").selectOption(lang);
+    await page.locator("li button").first().click();
+    await audit(`market list, ${lang}`);
+  }
+  await page.getByRole("tab").nth(1).click();
+  await audit("market list, about");
+
   await open("motion");
   await audit("motion");
 

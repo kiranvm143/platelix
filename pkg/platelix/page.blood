@@ -362,6 +362,9 @@ pub fn Page.meta<S: std.Storable>(p: Page<S>, name: str) -> str {
 /// Would the browser ask before a reload or before the tab is closed? See [[View.unsaved]].
 pub fn Page.unsaved<S: std.Storable>(p: Page<S>) -> bool { p.asking() != 0 }
 
+/// The language of the page and which way it is written, such as "mr ltr". See [[View.language]].
+pub fn Page.language<S: std.Storable>(p: Page<S>) -> str { dom_language(p.dom) }
+
 /// What was announced with [[Cx.say]], oldest first.
 pub fn Page.said<S: std.Storable>(p: Page<S>) -> Vec<str> { p.said.clone() }
 

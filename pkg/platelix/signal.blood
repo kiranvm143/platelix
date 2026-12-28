@@ -68,6 +68,8 @@ pub struct Cx {
     priv part: u32
     priv whose: str
     priv items: Vec<str>
+    /// The page is written from right to left. From [[View.language]].
+    priv rtl: bool
     priv commands: Vec<Command>
 }
 
@@ -87,7 +89,7 @@ enum Command {
 }
 
 pub fn Cx.new() -> Cx {
-    Cx { next: 0, dirty: Map.new(), input: "", query: "", status: 0, leaving: false, part: 0, whose: "", items: [], commands: [] }
+    Cx { next: 0, dirty: Map.new(), input: "", query: "", status: 0, leaving: false, part: 0, whose: "", items: [], rtl: false, commands: [] }
 }
 
 /// Make a signal, in `init` or when an item is added.

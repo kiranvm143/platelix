@@ -1,0 +1,10 @@
+namespace languages_server
+
+/// The page in the language that a browser's Accept-Language header asks for.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let wanted = std.os.args()[0].clone()
+        let page = platelix.render_page(languages.init, wanted, languages.app)
+        std.sys.Stdio.write_out("<!doctype html>\n<html${page.html_attrs}>\n<head>${page.head}</head>\n<div id=\"app\">${page.html}</div>\n${platelix.data_script(wanted)}\n")?
+    }
+}

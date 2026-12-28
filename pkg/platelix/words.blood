@@ -1,0 +1,124 @@
+namespace platelix
+
+// What the functions in a made `words.blood` have in common. The data of each language comes from
+// there, so an app carries only that of its own languages.
+
+/// How a language writes whole numbers.
+pub struct Numerals {
+    /// The character for nought; the other digits follow it.
+    pub zero: u32
+    /// What goes between groups of digits, or "".
+    pub sep: str
+    /// How many digits are in the last group, and in each before it.
+    pub first: u64
+    pub rest: u64
+    /// How many digits must be before the last group for there to be groups at all.
+    pub least: u64
+    pub minus: str
+}
+
+/// How a language writes a date: `{d}`, `{dd}`, `{m}`, `{mm}`, `{name}`, `{y}` and `{yy}` in a text.
+pub struct DateStyle {
+    pub pattern: str
+    pub months: Vec<str>
+}
+
+/// A day of the Gregorian calendar. Months count from 1.
+@derive(Eq)
+pub struct Date {
+    pub year: u32
+    pub month: u32
+    pub day: u32
+}
+
+/// Read a date such as "2026-12-28", which may have a time after it. `.None` if there is no such day.
+pub fn date_of(text: str) -> Option<Date> {
+    let parts = text.split("T")[0].split("-")
+    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 { return .None }
+    for p in parts { for b in std.bytes.of_str(p) { if b < 48 || b > 57 { return .None } } }
+    let year = (std.num.parse_u64(parts[0]) ?? 0).to_u32()
+    let month = (std.num.parse_u64(parts[1]) ?? 0).to_u32()
+    let day = (std.num.parse_u64(parts[2]) ?? 0).to_u32()
+    if month < 1 || month > 12 || day < 1 || day > days_in(year, month) { return .None }
+    .Some(Date { year: year, month: month, day: day })
+}
+
+priv fn days_in(year: u32, month: u32) -> u32 {
+    if month == 2 { return if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 } }
+    if month == 4 || month == 6 || month == 9 || month == 11 { 30 } else { 31 }
+}
+
+/// Which plural form a language has for `n`, as one letter. `table` has the letter for each number
+/// below 200, as those from 100 on depend on their last two digits; `million` is for round millions.
+pub fn plural(n: u64, table: str, million: str) -> str {
+    if n > 0 && n % 1_000_000 == 0 { return million.clone() }
+    let at = if n < 100 { n } else { 100 + n % 100 }
+    table[at..at + 1].clone()
+}
+
+/// A whole number as a language writes it.
+pub fn format_number(n: i64, how: Numerals) -> str {
+    let raw = "$n"
+    let out = ""
+    if n < 0 {
+        raw = raw[1..].clone()
+        out.push(how.minus)
+    }
+    let grouped = how.sep.len() > 0 && raw.len() >= how.first + how.least
+    for i in 0..raw.len() {
+        let left = raw.len() - i
+        if i > 0 && grouped && left >= how.first && (left - how.first) % how.rest == 0 { out.push(how.sep) }
+        push_digit(mut out, how, raw[i..i + 1])
+    }
+    out
+}
+
+priv fn push_digit(mut out: str, how: Numerals, digit: str) {
+    let c = how.zero + (std.num.parse_u64(digit) ?? 0).to_u32()
+    out.push(std.text.from_scalar(c))
+}
+
+/// A date as a language writes it.
+pub fn format_date(day: Date, how: Numerals, style: DateStyle) -> str {
+    let out = ""
+    let i: u64 = 0
+    for part in style.pattern.split("{") {
+        i += 1
+        if i == 1 {
+            out.push(part)
+            continue
+        }
+        let end = part.find("}") ?? 0
+        let raw = match part[..end] {
+            "d" => padded(day.day, 1),
+            "dd" => padded(day.day, 2),
+            "m" => padded(day.month, 1),
+            "mm" => padded(day.month, 2),
+            "y" => padded(day.year, 1),
+            "yy" => padded(day.year % 100, 2),
+            _ => "",
+        }
+        if raw.is_empty() { if day.month >= 1 && day.month.to_u64() <= style.months.len() { out.push(style.months[day.month.to_u64() - 1]) } }
+        for k in 0..raw.len() { push_digit(mut out, how, raw[k..k + 1]) }
+        out.push(part[end + 1..])
+    }
+    out
+}
+
+priv fn padded(n: u32, wide: u64) -> str {
+    let raw = "$n"
+    while raw.len() < wide { raw = "0$raw" }
+    raw
+}
+
+/// The place in `codes` of the best one for `wanted`, which may be a browser's list of languages.
+pub fn pick_language(codes: Vec<str>, wanted: str) -> u64 {
+    for one in wanted.split(",") {
+        let want = std.text.lower(one.split(";")[0].trim())
+        if want.is_empty() { continue }
+        for i in 0..codes.len() { if std.text.lower(codes[i]) == want { return i } }
+        // "mr-IN" is content with "mr", and "pt" with "pt-BR".
+        for i in 0..codes.len() { if std.text.lower(codes[i]).split("-")[0] == want.split("-")[0] { return i } }
+    }
+    0
+}

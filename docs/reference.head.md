@@ -81,6 +81,16 @@ cx.toast(mut s.toasts, "Saved")                                                 
 ```
 
 - **Styles.** Put the CSS for `app/card.blood` in `app/card.css`; it is loaded by itself. Each class in it must be used in `card.blood` and nowhere else, and `platelix check` says so if one is misspelt, unused or borrowed. Start each rule with a class. What the whole page shares goes in `public/style.css`. Write class names out: `if on { "card open" } else { "card" }`, or `"kind-${kind}"`. For a class that has no CSS, put `// platelix: class` on the line above. There is no way to write inline styles that a strict content policy allows, so set a class.
+- **Languages.** Put texts in `app/words/en.json`, `app/words/mr.json` and so on, with the same names in each: `{ "hello": "Hello, {who}", "items": { "one": "{n} item", "other": "{n} items" }, "due": "Due {day:date}", "total": "{sum:number} in all" }`. `platelix check` makes `words.blood` from them; do not edit it. It says what is missing, unused or misspelt, and which plural forms a language needs.
+
+```blood
+// in State: lang: platelix.Signal<words.Lang>       in init: cx.signal(words.lang_pick(cx.input())), with { data: navigator.languages.join() } given to mount
+v.language { s, r => words.lang_tag(r.get(s.lang)) }                                   // first in v.main
+v.each({ s, r => [words.lang_key(r.get(s.lang))] }) { v, key => page(mut v, words.lang_at(key)) }   // builds the page again in the new language
+v.text(words.hello(lang, "Asha"))   words.items(lang, 3)   words.format_number(lang, 123450)   words.format_date(lang, platelix.date_of("2026-12-28") ?? today)
+```
+
+  State that is compared, such as the open tab, must not be a translated text. In CSS use `margin-inline-start` and `text-align: start`, not left and right.
 - **Motion.** `v.animate()` on the outermost element of a row or a `when` fades it in and out. `v.animate_moves()` on the parent of an `each` slides its rows. Dialogs and toasts do this already. Tests take a part that is leaving as gone.
 - **Long lists.** With more than a few hundred rows, let only the visible ones exist. Rows may differ in height:
 

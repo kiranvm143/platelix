@@ -1,0 +1,239 @@
+namespace languages.words
+
+// Made by `platelix` from words/en.json, words/ar.json, words/mr.json. Change those: this file is written again at every check.
+
+/// The languages of this app: en, ar, mr.
+@derive(Eq)
+pub enum Lang { En, Ar, Mr }
+
+pub fn lang_all() -> Vec<Lang> { [Lang.En, Lang.Ar, Lang.Mr] }
+
+/// A key for `v.each`, which builds what is in it again when the language changes.
+pub fn lang_key(lang: Lang) -> u64 {
+    match lang {
+        .En => 1,
+        .Ar => 2,
+        .Mr => 3,
+    }
+}
+
+/// The language with that key.
+pub fn lang_at(key: u64) -> Lang {
+    match key {
+        2 => Lang.Ar,
+        3 => Lang.Mr,
+        _ => Lang.En,
+    }
+}
+
+/// Such as "mr".
+pub fn lang_code(lang: Lang) -> str {
+    match lang {
+        .En => "en",
+        .Ar => "ar",
+        .Mr => "mr",
+    }
+}
+
+/// What its speakers call it.
+pub fn lang_name(lang: Lang) -> str {
+    match lang {
+        .En => "English",
+        .Ar => "العربية",
+        .Mr => "मराठी",
+    }
+}
+
+/// For `v.language`: the code, and which way it is written.
+pub fn lang_tag(lang: Lang) -> str {
+    match lang {
+        .En => "en ltr",
+        .Ar => "ar rtl",
+        .Mr => "mr ltr",
+    }
+}
+
+/// The best of these for what a person asked for: a code, or a browser's "mr-IN,mr;q=0.9,en;q=0.8".
+/// The first language if there is none.
+pub fn lang_pick(wanted: str) -> Lang {
+    let codes = [lang_code(l) for l in lang_all()]
+    lang_all()[platelix.pick_language(codes, wanted)].clone()
+}
+
+/// Which form a count takes: one of zero, one, two, few, many, or x for any other.
+priv fn form(lang: Lang, n: u64) -> str {
+    match lang {
+        .En => platelix.plural(n, "xoxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "x"),
+        .Ar => platelix.plural(n, "zotffffffffmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmxxxffffffffmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm", "x"),
+        .Mr => platelix.plural(n, "xoxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "x"),
+    }
+}
+
+pub fn format_number(lang: Lang, n: i64) -> str { platelix.format_number(n, numerals(lang)) }
+
+priv fn numerals(lang: Lang) -> platelix.Numerals {
+    match lang {
+        .En => platelix.Numerals { zero: 48, sep: ",", first: 3, rest: 3, least: 1, minus: "-" },
+        .Ar => platelix.Numerals { zero: 48, sep: ",", first: 3, rest: 3, least: 1, minus: "‎-" },
+        .Mr => platelix.Numerals { zero: 2406, sep: ",", first: 3, rest: 2, least: 1, minus: "-" },
+    }
+}
+
+pub fn format_date(lang: Lang, day: platelix.Date) -> str {
+    platelix.format_date(day, numerals(lang), long_style(lang))
+}
+
+priv fn long_style(lang: Lang) -> platelix.DateStyle {
+    match lang {
+        .En => platelix.DateStyle { pattern: "{name} {d}, {y}", months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] },
+        .Ar => platelix.DateStyle { pattern: "{d} {name} {y}", months: ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"] },
+        .Mr => platelix.DateStyle { pattern: "{d} {name}, {y}", months: ["जानेवारी", "फेब्रुवारी", "मार्च", "एप्रिल", "मे", "जून", "जुलै", "ऑगस्ट", "सप्टेंबर", "ऑक्टोबर", "नोव्हेंबर", "डिसेंबर"] },
+    }
+}
+
+pub fn format_short_date(lang: Lang, day: platelix.Date) -> str {
+    platelix.format_date(day, numerals(lang), short_style(lang))
+}
+
+priv fn short_style(lang: Lang) -> platelix.DateStyle {
+    match lang {
+        .En => platelix.DateStyle { pattern: "{name} {d}, {y}", months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] },
+        .Ar => platelix.DateStyle { pattern: "{dd}‏/{mm}‏/{y}", months: [] },
+        .Mr => platelix.DateStyle { pattern: "{d} {name}, {y}", months: ["जाने", "फेब्रु", "मार्च", "एप्रि", "मे", "जून", "जुलै", "ऑग", "सप्टें", "ऑक्टो", "नोव्हें", "डिसें"] },
+    }
+}
+
+/// "Market list"
+pub fn title(lang: Lang) -> str {
+    match lang {
+        .En => "Market list",
+        .Ar => "قائمة السوق",
+        .Mr => "बाजाराची यादी",
+    }
+}
+
+/// "Hello, {who}"
+pub fn hello(lang: Lang, who: str) -> str {
+    match lang {
+        .En => "Hello, ${who}",
+        .Ar => "مرحبًا، \u{2068}${who}\u{2069}",
+        .Mr => "नमस्कार, ${who}",
+    }
+}
+
+/// {"one":"{n} thing to buy","other":"{n} things to buy"}
+pub fn items(lang: Lang, n: u64) -> str {
+    match lang {
+        .En => match form(lang, n) { "o" => "${format_number(lang, n.to_i64())} thing to buy", _ => "${format_number(lang, n.to_i64())} things to buy" },
+        .Ar => match form(lang, n) { "z" => "لا شيء للشراء", "o" => "غرض واحد للشراء", "t" => "غرضان للشراء", "f" => "${format_number(lang, n.to_i64())} أغراض للشراء", "m" => "${format_number(lang, n.to_i64())} غرضًا للشراء", _ => "${format_number(lang, n.to_i64())} غرض للشراء" },
+        .Mr => match form(lang, n) { "o" => "${format_number(lang, n.to_i64())} वस्तू घ्यायची आहे", _ => "${format_number(lang, n.to_i64())} वस्तू घ्यायच्या आहेत" },
+    }
+}
+
+/// "About ₹{sum:number} in all"
+pub fn total(lang: Lang, sum: i64) -> str {
+    match lang {
+        .En => "About ₹${format_number(lang, sum)} in all",
+        .Ar => "المجموع حوالي ₹${format_number(lang, sum)}",
+        .Mr => "एकूण सुमारे ₹${format_number(lang, sum)}",
+    }
+}
+
+/// "The next market is on {day:date}"
+pub fn market_day(lang: Lang, day: platelix.Date) -> str {
+    match lang {
+        .En => "The next market is on ${format_date(lang, day)}",
+        .Ar => "السوق القادم في ${format_date(lang, day)}",
+        .Mr => "पुढचा बाजार ${format_date(lang, day)} रोजी आहे",
+    }
+}
+
+/// "List"
+pub fn list(lang: Lang) -> str {
+    match lang {
+        .En => "List",
+        .Ar => "القائمة",
+        .Mr => "यादी",
+    }
+}
+
+/// "About"
+pub fn about(lang: Lang) -> str {
+    match lang {
+        .En => "About",
+        .Ar => "معلومات",
+        .Mr => "माहिती",
+    }
+}
+
+/// "Prices are last week's."
+pub fn explain(lang: Lang) -> str {
+    match lang {
+        .En => "Prices are last week's.",
+        .Ar => "الأسعار من الأسبوع الماضي.",
+        .Mr => "किमती मागच्या आठवड्यातल्या आहेत.",
+    }
+}
+
+/// "Add rice"
+pub fn add(lang: Lang) -> str {
+    match lang {
+        .En => "Add rice",
+        .Ar => "أضف الأرز",
+        .Mr => "तांदूळ जोडा",
+    }
+}
+
+/// "Remove"
+pub fn remove(lang: Lang) -> str {
+    match lang {
+        .En => "Remove",
+        .Ar => "إزالة",
+        .Mr => "काढा",
+    }
+}
+
+/// "Rice"
+pub fn rice(lang: Lang) -> str {
+    match lang {
+        .En => "Rice",
+        .Ar => "أرز",
+        .Mr => "तांदूळ",
+    }
+}
+
+/// "{what} removed"
+pub fn removed(lang: Lang, what: str) -> str {
+    match lang {
+        .En => "${what} removed",
+        .Ar => "تمت إزالة \u{2068}${what}\u{2069}",
+        .Mr => "${what} काढले",
+    }
+}
+
+/// "Language"
+pub fn language(lang: Lang) -> str {
+    match lang {
+        .En => "Language",
+        .Ar => "اللغة",
+        .Mr => "भाषा",
+    }
+}
+
+/// "Messages"
+pub fn messages(lang: Lang) -> str {
+    match lang {
+        .En => "Messages",
+        .Ar => "الرسائل",
+        .Mr => "संदेश",
+    }
+}
+
+/// "Close"
+pub fn close(lang: Lang) -> str {
+    match lang {
+        .En => "Close",
+        .Ar => "إغلاق",
+        .Mr => "बंद करा",
+    }
+}

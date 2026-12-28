@@ -1,0 +1,17 @@
+{
+  "title": "Market list",
+  "hello": "Hello, {who}",
+  "items": { "one": "{n} thing to buy", "other": "{n} things to buy" },
+  "total": "About ₹{sum:number} in all",
+  "market_day": "The next market is on {day:date}",
+  "list": "List",
+  "about": "About",
+  "explain": "Prices are last week's.",
+  "add": "Add rice",
+  "remove": "Remove",
+  "rice": "Rice",
+  "removed": "{what} removed",
+  "language": "Language",
+  "messages": "Messages",
+  "close": "Close"
+}

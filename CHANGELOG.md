@@ -1,5 +1,24 @@
 # Release notes
 
+## 0.14.0
+
+An app in several languages, checked when it is built.
+
+- **`words/en.json`, `words/mr.json` and so on** hold the texts. Each becomes a function with checked values, such as `words.items(lang, 3)`. A text that is missing in one language, not used, or has a misspelt value or the wrong plural forms fails `platelix check`.
+- **Plurals, numbers and dates** follow the language: "३ वस्तू", "१,२३,४५०", "5 يناير 2027". `tests/languages.mjs` compares 12,540 results in 38 languages with those of `Intl`, and they are the same. An app carries the rules of its own languages only.
+- **`v.language`** sets the language of the page and which way it is written. In Arabic, Hebrew, Persian or Urdu the page turns round, and the arrow keys in tabs with it.
+- **On a server**, `render_page` has `html_attrs` for the `<html>` tag, and `words.lang_pick` reads the `Accept-Language` header.
+- `cx.toast_words` translates what the toasts say. All other words of the component kit were yours already.
+- `examples/languages` is in English, Marathi and Arabic. The Marathi and Arabic texts have not been checked by native speakers yet.
+
+Fixed:
+
+- A text that was worked out, such as a translation, can now be the title of `v.dialog`, the path of `v.link` or the label of `v.tab_panel` and `v.scroll_area`. The compiler used to refuse some of these.
+
+Changed: `ServerPage` has a new field, `html_attrs`.
+
+Corrected: we said that Platelix is ahead of or level with Blood Web on all nine operations of the benchmark. Repeated runs show it about a tenth behind on replacing and clearing 1,000 rows. That was so in 0.13 too.
+
 ## 0.13.0
 
 What an app needs in earnest: the browser and JavaScript libraries, failures that stay small, and a way to see why something ran.
@@ -11,7 +30,6 @@ What an app needs in earnest: the browser and JavaScript libraries, failures tha
 - **`v.on_saved`, `cx.save` and `cx.forget`** keep things in the browser and follow other tabs.
 - **`cx.copy_text`** copies, and says whether it worked.
 - **`cx.connect` and `cx.send`** use a WebSocket, which is opened again when it is lost.
-- `platelix.Page` can test all of it without a browser.
 - `platelix.Page` can test all of it without a browser.
 
 **Resilience**

@@ -1,0 +1,43 @@
+namespace languages
+
+test "the page starts in the language a browser asks for, and changes" {
+    let p = platelix.Page.open_with(init, "mr-IN,mr;q=0.9,en;q=0.8", app, "/")
+    assert p.language() == "mr ltr"
+    assert p.sees("३ वस्तू घ्यायच्या आहेत") && p.sees("एकूण सुमारे ₹१,२३,४५०")
+    p.choose("भाषा", "العربية")
+    assert p.language() == "ar rtl"
+    assert p.sees("مرحبًا، \u{2068}Kiran\u{2069}")
+    p.choose("اللغة", "English")
+    assert p.sees("Hello, Kiran") && p.sees("3 things to buy") && p.sees("About ₹123,450 in all")
+}
+
+test "counts take the form of the language" {
+    let p = platelix.Page.open_with(init, "ar", app, "/")
+    assert p.sees("أغراض")
+    p.press("إزالة: أرز 1")
+    assert p.sees("غرضان للشراء")
+    p.press("إزالة: أرز 2")
+    assert p.sees("غرض واحد للشراء")
+    p.press("إزالة: أرز 3")
+    assert p.sees("لا شيء للشراء")
+}
+
+test "the arrow keys follow the way the page is written, and the open tab stays" {
+    let p = platelix.Page.open_with(init, "ar", app, "/")
+    p.press("القائمة")
+    p.key("ArrowLeft")
+    assert p.focused() == "معلومات"
+    p.choose("اللغة", "English")
+    assert p.sees("The next market is on January 5, 2027")
+    p.press("About")
+    p.key("ArrowLeft")
+    assert p.focused() == "List"
+}
+
+test "messages of the kit are translated" {
+    let p = platelix.Page.open_with(init, "mr", app, "/")
+    p.press("काढा: तांदूळ १")
+    assert p.sees("तांदूळ १ काढले")
+    p.press("बंद करा: तांदूळ १ काढले")
+    assert !p.sees("तांदूळ १ काढले")
+}

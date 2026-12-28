@@ -7,6 +7,7 @@ import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lint, signatures } from "./lint.mjs";
 import { beside, styles } from "./styles.mjs";
+import { makeWords } from "./words.mjs";
 
 export const home = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP = new Set(["node_modules", "dist", "target", "vendor"]);
@@ -77,6 +78,7 @@ async function sources(dir, kind = ".blood", list = [], top = true) {
  * Blood's own (such as `type_mismatch`), and `platelix_shape` for a view that can change its shape.
  */
 export async function findings(root) {
+  const worded = await makeWords(root, SKIP, RESERVED);
   const read = async (kind) => Promise.all((await sources(root, kind)).map(async (path) => ({ path, text: await readFile(path, "utf8") })));
   const [files, sheets, pages] = await Promise.all([read(".blood"), read(".css"), read(".html")]);
   const known = signatures(files);
@@ -89,7 +91,7 @@ export async function findings(root) {
   const vendor = join(root, "vendor", "platelix"), from = existsSync(vendor) ? vendor : join(home, "pkg", "platelix");
   const framework = await Promise.all((await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).map((f) => readFile(join(from, f), "utf8")));
   const own = files.filter((f) => !/^\s*namespace platelix\b/m.test(f.text));
-  return [...(types.ok ? [] : parse(types.out)), ...shape, ...styles(root, { bloods: own, sheets, pages, framework })];
+  return [...worded, ...(types.ok ? [] : parse(types.out)), ...shape, ...styles(root, { bloods: own, sheets, pages, framework })];
 }
 
 /** Blood's report, one finding for each error. What cannot be read is passed on whole. */

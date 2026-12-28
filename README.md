@@ -69,6 +69,7 @@ Most Platelix apps will be written by agents and reviewed by people. So a new pr
 - [Failures that stay small](docs/guide.md#when-things-go-wrong): an event that fails is undone, and the rest of the page goes on
 - [A warning about unsaved work](docs/guide.md#unsaved-work), and [changes that show at once](docs/guide.md#changes-that-show-at-once) and undo themselves if refused
 - [An inspector](docs/guide.md#seeing-why-something-ran) that says why each thing ran, and edits that keep the app's state
+- [Several languages](docs/guide.md#languages): plurals, numbers, dates and right-to-left, where a missing or misspelt text fails the build
 - SVG
 - Pages rendered on a server and taken over by the browser as they stand, with [slow answers following the page](docs/guide.md#slow-answers-later)
 - Components with their own state, and derived values
@@ -92,18 +93,18 @@ The view function must also keep a fixed shape. If an app breaks the rule, `plat
 
 | Script time, ms (lower is better) | Platelix | Blood Web |
 | --- | ---: | ---: |
-| Create 1,000 rows | 12 | 14 |
-| Replace 1,000 rows | 16 | 16 |
-| Create 10,000 rows | 79 | 107 |
-| Change every 10th of 1,000 | 0.59 | 1.03 |
-| Change every 10th of 10,000 | 3.32 | 7.92 |
-| Swap two rows | 0.52 | 0.50 |
-| Select a row | 0.29 | 0.35 |
-| Remove a row | 0.42 | 0.45 |
-| Clear 1,000 rows | 5.61 | 6.11 |
-| **Download, gzip** | **37.5 KB** | **60.0 KB** |
+| Create 1,000 rows | 9.83 | 17 |
+| Replace 1,000 rows | 18 | 17 |
+| Create 10,000 rows | 97 | 120 |
+| Change every 10th of 1,000 | 0.69 | 1.21 |
+| Change every 10th of 10,000 | 3.62 | 8.35 |
+| Swap two rows | 0.58 | 0.55 |
+| Select a row | 0.35 | 0.38 |
+| Remove a row | 0.44 | 0.42 |
+| Clear 1,000 rows | 6.58 | 5.87 |
+| **Download, gzip** | **37.6 KB** | **60.0 KB** |
 
-Replacing and swapping rows are ties. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 62 ms against 66 ms with layout.
+Swapping rows is a tie. Replacing and clearing 1,000 rows are a little slower than in Blood Web, in most of the seven runs we made that day. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 62 ms against 73 ms with layout.
 
 Both apps show the same table, are built with `--opt z --lto full`, and are checked to give the same rows before timing. Medians of 15 runs in headless Chromium 159 on a shared 2-core cloud machine, 28 December 2026. Times moved by a third or more between runs there, so rerun it on yours: `BLOOD_WEB=path/to/blood-web sh bench/run.sh`. We wrote both apps, and corrections to the Blood Web one are welcome.
 

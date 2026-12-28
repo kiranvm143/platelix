@@ -1,0 +1,10 @@
+/// A market list in English, Marathi and Arabic.
+Package {
+    name: "languages"
+    src: "."
+    entry: "languages.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

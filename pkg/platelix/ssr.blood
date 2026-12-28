@@ -23,6 +23,9 @@ pub struct ServerPage {
     /// The addresses the app asks for with GET as it starts, each once. What needs them shows its
     /// waiting state in `html`.
     pub needs: Vec<str>
+    /// For the page's `<html>` tag, from [[View.language]]: such as ` lang="ar" dir="rtl"`, with the
+    /// space before it, or "".
+    pub html_attrs: str
 }
 
 /// Like [[render_with]], for a server that sends slow answers later, down the same connection.
@@ -41,7 +44,7 @@ pub fn render_page<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ())
         if a is .Title { text } { title = text.clone() }
         dom_meta(mut metas, a)
     }
-    ServerPage { html: dom_html(dom), head: head_html(title, metas), needs: move needs }
+    ServerPage { html_attrs: dom_language_attrs(dom), html: dom_html(dom), head: head_html(title, metas), needs: move needs }
 }
 
 priv fn head_html(title: str, metas: Vec<DomMeta>) -> str {
@@ -56,6 +59,22 @@ priv fn head_html(title: str, metas: Vec<DomMeta>) -> str {
         ssr_write_attr(m.by, m.name, mut out)
         ssr_write_attr(m.to, m.value, mut out)
         out.push(">")
+    }
+    out
+}
+
+/// What [[View.language]] said last, such as "ar rtl", or "".
+fn dom_language(dom: Dom) -> str {
+    for n in dom.nodes { for a in n.attrs { if a.name == "data-lang" { return a.value.clone() } } }
+    ""
+}
+
+priv fn dom_language_attrs(dom: Dom) -> str {
+    let parts = dom_language(dom).split(" ")
+    let out = ""
+    if parts.len() == 2 {
+        ssr_write_attr("lang", parts[0], mut out)
+        ssr_write_attr("dir", parts[1], mut out)
     }
     out
 }

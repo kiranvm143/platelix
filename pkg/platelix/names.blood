@@ -72,6 +72,8 @@ impl Named for Toasts {
     fn name_in(x: Toasts, mut n: Names, path: str) {
         n.add("$path.all", x.all)
         n.add("$path.next", x.next)
+        n.add("$path.label", x.label)
+        n.add("$path.close", x.close)
     }
 }
 impl Named for LongList {

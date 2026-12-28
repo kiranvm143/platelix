@@ -1,0 +1,9 @@
+/// Prints the market list as HTML in the language of argument 1, such as "mr-IN,mr;q=0.9".
+Package {
+    name: "languages_server"
+    src: "."
+    entry: "languages_server.main"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "languages", caps: [], allow_ffi: true }]
+    caps: [.Stdio, .Env]
+    test_caps: []
+}

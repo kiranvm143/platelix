@@ -17,7 +17,7 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.11 | Styles: scoped CSS checked at build time | Released |
 | 0.12 | Streaming: the server sends slow parts later | Released. Shown in under 0.1 s and usable, with queries of 0.7 s still running (`tests/stream.mjs`) |
 | 0.13 | Connect: JavaScript libraries, request headers, storage, clipboard, WebSockets. Resilience: failures undone, unsaved work, changes that show at once. Tools: an inspector, edits that keep the state | Released |
-| 0.14 | Languages: translated text, plurals, dates, right-to-left | One example ships in English, Marathi and Arabic |
+| 0.14 | Languages: translated text, plurals, dates, right-to-left | Released. `examples/languages` is in English, Marathi and Arabic. Still to do: native speakers checking the texts |
 | 0.15 | Offline: installable apps, changes sent when the connection is back | The to-do example works without a connection |
 | 0.16 | Server functions: a page calls server code directly, with checked types | Decided after a design study |
 | 0.17 | Speed: smaller builds, parts loaded when needed, entry in the public js-framework-benchmark | Results are published by someone other than us |

@@ -9,9 +9,12 @@ pub fn Cx.say(mut cx: Cx, text: str) { cx.commands.push(.Say(text.clone())) }
 ///
 /// Put `v.on_dismiss` in the body to let the person leave with the Escape key.
 pub fn View.dialog<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool, body: (mut View<S>) -> ()) {
+    v.kept.push(title.clone())
     v.when(open) { v =>
-        v.el("dialog") { v =>
-            let name = if v.mode is .Build { "dialog-${v.named_element()}" } else { "" }
+        let around = v.open_el("dialog")
+        if v.mode is .Build {
+            let name = "dialog-${v.named_element()}"
+            let title = v.kept[v.kept.len() - 1].clone()
             v.modal()
             v.attr("class", "dialog")
             v.animate()
@@ -20,9 +23,11 @@ pub fn View.dialog<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool,
             v.attr("id", name)
             v.text(title)
             v.close_el(outer)
-            body(mut v)
         }
+        body(mut v)
+        v.close_el(around)
     }
+    let _ = v.kept.pop() ?? ""
 }
 
 fn View.modal<S>(mut v: View<S>) {

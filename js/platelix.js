@@ -542,6 +542,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     }
     if (key === "data-leave") node.$leaves = true;
     if (key === "data-slide") slide(node);
+    if (key === "data-lang") [document.documentElement.lang, document.documentElement.dir] = value.split(" ");
     if (key === "data-top") node.style.top = value + "px";
     if (key === "data-go" && value) queueMicrotask(() => node.querySelector(`:scope > [data-key="${value.split(" ")[0]}"]`)?.scrollIntoView({ block: "center" }));
     if (spot && node.getAttribute(key) === value) return;

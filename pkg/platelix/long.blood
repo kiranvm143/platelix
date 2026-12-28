@@ -199,14 +199,14 @@ priv fn LongList.row_at(l: LongList, down: u64) -> u64 {
 /// A part of the page that scrolls by itself, called `label`. `kit.css` makes it at most 70% of
 /// the window tall.
 pub fn View.scroll_area<S>(mut v: View<S>, label: str, body: (mut View<S>) -> ()) {
-    v.el("div") { v =>
-        v.attr("class", "scroll-area")
-        v.attr("role", "region")
-        v.attr("aria-label", label)
-        // So that the arrow keys can scroll it.
-        v.attr("tabindex", "0")
-        body(mut v)
-    }
+    let outer = v.open_el("div")
+    v.attr("class", "scroll-area")
+    v.attr("role", "region")
+    v.attr("aria-label", label)
+    // So that the arrow keys can scroll it.
+    v.attr("tabindex", "0")
+    body(mut v)
+    v.close_el(outer)
 }
 
 /// A list of any length, of which only the rows near the visible part exist. The body fills one

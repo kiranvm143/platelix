@@ -1,6 +1,6 @@
 {
   "name": "platelix",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "A web UI framework for Blood, built on signals",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",

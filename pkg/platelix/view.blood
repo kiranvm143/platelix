@@ -81,6 +81,9 @@ pub struct View<S> {
     priv element: u32
     /// How many elements are open in this scope.
     priv depth: u32
+    /// Texts for the body of a [[View.when]]. A closure that took both a text and another body
+    /// would make Blood hold on to the text for as long as the view.
+    priv kept: Vec<str>
 }
 
 /// `init` creates the state and its signals.
@@ -97,7 +100,7 @@ pub fn View.with_data<S>(init: (mut Cx) -> S, data: str) -> View<S> {
         now: Map.new(), fresh: Map.new(), round: 0, derives: false, mode: .Build,
         scopes: [empty_scope(0)], free_scopes: [], path: [],
         next_node: ROOT + 1, free_nodes: [],
-        scope: 0, cursor: 0, wanted: [], wanted_deps: [], long: LongView.none(), long_deps: [], element: ROOT, depth: 0,
+        scope: 0, cursor: 0, wanted: [], wanted_deps: [], long: LongView.none(), long_deps: [], element: ROOT, depth: 0, kept: [],
     }
 }
 
@@ -417,6 +420,22 @@ pub fn View.bind<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str) {
     }
 }
 
+/// The language of the page: its code and which way it is written, such as "ar rtl", which
+/// `words.lang_tag` gives. Put it on the outermost element, usually `v.main`. The whole page follows
+/// it, and so do the arrow keys in [[View.tabs]].
+///
+/// `v.language { s, r => words.lang_tag(r.get(s.lang)) }`
+pub fn View.language<S>(mut v: View<S>, read: (S, mut Reader) -> str) {
+    let at = v.element_slot()
+    if v.refresh(at, read) {
+        let n = v.ops.name("data-lang")
+        v.ops.id(OP_SET_ATTR, v.node_at(at))
+        v.ops.named(n, "data-lang")
+        v.push_last(at)
+        v.cx.rtl = v.scopes[v.scope.to_u64()].slots[at].last.ends_with(" rtl")
+    }
+}
+
 /// An attribute that is there only sometimes: `.None` takes it off.
 /// `v.bind_opt("aria-sort") { s, r => if r.get(s.up) { .Some("ascending") } else { .None } }`
 pub fn View.bind_opt<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> Option<str>) {
@@ -490,11 +509,11 @@ pub fn View.on_reply<S>(mut v: View<S>, tag: str, run: (mut S, mut Cx) -> ()) {
 
 /// A link inside the app: no page load, but it opens in a new tab like any other link.
 pub fn View.link<S>(mut v: View<S>, path: str, body: (mut View<S>) -> ()) {
-    v.el("a") { v =>
-        v.attr("href", path)
-        v.attr("data-platelix-link", "")
-        body(mut v)
-    }
+    let outer = v.open_el("a")
+    v.attr("href", path)
+    v.attr("data-platelix-link", "")
+    body(mut v)
+    v.close_el(outer)
 }
 
 /// Like [[View.on]], and tells the handler more than the event does. A closure that holds a

@@ -358,15 +358,23 @@ pub fn View.tabs<S>(mut v: View<S>, label: str, names: Vec<str>, read: (S, mut R
 
 /// What shows while the tab called `name` is open. `label` is that of the [[View.tabs]].
 pub fn View.tab_panel<S>(mut v: View<S>, label: str, name: str, read: (S, mut Reader) -> str, body: (mut View<S>) -> ()) {
+    v.kept.push(tab_id("panel", label, name))
+    v.kept.push(tab_id("tab", label, name))
     v.when({ s, r => read(s, mut r) == name }) { v =>
-        v.el("div") { v =>
+        let outer = v.open_el("div")
+        if v.mode is .Build {
+            let panel = v.kept[v.kept.len() - 2].clone()
+            let tab = v.kept[v.kept.len() - 1].clone()
             v.attr("role", "tabpanel")
-            v.attr("id", tab_id("panel", label, name))
-            v.attr("aria-labelledby", tab_id("tab", label, name))
+            v.attr("id", panel)
+            v.attr("aria-labelledby", tab)
             v.attr("tabindex", "0")
-            body(mut v)
         }
+        body(mut v)
+        v.close_el(outer)
     }
+    let _ = v.kept.pop() ?? ""
+    let _ = v.kept.pop() ?? ""
 }
 
 /// An id cannot hold a space where others refer to it.
@@ -374,6 +382,8 @@ priv fn tab_id(what: str, label: str, name: str) -> str { "$what-$label-$name".r
 
 /// Does the key lead to another tab? If so its name becomes the input, and it takes the cursor.
 priv fn Cx.next_tab(mut cx: Cx) -> bool {
+    // "Right" is the tab before in a page that is written from right to left.
+    if cx.rtl && cx.input == "ArrowRight" { cx.input = "ArrowLeft" } else if cx.rtl && cx.input == "ArrowLeft" { cx.input = "ArrowRight" }
     let .Some(to) = step_to(cx.input, cx.part.to_u64(), cx.items.len()) else { return false }
     if cx.input == "ArrowUp" || cx.input == "ArrowDown" { return false }
     let name = cx.items[to - 1].clone()
@@ -443,6 +453,8 @@ const TOAST_TIME: u32 = 6000
 pub struct Toasts {
     priv all: Signal<Vec<Toast>>
     priv next: Signal<u64>
+    priv label: Signal<str>
+    priv close: Signal<str>
 }
 
 /// One message. It goes by itself, unless it offers something to press.
@@ -458,13 +470,24 @@ pub struct Toast {
 pub struct ToastsView {
     pub id: str
     pub all: Vec<Toast>
+    /// What a screen reader calls the place they show in, and the button that closes one.
+    pub label: str
+    pub close: str
 }
 
 /// None yet.
-pub fn Cx.toasts(mut cx: Cx) -> Toasts { Toasts { all: cx.signal([]), next: cx.signal(1) } }
+pub fn Cx.toasts(mut cx: Cx) -> Toasts { Toasts { all: cx.signal([]), next: cx.signal(1), label: cx.signal("Notifications"), close: cx.signal("Close") } }
 
 /// What `v.toasts` needs to know.
-pub fn Reader.toasts(mut r: Reader, t: Toasts) -> ToastsView { ToastsView { id: toasts_id(t), all: r.get(t.all) } }
+pub fn Reader.toasts(mut r: Reader, t: Toasts) -> ToastsView { ToastsView { id: toasts_id(t), all: r.get(t.all), label: r.get(t.label), close: r.get(t.close) } }
+
+/// The two words of its own that [[View.toasts]] has, for an app in another language: what a screen
+/// reader calls the place, and the button that closes a message. Call it in `init`, or in a `derive`
+/// that follows the language.
+pub fn Cx.toast_words(mut cx: Cx, mut t: Toasts, label: str, close: str) {
+    cx.set(mut t.label, label.clone())
+    cx.set(mut t.close, close.clone())
+}
 
 /// Show `text` for six seconds, and have a screen reader say it.
 pub fn Cx.toast(mut cx: Cx, mut t: Toasts, text: str) { let _ = cx.toast_with(mut t, text, "") }
@@ -523,7 +546,7 @@ pub fn View.toasts<S>(mut v: View<S>, read: (S, mut Reader) -> ToastsView, act: 
     let outer = v.open_el("section")
     v.attr("class", "toasts")
     v.attr("id", id)
-    v.attr("aria-label", "Notifications")
+    v.bind("aria-label") { s, r => read(s, mut r).label }
     v.animate_moves()
     v.attr("tabindex", "-1")
     v.on_part("click", PART_TOAST_PRESS, "", [], act)
@@ -554,7 +577,10 @@ priv fn View.toast_row<S>(mut v: View<S>, id: u64, read: (S, mut Reader) -> Toas
     v.attr("type", "button")
     v.attr("class", "close")
     v.attr("data-value", "close $id")
-    v.bind("aria-label") { s, r => "Close: ${toast_at(read(s, mut r), id).text}" }
+    v.bind("aria-label") { s, r => 
+        let t = read(s, mut r)
+        "${t.close}: ${toast_at(t, id).text}"
+    }
     v.text("×")
     v.close_el(in)
     v.close_el(up)

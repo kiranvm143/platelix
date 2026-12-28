@@ -18,6 +18,7 @@ node tests/motion.mjs
 node tests/files.mjs
 node tests/connect.mjs
 node tests/steady.mjs
+node tests/languages.mjs
 node tests/access.mjs
 node tests/server.mjs
 node tests/stream.mjs

@@ -17,7 +17,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `OrderView`: What a `View.sort_heading` shows. Make one yourself to keep the order in the address. Fields: `by: str`, `down: bool`.
 - `Toasts`: Short messages that show over the page for a while.
 - `Toast`: One message. It goes by itself, unless it offers something to press. Fields: `id: u64`, `text: str`, `action: str`.
-- `ToastsView`: What a `View.toasts` shows. Fields: `id: str`, `all: Vec<Toast>`.
+- `ToastsView`: What a `View.toasts` shows. Fields: `id: str`, `all: Vec<Toast>`, `label: str`, `close: str`.
 - `LongList`: The state of a `View.long_list` or `View.long_rows`.
 - `LongView`: The rows of a long list that exist now. Fields: `keys: Vec<u64>`, `places: Vec<u64>`, `before: str`, `after: str`, `total: u64`, `held: u64`, `held_top: str`, `go: str`.
 - `Names`: The names of signals. A signal knows only its number, so its name is the way to it from the app's state, such as `books[3].read`.
@@ -26,10 +26,13 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Choice`: Which one of many is selected, open or current. Keys are the `u64` keys of a list; 0 is none.
 - `Part`: One running copy of a component. Only `View.component` makes them.
 - `Parts`: State owned by the running copies of a component. Keep one in the app's state per component, and fill it from `View.component`. A closed part's state is dropped when its place is reused.
-- `ServerPage`: A page a server has rendered, and what it is still waiting for. Fields: `html: str`, `head: str`, `needs: Vec<str>`.
+- `ServerPage`: A page a server has rendered, and what it is still waiting for. Fields: `html: str`, `head: str`, `needs: Vec<str>`, `html_attrs: str`.
 - `Note`: What one event did. Fields: `event: str`, `on: str`, `node: u32`, `input: str`, `changed: Vec<NoteSignal>`, `ran: Vec<NoteRun>`, `rest: u64`, `text: str`.
 - `NoteSignal`: A signal that changed, who changed it, and how many things on the page follow it. Fields: `name: str`, `by: str`, `followers: u64`.
 - `NoteRun`: Something that ran because of the event. `now` is empty when it came to the same as before. Fields: `kind: str`, `on: str`, `node: u32`, `because: Vec<NoteSignal>`, `changed: bool`, `was: str`, `now: str`, `set: Vec<str>`.
+- `Numerals`: How a language writes whole numbers. Fields: `zero: u32`, `sep: str`, `first: u64`, `rest: u64`, `least: u64`, `minus: str`.
+- `DateStyle`: How a language writes a date: `{d}`, `{dd}`, `{m}`, `{mm}`, `{name}`, `{y}` and `{yy}` in a text. Fields: `pattern: str`, `months: Vec<str>`.
+- `Date`: A day of the Gregorian calendar. Months count from 1. Fields: `year: u32`, `month: u32`, `day: u32`.
 
 ## `v`: building the page
 
@@ -115,6 +118,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Text that follows signals: `v.show { s, r => "${r.get(s.count)}" }`.
 - `v.bind(name: str, read: (S, mut Reader) -> str)`  
   An attribute that follows signals.
+- `v.language(read: (S, mut Reader) -> str)`  
+  The language of the page: its code and which way it is written, such as "ar rtl", which `words.lang_tag` gives. Put it on the outermost element, usually `v.main`. The whole page follows it, and so do the arrow keys in `View.tabs`.  `v.language { s, r => words.lang_tag(r.get(s.lang)) }`
 - `v.bind_opt(name: str, read: (S, mut Reader) -> Option<str>)`  
   An attribute that is there only sometimes: `.None` takes it off. `v.bind_opt("aria-sort") { s, r => if r.get(s.up) { .Some("ascending") } else { .None } }`
 - `v.value(read: (S, mut Reader) -> str)`  
@@ -289,6 +294,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The handler of a `View.sort_heading`: sorts by that column, or turns the order round if it already did.
 - `cx.toasts() -> Toasts`  
   None yet.
+- `cx.toast_words(mut t: Toasts, label: str, close: str)`  
+  The two words of its own that `View.toasts` has, for an app in another language: what a screen reader calls the place, and the button that closes a message. Call it in `init`, or in a `derive` that follows the language.
 - `cx.toast(mut t: Toasts, text: str)`  
   Show `text` for six seconds, and have a screen reader say it.
 - `cx.toast_with(mut t: Toasts, text: str, action: str) -> u64`  
@@ -377,6 +384,16 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   One late answer: what a GET of `url` would have said, whatever kind of text it is. Nothing in it can run.
 - `data_script(json: str) -> str`  
   Carries JSON to the browser, where `mount` finds it and `init` reads it. JSON only: `<` is written as an escape, which JSON strings undo and other formats do not.
+- `date_of(text: str) -> Option<Date>`  
+  Read a date such as "2026-12-28", which may have a time after it. `.None` if there is no such day.
+- `plural(n: u64, table: str, million: str) -> str`  
+  Which plural form a language has for `n`, as one letter. `table` has the letter for each number below 200, as those from 100 on depend on their last two digits; `million` is for round millions.
+- `format_number(n: i64, how: Numerals) -> str`  
+  A whole number as a language writes it.
+- `format_date(day: Date, how: Numerals, style: DateStyle) -> str`  
+  A date as a language writes it.
+- `pick_language(codes: Vec<str>, wanted: str) -> u64`  
+  The place in `codes` of the best one for `wanted`, which may be a browser's list of languages.
 
 ## `Names`: what `p.watch` gives you, to name signals
 
@@ -479,6 +496,8 @@ The page an app shows, used by the names a person sees.
   A detail from `View.meta`, such as `p.meta("description")`, or "".
 - `p.unsaved() -> bool`  
   Would the browser ask before a reload or before the tab is closed? See `View.unsaved`.
+- `p.language() -> str`  
+  The language of the page and which way it is written, such as "mr ltr". See `View.language`.
 - `p.said() -> Vec<str>`  
   What was announced with `Cx.say`, oldest first.
 - `p.waiting() -> Vec<Request>`  

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market list</title>
+<link rel="stylesheet" href="/css/kit.css">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 18px/1.5 system-ui, sans-serif; margin: 0; }
+  main { max-width: 40rem; margin: 8vh auto; padding: 0 1.25rem 6rem; }
+  h1 { margin: 0; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+  button { font: inherit; padding: .5rem 1rem; }
+  form { display: flex; gap: .75rem; align-items: center; margin: 1.5rem 0; }
+  .field { display: grid; flex: 1; }
+  .field input { font: inherit; padding: .5rem .75rem; min-width: 0; }
+  li { margin-block: .5rem; }
+  li button { margin-inline-start: 1rem; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: .5rem 1rem .5rem 0; text-align: start; border-bottom: 1px solid #8d857a; }
+  .field-error { margin: 0; min-height: 1.5em; color: light-dark(#a3172a, #ff8a96); }
+</style>
+<div id="app"></div>
+<script type="module">
+  import { mount } from "/js/platelix.js";
+  await mount(document.getElementById("app"), "/dist/languages.wasm", { data: navigator.languages.join() });
+</script>
+</html>

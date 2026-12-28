@@ -447,6 +447,64 @@ The build joins these files into `/app.css`, which `index.html` loads. Names sta
 
 The check reads names where they are written: `v.attr("class", "card wide")`, or a choice such as `if on { "open" } else { "" }`. In `"kind-${kind}"` it checks that some class starts so. A name that comes from elsewhere is not checked, but its text counts as used if it is in the file. When something other than CSS needs a class, put `// platelix: class` on the line above.
 
+## Languages
+
+Put the texts of each language in a file named after it, in a folder `words` beside `package.blood`:
+
+```json
+{
+  "hello": "Hello, {who}",
+  "items": { "one": "{n} thing to buy", "other": "{n} things to buy" },
+  "total": "{sum:number} in all",
+  "due": "Due on {day:date}"
+}
+```
+
+`words/mr.json` has the same names in Marathi, and `words/ar.json` in Arabic. `platelix check`, `build` and `dev` turn them into `words.blood`, where every text is a function:
+
+```blood
+words.hello(lang, "Asha")
+words.items(lang, 3)                       // "3 things to buy", "३ वस्तू घ्यायच्या आहेत"
+words.total(lang, 123450)                  // "123,450 in all", "१,२३,४५०"
+words.format_date(lang, day)               // "January 5, 2027", "५ जानेवारी, २०२७"
+```
+
+So a misspelt name or a value of the wrong kind does not compile. The check also refuses:
+
+| | |
+| --- | --- |
+| A text that one language lacks, or has and the others do not | |
+| A text that the app does not use | |
+| `{hwo}` in one language where the others have `{who}` | |
+| A plural without a form that the language needs, or with one it never uses | English has 2 forms, Arabic has 6 |
+
+In a text, `{x}` is a text, `{n}` in a plural is its count, `{x:number}` a number, `{x:date}` and `{x:short_date}` a `platelix.Date`, and `{{` a brace. Texts are never HTML. The main language is the `lang` of `index.html`, and the others are compared with it.
+
+**In the app**, keep the language in a signal and build the page from it:
+
+```blood
+v.main { v =>
+    v.language { s, r => words.lang_tag(r.get(s.lang)) }
+    v.each({ s, r => [words.lang_key(r.get(s.lang))] }) { v, key => page(mut v, words.lang_at(key)) }
+}
+
+fn page(mut v: platelix.View<State>, lang: words.Lang) {
+    v.h1 { v => v.text(words.title(lang)) }
+}
+```
+
+What is inside the `each` is built again when the language changes. Your state stays, but the state of components in it starts afresh. For a part that must not be built again, such as the language menu itself, use `v.show { s, r => words.title(r.get(s.lang)) }`. Do not compare state with a translated text: keep "is the second tab open" and not the tab's name.
+
+**`v.language`** sets `lang` and `dir` on `<html>`. In a language that is written from right to left the page turns round, and the left and right keys of tabs do too. `kit.css` follows, and your own CSS does if it says `margin-inline-start` and `text-align: start` in place of left and right.
+
+**To start in the reader's language**, give `mount` the option `data: navigator.languages.join()`, and in `init` use `words.lang_pick(cx.input())`. Keep their choice with `cx.save`. On a server, give `lang_pick` the `Accept-Language` header, and send `<html${page.html_attrs}>`.
+
+**The kit** says only what you give it, except in toasts: `cx.toast_words(mut s.toasts, words.messages(lang), words.close(lang))` in a `derive`. What the browser asks when an app cannot go on at all is the option `stopped` of `mount`.
+
+Numbers are whole, and dates are of the Gregorian calendar without a time. For money, write the sign in the text. Every language is part of the build, so a dozen long ones make it larger.
+
+`examples/languages` and `examples/languages_server` are a complete pair, in English, Marathi and Arabic.
+
 ## Ready-made components
 
 A menu, a combobox, tabs, sortable headings and toasts, with the keys and roles of the [ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/). Dialogs are [below](#accessibility). An app that uses none of them does not carry their code. New projects have `public/kit.css` for their looks; change the values at its top, or replace it.

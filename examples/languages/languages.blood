@@ -1,0 +1,98 @@
+namespace languages
+
+pub struct State {
+    pub lang: platelix.Signal<words.Lang>
+    pub things: platelix.Signal<Vec<u64>>
+    pub next: platelix.Signal<u64>
+    pub about: platelix.Signal<bool>
+    pub toasts: platelix.Toasts
+}
+
+const PRICE: i64 = 41_150
+
+/// The page is given the languages that the browser prefers, or the server the ones it was asked for.
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { lang: cx.signal(words.lang_pick(cx.input())), things: cx.signal([1u64, 2, 3]), next: cx.signal(4), about: cx.signal(false), toasts: cx.toasts() }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.language { s, r => words.lang_tag(r.get(s.lang)) }
+        v.title { s, r => words.title(r.get(s.lang)) }
+        v.derive { s, r, cx =>
+            let lang = r.get(s.lang)
+            cx.toast_words(mut s.toasts, words.messages(lang), words.close(lang))
+        }
+        // What this person chose last time, here or in another tab.
+        v.on_saved("lang") { s, cx => if cx.saved() is .Some(l) { cx.set(mut s.lang, words.lang_pick(l)) } }
+        v.header { v =>
+            v.h1 { v => v.show { s, r => words.title(r.get(s.lang)) } }
+            v.label { v =>
+                v.show { s, r => words.language(r.get(s.lang)) }
+                v.text(" ")
+                v.select { v =>
+                    v.value { s, r => words.lang_code(r.get(s.lang)) }
+                    v.on_change { s, cx =>
+                        cx.set(mut s.lang, words.lang_pick(cx.input()))
+                        cx.save("lang", cx.input())
+                    }
+                    // platelix: fixed
+                    for l in words.lang_all() {
+                        v.option { v =>
+                            v.attr("value", words.lang_code(l))
+                            // Each is written in its own language, and is read out in it.
+                            v.attr("lang", words.lang_code(l))
+                            v.text(words.lang_name(l))
+                        }
+                    }
+                }
+            }
+        }
+        // What stands here is built again when the language changes, so plain text will do in it.
+        v.each({ s, r => [words.lang_key(r.get(s.lang))] }) { v, key => page(mut v, words.lang_at(key)) }
+        v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toasts) }
+    }
+}
+
+fn page(mut v: platelix.View<State>, lang: words.Lang) {
+    let title = words.title(lang)
+    let list = words.list(lang)
+    let about = words.about(lang)
+    v.p { v => v.text(words.hello(lang, "Kiran")) }
+    v.tabs(title, [list.clone(), about.clone()], { s, r => if r.get(s.about) { about.clone() } else { list.clone() } }) { s, cx => cx.set(mut s.about, cx.input() == about) }
+    v.tab_panel(title, list, { s, r => if r.get(s.about) { about.clone() } else { list.clone() } }) { v => things(mut v, lang) }
+    v.tab_panel(title, about, { s, r => if r.get(s.about) { about.clone() } else { list.clone() } }) { v =>
+        v.p { v => v.text(words.explain(lang)) }
+        v.p { v => v.text(words.market_day(lang, platelix.Date { year: 2027, month: 1, day: 5 })) }
+    }
+}
+
+fn things(mut v: platelix.View<State>, lang: words.Lang) {
+    v.p { v => v.show { s, r => words.items(lang, r.get(s.things).len()) } }
+    v.ul { v =>
+        v.each({ s, r => r.get(s.things) }) { v, id =>
+            let name = "${words.rice(lang)} ${words.format_number(lang, id.to_i64())}"
+            v.li { v =>
+                v.span { v => v.text(name) }
+                v.button { v =>
+                    v.attr("aria-label", "${words.remove(lang)}: $name")
+                    v.on_click { s, cx =>
+                        let rest = cx.peek(s.things).filter { x => x != id }
+                        cx.set(mut s.things, move rest)
+                        cx.toast(mut s.toasts, words.removed(lang, name))
+                    }
+                    v.text(words.remove(lang))
+                }
+            }
+        }
+    }
+    v.p { v => v.show { s, r => words.total(lang, r.get(s.things).len().to_i64() * PRICE) } }
+    v.button { v =>
+        v.on_click { s, cx =>
+            let id = cx.peek(s.next)
+            cx.set(mut s.next, id + 1)
+            cx.update(mut s.things) { all => all.push(id) }
+        }
+        v.text(words.add(lang))
+    }
+}

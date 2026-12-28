@@ -1,0 +1,17 @@
+namespace platelix
+
+test "a date is a day that there is" {
+    assert date_of("2026-12-28") == .Some(Date { year: 2026, month: 12, day: 28 })
+    assert date_of("2026-12-28T09:30:00Z") == .Some(Date { year: 2026, month: 12, day: 28 })
+    assert date_of("2024-02-29") is .Some(_)
+    for wrong in ["", "2026", "2026-2-3", "2026-02-29", "1900-02-29", "2026-13-01", "2026-00-10", "2026-04-31", "+026-04-01", "२०२६-१२-२८"] {
+        assert date_of(wrong) is .None
+    }
+}
+
+test "the best language for what was asked" {
+    let codes: Vec<str> = ["en", "mr", "pt-BR", "zh-Hant"]
+    // Browsers put what a person prefers first.
+    let best: Vec<(str, u64)> = [("mr", 1), ("mr-IN,mr;q=0.9,en;q=0.8", 1), ("fr,mr;q=0.9,en;q=0.5", 1), ("pt", 2), ("pt-br", 2), ("MR", 1), ("", 0), ("xx", 0), (";;q=,,=", 0), ("fr-CA , mr", 1)]
+    for b in best { assert pick_language(codes, b.0) == b.1 }
+}

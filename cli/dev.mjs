@@ -116,7 +116,7 @@ export async function dev(root, port, log = console.log) {
   let timer, code = false;
   const watchers = [["app", true], ["vendor", true], ["public", false]].filter(([d]) => existsSync(join(root, d))).map(([dir, isCode]) =>
     watch(join(root, dir), { recursive: true }, (_, name) => {
-      if (isCode && name && !/\.(blood|js|css)$/.test(name)) return;
+      if (isCode && name && !/\.(blood|js|css|json)$/.test(name)) return;
       code ||= isCode;
       clearTimeout(timer);
       timer = setTimeout(() => { const c = code; code = false; rebuild(c); }, 80);

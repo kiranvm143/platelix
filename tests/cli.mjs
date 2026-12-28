@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { lint, signatures } from "../cli/lint.mjs";
 import { styles } from "../cli/styles.mjs";
+import { words } from "../cli/words.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const repo = fileURLToPath(new URL("..", import.meta.url));
 
@@ -48,12 +49,41 @@ const bad = {
 const card = `fn card(mut v: platelix.View<State>, body: (mut platelix.View<State>) -> ()) { v.div(body) }
 fn field(mut v: platelix.View<State>, read: (State, mut platelix.Reader) -> str) { v.show(read) }`;
 const known = signatures([{ text: card }]);
-for (const app of ["todo", "shop", "signup", "pages", "ranking", "kit", "log", "motion", "stream", "files", "connect", "steady", "stress", "hostile"]) {
+for (const app of ["todo", "shop", "signup", "pages", "ranking", "kit", "log", "motion", "stream", "files", "connect", "steady", "languages", "stress", "hostile"]) {
   assert.deepEqual(lint(readFileSync(new URL(`../examples/${app}/${app}.blood`, import.meta.url), "utf8")), [], `examples/${app}`);
 }
 for (const [name, body] of Object.entries(good)) assert.deepEqual(lint(view(body), known), [], name);
 for (const [name, [body, lines]] of Object.entries(bad)) assert.deepEqual(lint(view(body), known).map((f) => f.line), lines, name);
 console.log(`ok: lint, ${Object.keys(good).length} good and ${Object.keys(bad).length} bad cases`);
+
+// --- words ---
+const said = (files, more = {}) => words({ files: Object.entries(files).map(([code, text]) => ({ path: `/p/words/${code}.json`, text: typeof text === "string" ? text : JSON.stringify(text, null, 1) })), main: "en", space: "a", reserved: new Set(["match"]), ...more });
+const telling = (files, more) => said(files, more).found.map((f) => `${f.code.slice(15)}:${f.file.split("/").pop()}:${f.line}`);
+const wellSaid = {
+  "one language": { en: { a: "A" } },
+  "values in any order": { en: { a: "{x} of {y}" }, mr: { a: "{y} पैकी {x}" } },
+  "each language's own forms": { en: { a: { one: "{n} thing", other: "{n} things" } }, ar: { a: { zero: "-", one: "-", two: "-", few: "{n}", many: "{n}", other: "{n}" } }, ja: { a: { other: "{n}" } } },
+  "braces, quotes and what Blood would read": { en: { a: `{{x}} "q" \\n \${b} $c`, b: "line\nline" } },
+};
+const illSaid = {
+  "not JSON": [{ en: `{\n "a": "A",\n}` }, ["json:en.json:3"]],
+  "not an object": [{ en: `["a"]` }, ["json:en.json:1"]],
+  "no such language": [{ en: { a: "A" }, english: { a: "A" } }, ["language:english.json:1"]],
+  "a name that Blood has": [{ en: { match: "A", b: "B", "c-d": "C" } }, ["name:en.json:2", "name:en.json:4"]],
+  "missing": [{ en: { a: "A", b: "B" }, mr: { a: "अ" } }, ["missing:mr.json:1"]],
+  "one too many": [{ en: { a: "A" }, mr: { a: "अ", b: "ब" } }, ["extra:mr.json:3"]],
+  "a misspelt value": [{ en: { a: "Hi {who}" }, mr: { a: "नमस्कार {hwo}" } }, ["values:mr.json:2"]],
+  "a value left out": [{ en: { a: "Hi {who}" }, mr: { a: "नमस्कार" } }, ["values:mr.json:2"]],
+  "another kind of value": [{ en: { a: "{x:number}" }, mr: { a: "{x}" } }, ["values:mr.json:2"]],
+  "a form that is missing": [{ en: { a: { other: "{n}" } } }, ["plural:en.json:2"]],
+  "a form that is never used": [{ en: { a: { one: "{n}", few: "{n}", other: "{n}" } } }, ["plural:en.json:2"]],
+  "a brace left open": [{ en: { a: "Hi {who" } }, ["text:en.json:2"]],
+  "not a text": [{ en: { a: 3 } }, ["text:en.json:2"]],
+  "not used": [{ en: { a: "A", b: "B" } }, ["unused:en.json:3"], { used: (k) => k === "a" }],
+};
+for (const [name, files] of Object.entries(wellSaid)) assert.deepEqual(telling(files), [], name);
+for (const [name, [files, want, more]] of Object.entries(illSaid)) assert.deepEqual(telling(files, more), want, name);
+console.log(`ok: words, ${Object.keys(wellSaid).length} good and ${Object.keys(illSaid).length} bad cases`);
 
 // --- class names ---
 const styled = (blood, css, { global = "", page = "", card = "", cardCss = "" } = {}) => styles("/p", {
@@ -171,6 +201,20 @@ try {
   const own = app.replace(".blood", ".css");
   writeFileSync(own, `${readFileSync(own, "utf8")}.count { letter-spacing: 7px; }\n`);
   await until("the app's own style", () => button.evaluate((b) => getComputedStyle(b).letterSpacing === "7px").catch(() => false));
+  // And so does a text in another language, as soon as its file is saved.
+  mkdirSync(join(root, "app", "words"));
+  writeFileSync(join(root, "app", "words", "en.json"), `{ "hi": "Hello" }`);
+  writeFileSync(join(root, "app", "words", "mr.json"), `{ "hi": "नमस्कार" }`);
+  writeFileSync(app, first.replace('v.text("hello")', "v.text(words.hi(words.Lang.Mr))"));
+  await page.getByText("नमस्कार").waitFor();
+  writeFileSync(join(root, "app", "words", "mr.json"), `{ "hi": "नमस्ते" }`);
+  await page.getByText("नमस्ते").waitFor();
+  writeFileSync(join(root, "app", "words", "mr.json"), `{}`);
+  await alert.getByText('"hi" is not translated').waitFor();
+  assert.match(run(root, "check").out, /mr\.json:1: platelix_words_missing/);
+  writeFileSync(app, first.replace("Clicked", "Tapped"));
+  rmSync(join(root, "app", "words"), { recursive: true });
+  rmSync(join(root, "app", "words.blood"));
   assert.deepEqual(errors, []);
   server.kill();
 
