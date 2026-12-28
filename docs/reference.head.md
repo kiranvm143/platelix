@@ -20,8 +20,10 @@ The rules, what the helpers do, and complete apps to copy from. The apps are com
 platelix check          # type errors and shape errors; --json for one JSON object
 platelix test           # runs *_tests.blood without a browser
 platelix bug            # the last failure in the browser, as a test; --save puts it in app/bugs_tests.blood
+platelix look           # every page: loading, empty, failed, very long, on a phone, in the dark; --json for the list and the pictures
 platelix review         # what the change adds that a person will want to look at; fix what it finds first
 platelix build          # check, then write dist/; --most 60kb fails when the front page needs more
+platelix upgrade        # take the version of Platelix that this command has; undone if the tests then fail
 ```
 
 Write a test for each thing the app must do, as in the apps below. `platelix.Page` presses, types and reads by the names a person sees. When it cannot find something it prints the page. To see the page at some point, write `dbg(p.outline())` and then `assert false`: a passing test prints nothing. A function that takes or opens a `Page` for several tests is written `fn opened() -> platelix.Page<State> needs { std.test.Asserts } { ... }`.
@@ -29,6 +31,7 @@ Write a test for each thing the app must do, as in the apps below. `platelix.Pag
 - To see why something did or did not change in a test, call `p.watch { s, n => n.add("total", s.total) }`, do the step, then `dbg(p.why())` and `assert false`. It names every handler that ran, the signals it changed, and what ran because of them.
 - When the app fails in the browser while `platelix dev` runs, run `platelix bug --save` first: the test it writes fails now and passes when the bug is fixed. Keep the test.
 - `platelix check` refuses `v.link`, `cx.go` and `cx.redirect` to an address that no page has. If it is right all the same, put `// platelix: link` on the line above.
+- While `platelix dev` runs, `platelix see` prints the page of the running app, `platelix do press "Add"`, `do type "Name" "Ann"` and `do go /about` use it, and `platelix why` explains the last steps. `platelix mcp` gives the same as MCP tools.
 - While `platelix dev` runs, `curl localhost:4173/__platelix/why` gives the same for what was done in the browser, as JSON.
 
 ## Blood, where it catches people out

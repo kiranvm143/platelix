@@ -180,7 +180,7 @@ try {
 
   // --- the graphics processor ---
   // A machine without one, such as those that test in Firefox, has done all it can.
-  if (!browser.browserType().name() === "chromium" && !await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"))) { console.log("left out: this browser has no WebGL 2 here"); process.exit(0); }
+  if (browser.browserType().name() === "firefox") { console.log("left out: Firefox without a window has no WebGL 2 on the machine that tests it"); process.exit(0); }
   await page.evaluate(() => { window.c = board("scene", 100, 100); });
   const scene = (parts, frame, ...spots) => page.evaluate(([p, f, spots]) => { if (p) c.parts.update(p); c.it.update(f); return spots.map(([x, y]) => pixel(c.el, x, y)); }, [parts, frame, spots]);
   const FLAT = "uniform vec4 color; out vec4 o; void main() { o = color; }";

@@ -1,5 +1,24 @@
 # Release notes
 
+## 0.20.0
+
+Tools for agents, and every page on one sheet.
+
+Your agent can now see and use what it makes, and you can see every page at once.
+
+- **`platelix look`** makes one sheet with every page of your app: while it loads, with nothing in it, when the server fails, with very long words, on a phone, in the dark and from right to left. What looks wrong is named under the picture, with the line of your code. No server is asked: Platelix makes the answers from your tests and your types.
+- **`platelix see` and `platelix do`** let an agent use the running app: read the page as text or as a picture, press, type and go to an address. `platelix why` says what changed and why. It has a page of its own, so your tab is left alone.
+- **`platelix mcp`** gives the same to agents that take tools that way, with `check`, `test` and `review`. Eight tools in all.
+- **`platelix upgrade`** brings a project to a newer Platelix, runs your tests, and puts everything back if they fail. It stops if the copy in your project was edited.
+
+Pictures and `see` need Chrome, Edge or Chromium on your computer. Nothing is downloaded. Without one, `platelix look` shows the pages live in your own browser.
+
+**When you upgrade**: a project now has `vendor/platelix/platelix.json`, which says how its copy of Platelix came. For a project from before this version, run `platelix upgrade` from a clone of Platelix that has its tags.
+
+**Put right**: `platelix test` beside a running `platelix dev` could stop with "superseded by a newer owner". It now tries again.
+
+Built apps are the same as before. Tested on Linux with Chromium; finding a browser on macOS and Windows has not been tried.
+
 ## 0.19.0
 
 A bug becomes a test, a change fits on one page, and Platelix works in more browsers.

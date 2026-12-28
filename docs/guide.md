@@ -1387,6 +1387,66 @@ It is all or nothing. The app starts afresh, and says why, if one of those event
 
 An element is found again by its kind, its name and the row it is in. If its name has changed, it is taken for the same one only when it is the only one of its kind there, and the message names both.
 
+## Letting your agent use the app
+
+An agent can write code without ever seeing what it made. With these commands it can use the app as a person would. Keep `platelix dev` running, and then:
+
+```sh
+platelix see                        # the page as text: headings, buttons, links and fields by name
+platelix see --picture              # and a picture of it
+platelix do press "Add"             # press something; add "text near it" if several have that name
+platelix do type "Name" "Ann"       # fill in a field, or pick an option; --enter presses Enter too
+platelix do go /about               # open another page
+platelix why                        # what the last steps changed, and why
+```
+
+```text
+address /
+main
+  heading "Shopping"
+  textbox "What to buy" = "Milk"
+  button "Add"
+```
+
+Every `do` prints the page as it is afterwards. If a name is wrong, the message says which names there are. After you save a file, the next command waits for the new version.
+
+The agent has a page of its own, in a browser without a window. Your tab stays as you left it. But it is the real app: what it saves goes to the server that you run.
+
+This needs Chrome, Edge or Chromium on your computer. Only a program on your computer that can read your project can ask.
+
+**As an MCP server.** If your agent takes tools that way, give it the command `platelix mcp`, to be run in the project's folder. It has eight tools: `see`, `press`, `type`, `go`, `why`, `check`, `test` and `review`. It uses the `platelix dev` that is running, or starts one itself.
+
+## Seeing every page at once
+
+A page usually looks right with the data you tried it with. It is easy to forget how it looks while it loads, when a list is empty, when the server fails, with a very long name, or on a phone. Run this in the project:
+
+```sh
+platelix look
+```
+
+It makes one sheet with a picture of every page in each of those states, and also in the dark and from right to left. Open the file that it names. What looks wrong is under the picture in red, with the line of your code where there is one:
+
+- something is wider than the screen, cut off, or lies over something else
+- text can hardly be seen
+- nothing says that a list is empty, or that something has failed
+- something to press has no name
+- the page is blank, or the browser reports an error
+
+Your app really runs for this, but no server is asked. Platelix answers in its place. It takes the answers from your tests, from files in `public/`, or from your own `server/`, and otherwise makes them up from the types that your code reads them into. If it cannot make an answer, it says which.
+
+To give a true answer, or to name a page that no link leads to, make a file `look.json` in the project:
+
+```json
+{
+  "pages": ["/item/3"],
+  "answers": { "GET /api/items": [{ "id": 3, "name": "Assam" }], "GET /api/items/*": { "id": 3, "name": "Assam" } }
+}
+```
+
+The pictures are taken with the Chrome, Edge or Chromium on your computer. If you have none, the sheet shows the pages live in your own browser. `platelix look --json` gives the same as data, with the path of each picture, for an agent that can see pictures.
+
+It opens pages and does not press anything, so it does not see what comes after a click. If your own `server/` writes a page with its data already in it, you see that page only as the server gives it.
+
 ## Looking over a change
 
 An agent has changed your app, and you want to know what to look at. Run this in the project:
@@ -1410,6 +1470,20 @@ It compares the project with your last commit, and prints a short list with the 
 Each comes with its file and line. `platelix review --html` makes a page that you can open or send to someone, and `--json` gives the same to a tool. It builds both versions to compare their size; `--no-size` leaves that out and is quicker.
 
 **It cannot tell you that a change is right.** It reads the code and looks for things that are easy to miss. It ends with what it did not look at, such as whether the app does what you asked for. So open the app and try it, too.
+
+## A newer Platelix
+
+Each project has its own copy of Platelix in `vendor/platelix`, so a new version never surprises you. To take it, first bring your clone of Platelix up to date with `git pull`, and then run this in the project:
+
+```sh
+platelix upgrade
+```
+
+It brings the new copy, runs your check and your tests, and says what is new and what to watch for. If they do not pass, it puts everything back as it was and shows you why. To take the new version anyway and put your app right yourself, or have your agent do it, add `--keep`.
+
+It stops before doing anything if a file in `vendor/platelix` was changed, as that would be lost. If you have changed `public/kit.css`, `PLATELIX.md` or `PLATELIX-API.md`, it leaves that file alone and tells you.
+
+Commit your work first, and look at the result with `platelix review`.
 
 ## Testing without a browser
 

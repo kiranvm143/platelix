@@ -1,6 +1,6 @@
 {
   "name": "platelix",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "The Blood UI framework agents get right the first time",
   "keywords": ["blood", "blood-lang", "ui", "framework", "web", "wasm", "webassembly", "cli"],
   "type": "module",
@@ -38,6 +38,7 @@
     "examples/worker/exports.blood",
     "docs/PLATELIX.md",
     "docs/PLATELIX-API.md",
+    "CHANGELOG.md",
     "LICENSE-MIT",
     "LICENSE-APACHE"
   ],

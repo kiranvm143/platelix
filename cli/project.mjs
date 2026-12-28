@@ -1,5 +1,6 @@
 // What a project is, and the steps that `check`, `build` and `dev` share.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -52,8 +53,17 @@ function bloodPath() {
   throw new Stop("Blood is not installed, or not on your PATH. See https://github.com/anomalyco/blood");
 }
 
-/** Run Blood in `cwd`. Arguments go straight to it, never through a shell. */
-export function blood(args, cwd) {
+/** Run Blood in `cwd`. Arguments go straight to it, never through a shell. Of two that work on the same project it stops the older one, as when `platelix test`
+ *  runs beside `platelix dev`. That says nothing of the code, so the one that was stopped tries again. */
+export async function blood(args, cwd) {
+  for (let left = 8; ; left--) {
+    const r = await once(args, cwd);
+    if (r.ok || !left || !/^blood: error: source was superseded by a newer owner/m.test(r.out)) return r;
+    await new Promise((ok) => setTimeout(ok, 300 + Math.random() * 900));
+  }
+}
+
+function once(args, cwd) {
   const file = bloodPath();
   return new Promise((done, fail) => {
     const child = spawn(file, ["--no-color", ...args], { cwd, stdio: ["ignore", "pipe", "pipe"] });
@@ -339,8 +349,6 @@ export async function create(name, parent = process.cwd()) {
   const root = join(parent, name);
   if (existsSync(root)) throw new Stop(`${name} already exists here.`);
 
-  const from = join(home, "pkg", "platelix");
-  const framework = (await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood"));
   const exports = await readFile(join(home, "examples", "todo", "exports.blood"), "utf8");
   const files = {
     "workspace.blood": `Workspace {\n    members: ["app", "vendor/platelix"]\n}\n`,
@@ -352,23 +360,45 @@ export async function create(name, parent = process.cwd()) {
     "public/index.html": PAGE(name),
     "public/start.js": START,
     "public/style.css": STYLE,
-    "public/kit.css": await readFile(join(home, "css", "kit.css"), "utf8"),
     ".gitignore": "dist/\ndist-server/\n.platelix/\n",
     "README.md": README(name),
     "AGENTS.md": AGENTS(name),
-    "PLATELIX.md": await readFile(join(home, "docs", "PLATELIX.md"), "utf8"),
-    "PLATELIX-API.md": await readFile(join(home, "docs", "PLATELIX-API.md"), "utf8"),
   };
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text);
   }
-  const vendor = join(root, "vendor", "platelix");
-  await mkdir(vendor, { recursive: true });
-  for (const f of framework) await cp(join(from, f), join(vendor, f));
-  for (const f of [...BROWSER, ...PARTS, "offline.js", "platelix-server.js"]) await cp(join(home, "js", f), join(vendor, f));
-  for (const f of ["LICENSE-MIT", "LICENSE-APACHE"]) await cp(join(home, f), join(vendor, f));
+  await bring(root);
   return root;
+}
+
+/** The files that a project has from Platelix, `[path in the project, path here]`. */
+export async function ours() {
+  const from = join(home, "pkg", "platelix"), framework = (await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood"));
+  return [
+    ...framework.map((f) => [`vendor/platelix/${f}`, join(from, f)]),
+    ...[...BROWSER, ...PARTS, "offline.js", "platelix-server.js"].map((f) => [`vendor/platelix/${f}`, join(home, "js", f)]),
+    ...["LICENSE-MIT", "LICENSE-APACHE"].map((f) => [`vendor/platelix/${f}`, join(home, f)]),
+    ["public/kit.css", join(home, "css", "kit.css")], ["PLATELIX.md", join(home, "docs", "PLATELIX.md")], ["PLATELIX-API.md", join(home, "docs", "PLATELIX-API.md")],
+  ];
+}
+
+/** How each file was when it came, so that `platelix upgrade` can tell what was changed since. */
+export const RECORD = "vendor/platelix/platelix.json";
+export const hashOf = (data) => createHash("sha256").update(String(data).replaceAll("\r\n", "\n")).digest("hex").slice(0, 16);
+export const version = () => JSON.parse(readFileSync(join(home, "package.json"), "utf8")).version;
+
+/** Copy Platelix into the project, all but the paths in `leave`. */
+export async function bring(root, leave = new Set()) {
+  const files = {};
+  for (const [path, from] of await ours()) {
+    const data = await readFile(from);
+    files[path] = hashOf(data);
+    if (leave.has(path)) continue;
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), data);
+  }
+  await writeFile(join(root, RECORD), `${JSON.stringify({ version: version(), files }, null, 1)}\n`);
 }
 
 const PACKAGE = (name) => `Package {
@@ -456,6 +486,7 @@ A web app in Blood with Platelix.
 - \`platelix dev\` runs the app and reloads it when you save.
 - \`platelix check\` finds type errors and view calls that can change the view's shape.
 - \`platelix test\` runs the tests in \`app/${name}_tests.blood\`, without a browser.
+- \`platelix look\` shows every page on one sheet: loading, empty, failed, on a phone.
 - \`platelix review\` names what a change adds that a person should look at.
 - \`platelix build\` writes \`dist/\`, ready for any web server, and says how large it is. If the app has pages, have the server answer unknown paths with \`index.html\`.
 - Netlify and Cloudflare read the headers in \`dist/_headers\`. Have any other server send them too: the content policy and what browsers may keep.
@@ -469,7 +500,9 @@ const AGENTS = (name) => `# For coding agents
 2. Write the app in \`app/${name}.blood\`. Leave \`app/exports.blood\` and \`vendor/\` alone.
 3. Write a test in \`app/${name}_tests.blood\` for each thing the app must do, using the names a person sees.
 4. Run \`platelix check\`, then \`platelix test\`. Each error has a line that says how to fix it. \`platelix check --json\` gives the same as JSON.
-5. Finish with \`platelix build\`.
+5. Try the app as a person would. With \`platelix dev\` running in the background, \`platelix see\` prints the page, and \`platelix do press "Add"\` or \`platelix do type "Name" "Ann"\` uses it. \`platelix why\` says what changed and why. If you take tools by MCP, the command \`platelix mcp\`, run in this folder, gives the same.
+6. Run \`platelix look\`: it shows each page while it loads, empty, failed, with very long words and on a phone, and names what looks wrong.
+7. Finish with \`platelix build\`.
 
 A person will review this. Keep the view in small functions named after what they show, and the tests in the words of the request.
 `;

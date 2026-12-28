@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { tryBug } from "./bug.mjs";
 import { PAGE_SCRIPT, inspected, notebook, openRuntime, places, takeBug, watchable } from "./inspect.mjs";
 import { placeOf } from "./places.mjs";
+import { door } from "./agent.mjs";
 import { moved, placed } from "./host.mjs";
 import { remover } from "./offline.mjs";
 import { BROWSER, PARTS, check, compile, findApp, findServer, folders, offlineRuntime, pages, runtime, sheet } from "./project.mjs";
@@ -62,12 +63,13 @@ async function serverHalf(root, old, log, file, base) {
   return { when, env, node: forNode, fetch: (request) => site.fetch(request, env) };
 }
 
-export async function dev(root, port, log = console.log, { base = "" } = {}) {
+/** `extra` is for `platelix look`: `script` goes before everything else in each page, and `take(req, res)` may answer a request to /__platelix/. */
+export async function dev(root, port, log = console.log, { base = "", extra = null, watching = true } = {}) {
   const entry = findApp(root), pub = await realpath(join(root, "public"));
   const wasm = join(root, ".platelix", "app.wasm");
   await rm(wasm, { force: true });
   const boot = randomUUID(), open = new Set(), key = randomUUID(), book = notebook(key);
-  let version = 0, error = "", good = false, site = null, half = null;
+  let agent = null, version = 0, error = "", good = false, site = null, half = null;
   const state = () => `data: ${JSON.stringify({ id: `${boot}-${version}`, error })}\n\n`;
   const tell = () => { for (const res of open) res.write(state()); };
 
@@ -151,7 +153,7 @@ export async function dev(root, port, log = console.log, { base = "" } = {}) {
 
   const script = () => `(${client})(${JSON.stringify(`${boot}-${version}`)})`;
   const whole = (html) => {
-    const add = `<script>${script()}</script>`, page = watchable(html, key), at = page.search(/<\/body>/i);
+    const add = `<script>${script()}</script>`, page = watchable(html, key, extra?.scripts), at = page.search(/<\/body>/i);
     return at < 0 ? page + add : page.slice(0, at) + add + page.slice(at);
   };
 
@@ -171,6 +173,8 @@ export async function dev(root, port, log = console.log, { base = "" } = {}) {
     try {
       // Another site can point its own name at this machine; only answer to the local ones.
       if (!LOCAL.has((req.headers.host ?? "").replace(/:\d+$/, ""))) return send(403, "text/plain", "Open this server as localhost.");
+      if (extra && req.url.startsWith("/__platelix/") && await extra.take(req, res)) return;
+      if (req.url === "/__platelix/agent") return agent ? await agent.take(req, res) : send(503, "text/plain", "Starting.");
       if (req.method === "POST" && req.url === "/__platelix/why") return book.take(req, res, server.address().port);
       if (req.method === "POST" && req.url === "/__platelix/bug") return takeBug(req, res, server.address().port, key, failed);
       if (base && !req.url.startsWith("/__platelix/")) {
@@ -217,10 +221,11 @@ export async function dev(root, port, log = console.log, { base = "" } = {}) {
   });
   await new Promise((ok, fail) => server.once("error", fail).listen(port, "127.0.0.1", ok));
   log(`http://localhost:${server.address().port}${base}/`);
+  if (!extra) agent = await door(root, { port: server.address().port, url: `http://localhost:${server.address().port}${base}/`, ready: async () => { await running; return error; } });
   log("Alt+Shift+P on the page opens the inspector. /__platelix/why has the same as JSON.");
 
   let timer, code = false;
-  const watchers = [...new Set(["app", ...folders(root), "vendor"])].map((d) => [d, true]).concat([["public", false]]).filter(([d]) => existsSync(join(root, d))).map(([dir, isCode]) =>
+  const watchers = !watching ? [] : [...new Set(["app", ...folders(root), "vendor"])].map((d) => [d, true]).concat([["public", false]]).filter(([d]) => existsSync(join(root, d))).map(([dir, isCode]) =>
     watch(join(root, dir), { recursive: true }, (_, name) => {
       if (isCode && name && !/\.(blood|m?js|css|json)$/.test(name)) return;
       code ||= isCode;
@@ -230,6 +235,10 @@ export async function dev(root, port, log = console.log, { base = "" } = {}) {
   await rebuild(true);
   return {
     port: server.address().port,
-    close() { clearTimeout(timer); for (const w of watchers) w.close(); for (const res of open) res.end(); server.close(); server.closeAllConnections(); },
+    /** What is wrong with the project, or "". */
+    get error() { return error; },
+    /** The addresses of the pages that are written as HTML files. */
+    get files() { return [...(site?.files.keys() ?? [])]; },
+    close() { clearTimeout(timer); agent?.close(); for (const w of watchers) w.close(); for (const res of open) res.end(); server.close(); server.closeAllConnections(); },
   };
 }
