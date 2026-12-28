@@ -57,6 +57,8 @@ pub struct Cx {
     priv next: u32
     priv dirty: Set<u64>
     priv input: str
+    /// The query of the address being opened.
+    priv query: str
     priv status: u32
     /// The event running now is the person leaving a [[Field]].
     priv leaving: bool
@@ -66,14 +68,14 @@ pub struct Cx {
 /// Work for the browser, sent with the next frame.
 enum Command {
     Fetch { tag: str, method: str, url: str, body: str }
-    Go { path: str }
+    Go { path: str, replace: bool }
     After { tag: str, ms: u32 }
     /// An element's id, or "" for the first field in error.
     Focus { id: str }
 }
 
 pub fn Cx.new() -> Cx {
-    Cx { next: 0, dirty: Set.new(), input: "", status: 0, leaving: false, commands: [] }
+    Cx { next: 0, dirty: Set.new(), input: "", query: "", status: 0, leaving: false, commands: [] }
 }
 
 pub fn Cx.signal<T>(mut cx: Cx, move value: T) -> Signal<T> {
@@ -137,7 +139,7 @@ pub fn Cx.request(mut cx: Cx, tag: str, method: str, url: str, body: str) {
 
 /// Go to another page of the app. `on_route` hears about it.
 pub fn Cx.go(mut cx: Cx, path: str) {
-    cx.commands.push(.Go(path.clone()))
+    cx.commands.push(.Go { path: path.clone(), replace: false })
 }
 
 /// Call `on_reply(tag)` once after `ms`. Setting it again restarts the wait.

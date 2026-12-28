@@ -1,0 +1,10 @@
+/// Nested pages, a search kept in the address, a sign-in guard and a page that loads late.
+Package {
+    name: "pages"
+    src: "."
+    entry: "pages.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

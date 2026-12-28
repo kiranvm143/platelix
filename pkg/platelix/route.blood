@@ -1,14 +1,119 @@
 namespace platelix
 
+/// Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a
+/// search box that lives in the address does not touch parts that only follow the path.
+pub struct Route {
+    priv path: Signal<str>
+    priv query: Signal<str>
+}
+
+/// Start at `address`, which may have a query. On a server, pass the address that was asked for.
+pub fn Cx.route(mut cx: Cx, address: str) -> Route {
+    let (path, query) = split_address(address)
+    Route { path: cx.signal(move path), query: cx.signal(move query) }
+}
+
+/// Accept the address being opened. Call it from [[View.on_route]], after any check of whether
+/// the person may be there; to turn them away, call [[Cx.redirect]] instead.
+pub fn Cx.arrive(mut cx: Cx, mut to: Route) {
+    cx.set(mut to.path, cx.input())
+    cx.set(mut to.query, cx.query.clone())
+}
+
+/// A value from the current query, inside a handler.
+pub fn Cx.query_of(cx: Cx, r: Route, key: str) -> str { query_value(cx.peek(r.query), key) }
+
+/// The query of the address being opened, inside [[View.on_route]].
+pub fn Cx.opening_query(cx: Cx, key: str) -> str { query_value(cx.query, key) }
+
+/// Go to another page of the app in place of this one, so Back does not return here.
+pub fn Cx.redirect(mut cx: Cx, address: str) {
+    cx.commands.push(.Go { path: address.clone(), replace: true })
+}
+
+/// Put `value` in the address as `key`, or take `key` out when it is "". Adds no step to the
+/// history, so a search can follow each letter typed.
+pub fn Cx.set_query(mut cx: Cx, r: Route, key: str, value: str) {
+    let address = with_query(cx.peek(r.path), cx.peek(r.query), key, value)
+    cx.redirect(address)
+}
+
+/// `path` with one more query field, safely encoded: `address("/login", "next", "/a?b=c")`.
+pub fn address(path: str, key: str, value: str) -> str { with_query(path, "", key, value) }
+
+/// For [[View.page]]: does the path match `pattern`? `:name` matches one part, and a final `*`
+/// matches whatever is left. Pages under the same pattern with other values are other pages.
+pub fn Reader.at(mut r: Reader, to: Route, pattern: str) -> Option<str> {
+    let .Some(parts) = match_path(pattern, r.get(to.path)) else { return .None }
+    .Some(std.text.join(parts, "/"))
+}
+
+/// The value of `:name` in `pattern`, or "" when the path does not match.
+pub fn Reader.param(mut r: Reader, to: Route, pattern: str, name: str) -> str {
+    let parts = match_path(pattern, r.get(to.path)) ?? []
+    let i: u64 = 0
+    for s in segments(pattern) {
+        if !s.starts_with(":") { continue }
+        if s[1..] == name && i < parts.len() { return parts[i].clone() }
+        i += 1
+    }
+    ""
+}
+
+/// A value from the query, or "".
+pub fn Reader.query(mut r: Reader, to: Route, key: str) -> str {
+    r.with(to.query) { q => query_value(q, key) }
+}
+
+/// For `aria-current` on a link: "page" when the path matches, otherwise "false".
+pub fn Reader.current(mut r: Reader, to: Route, pattern: str) -> str {
+    if r.at(to, pattern).is_some() { "page" } else { "false" }
+}
+
+/// True when none of the patterns match, for a "no such page" page.
+pub fn Reader.lost(mut r: Reader, to: Route, patterns: Vec<str>) -> bool {
+    for p in patterns { if r.at(to, p).is_some() { return false } }
+    true
+}
+
+/// Part of the page that is there while `read` answers something, usually [[Reader.at]]. A
+/// different answer is a different page and is built afresh. Pages may hold pages: a frame at
+/// `/settings/*` stays put while the page inside it changes.
+pub fn View.page<S>(mut v: View<S>, read: (S, mut Reader) -> Option<str>, body: (mut View<S>) -> ()) {
+    v.each({ s, r => match read(s, mut r) { .Some(k) => [text_key(k)], .None => [] } }, { v, _ => body(mut v) })
+}
+
+/// The title in the browser's tab.
+pub fn View.title<S>(mut v: View<S>, read: (S, mut Reader) -> str) {
+    let at = v.slot(0)
+    if v.refresh(at, read) {
+        v.ops.op(OP_TITLE)
+        v.push_last(at)
+    }
+}
+
+/// FNV-1a. Two texts that share a key would keep the page up when moving between them.
+@overflow(wrap)
+fn text_key(s: str) -> u64 {
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    for i in 0..s.len() {
+        h = h ^ s.byte(i).to_u64()
+        h = h * 0x100_0000_01b3
+    }
+    h
+}
+
 /// Match a path against a pattern such as `/users/:id`. Answers the `:` parts in order.
 /// They are percent-decoded, and one that is not valid text matches nothing. A trailing slash is
-/// ignored.
+/// ignored. A final `*` matches the rest of the path, even if there is none, and is not answered.
 pub fn match_path(pattern: str, path: str) -> Option<Vec<str>> {
     let want = segments(pattern)
     let have = segments(path)
-    if want.len() != have.len() { return .None }
+    let open = want.len() > 0 && want[want.len() - 1] == "*"
+    let fixed = if open { want.len() - 1 } else { want.len() }
+    if have.len() < fixed || (!open && have.len() != fixed) { return .None }
     let found: Vec<str> = []
-    for i in 0..want.len() {
+    for i in 0..fixed {
         if want[i].starts_with(":") {
             let text = ""
             if (try std.url.decode_segment(have[i], mut text)).is_err() { return .None }
@@ -22,4 +127,39 @@ pub fn match_path(pattern: str, path: str) -> Option<Vec<str>> {
 
 fn segments(path: str) -> Vec<str> {
     path.split("/").filter { s => s.len() > 0 }
+}
+
+fn split_address(address: str) -> (str, str) {
+    let parts = address.split("#")[0].split("?")
+    let query = if parts.len() > 1 { std.text.join(parts.slice(1, parts.len()), "?") } else { "" }
+    (parts[0].clone(), move query)
+}
+
+/// A query that is not validly encoded reads as empty.
+fn query_value(query: str, key: str) -> str { std.url.query_param(query, key) ?? "" }
+
+fn with_query(path: str, query: str, key: str, value: str) -> str {
+    let out = path.clone()
+    let put = false
+    let at: u64 = 0
+    loop {
+        // Stops at the end, or at a field that is not validly encoded.
+        let field: Option<std.url.Param> = try std.url.next_param(query, mut at)
+        let .Some(p) = field else { break }
+        if p.key == key {
+            if put || value.is_empty() { continue }
+            put = true
+            add_query(mut out, key, value)
+        } else {
+            add_query(mut out, p.key, p.value)
+        }
+    }
+    if !put && value.len() > 0 { add_query(mut out, key, value) }
+    out
+}
+
+fn add_query(mut out: str, key: str, value: str) {
+    let next = ""
+    std.url.push_with_query(mut next, out, key, value)
+    out = move next
 }

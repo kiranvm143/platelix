@@ -166,12 +166,47 @@ Each copy keeps its state while it stays on the page, even when its row moves, a
 ## Pages
 
 ```blood
-v.on_route { s, cx => cx.set(mut s.path, cx.input()) }
+pub struct State { pub at: platelix.Route }   // cx.route("/") in init
+
+v.on_route { s, cx => cx.arrive(mut s.at) }
 v.link("/item/3") { v => v.text("Tumbler") }
-v.when({ s, r => r.get(s.path) == "/" }) { v => home(mut v) }
+
+v.page({ s, r => r.at(s.at, "/") }) { v => home(mut v) }
+v.page({ s, r => r.at(s.at, "/item/:id") }) { v =>
+    v.h1 { v => v.show { s, r => r.param(s.at, "/item/:id", "id") } }
+}
+v.when({ s, r => r.lost(s.at, ["/", "/item/:id"]) }) { v => v.text("There is no such page") }
 ```
 
-`platelix.match_path("/item/:id", path)` gives back the `:` parts. `cx.go("/path")` navigates from a handler.The parts are percent-decoded.
+`:name` matches one part of the path, and a final `*` whatever is left. Another item is another page and is built afresh; a change in the query is not.
+
+**Pages inside pages.** Put `v.page` calls inside one at `/settings/*`. Its heading and tabs stay while the page in them changes.
+
+**Guards.** `on_route` runs before anything is shown, so decide there: call `cx.arrive` to let someone in, or turn them away.
+
+```blood
+v.on_route { s, cx =>
+    if needs_sign_in(cx.input()) && !cx.peek(s.signed_in) {
+        cx.redirect(platelix.address("/sign-in", "next", cx.input()))
+    } else {
+        cx.arrive(mut s.at)
+    }
+}
+```
+
+This decides what is shown, not what is allowed: anyone can read the app's code, so the server must check too. `cx.go` and `cx.redirect` never leave your site, so a `next` from the address is safe to follow.
+
+**Search in the address.** Read with `r.query(s.at, "q")` and write with `cx.set_query(s.at, "q", text)`, which adds no step to the history.
+
+| Call | |
+| --- | --- |
+| `cx.go(address)` | Open a page from a handler |
+| `cx.redirect(address)` | The same, in place of the current step |
+| `cx.query_of(s.at, key)`, `cx.opening_query(key)` | The query in a handler, and in `on_route` before arriving |
+| `r.current(s.at, pattern)` | For `aria-current` on a link |
+| `v.title { s, r => str }` | The browser tab's title |
+
+A new page opens at the top or at its `#part`. Back, Forward and a reload return to where the person was, even when the page fills in late, unless they scroll first. `examples/pages` has all of this. There is no way yet to hold someone back from leaving unsaved work.
 
 ## Loading data and waiting
 

@@ -176,8 +176,8 @@ priv fn View.send_commands<S>(mut v: View<S>) {
                 v.ops.str(url)
                 v.ops.str(body)
             }
-            .Go { path } => {
-                v.ops.op(OP_GO)
+            .Go { path, replace } => {
+                v.ops.op(if replace { OP_REPLACE } else { OP_GO })
                 v.ops.str(path)
             }
             .After { tag, ms } => {
@@ -236,7 +236,7 @@ priv fn View.live_node<S>(mut v: View<S>) -> u32 {
 }
 
 /// Claim the next slot. In a build it is created for `node`.
-priv fn View.slot<S>(mut v: View<S>, node: u32) -> u64 {
+fn View.slot<S>(mut v: View<S>, node: u32) -> u64 {
     let at = v.cursor
     v.cursor += 1
     if v.mode is .Build {
@@ -350,7 +350,7 @@ pub fn View.flag<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> bool) {
 
 priv fn View.node_at<S>(v: View<S>, at: u64) -> u32 { v.scopes[v.scope.to_u64()].slots[at].node }
 
-priv fn View.push_last<S>(mut v: View<S>, at: u64) {
+fn View.push_last<S>(mut v: View<S>, at: u64) {
     v.ops.str(v.scopes[v.scope.to_u64()].slots[at].last)
 }
 
@@ -361,7 +361,13 @@ pub fn View.on<S>(mut v: View<S>, event: str, run: (mut S, mut Cx) -> ()) {
 
 /// Runs with the current path at start and after every navigation; read it with `cx.input()`.
 pub fn View.on_route<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) {
-    v.listen(OP_ROUTE, "", run)
+    v.listen(OP_ROUTE, "") { s, cx =>
+        let whole = cx.input()
+        let parts = whole.split("\n")
+        cx.query = if parts.len() > 1 { parts[1].clone() } else { "" }
+        cx.input = parts[0].clone()
+        run(mut s, mut cx)
+    }
 }
 
 /// Runs when the request or timer called `tag` finishes. `cx.input()` is the body.
@@ -406,7 +412,7 @@ priv fn View.changed_now<S>(v: View<S>, at: u64) -> bool {
 
 /// Re-read a binding if it is new or a signal it used last time changed. True when it is new or
 /// its text differs.
-priv fn View.refresh<S>(mut v: View<S>, at: u64, read: (S, mut Reader) -> str) -> bool {
+fn View.refresh<S>(mut v: View<S>, at: u64, read: (S, mut Reader) -> str) -> bool {
     if v.mode is .Dispatch { .. } | .Settle { return false }
     let fresh = v.mode is .Build
     if !fresh && !v.stale(at) { return false }

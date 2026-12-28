@@ -1,0 +1,105 @@
+namespace pages
+
+pub struct State {
+    pub at: platelix.Route
+    pub signed_in: platelix.Signal<bool>
+    pub late: platelix.Signal<bool>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { at: cx.route("/"), signed_in: cx.signal(false), late: cx.signal(false) }
+}
+
+/// Decides what happens before a page is shown.
+fn open(mut s: State, mut cx: platelix.Cx) {
+    let path = cx.input()
+    if platelix.match_path("/settings/*", path).is_some() && !cx.peek(s.signed_in) {
+        cx.redirect(platelix.address("/sign-in", "next", path))
+        return
+    }
+    if path == "/late" {
+        cx.set(mut s.late, false)
+        cx.after("late", 300)
+    }
+    cx.arrive(mut s.at)
+}
+
+fn tab(mut v: platelix.View<State>, path: str, pattern: str, label: str) {
+    v.link(path) { v =>
+        v.bind("aria-current") { s, r => r.current(s.at, pattern) }
+        v.text(label)
+    }
+}
+
+fn matches(want: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 1..201 { if "article $i".contains(want) { out.push(i) } }
+    out
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx => open(mut s, mut cx) }
+        v.on_reply("late") { s, cx => cx.set(mut s.late, true) }
+        v.title { s, r =>
+            let article = r.param(s.at, "/article/:id", "id")
+            if article.is_empty() { "Pages" } else { "Article $article" }
+        }
+        v.nav { v =>
+            tab(mut v, "/", "/", "Articles")
+            tab(mut v, "/late", "/late", "Late")
+            tab(mut v, "/settings/profile", "/settings/*", "Settings")
+        }
+        v.page({ s, r => r.at(s.at, "/") }) { v => articles(mut v) }
+        v.page({ s, r => r.at(s.at, "/article/:id") }) { v =>
+            v.h1 { v => v.show { s, r => "Article ${r.param(s.at, "/article/:id", "id")}" } }
+        }
+        v.page({ s, r => r.at(s.at, "/late") }) { v =>
+            v.h1 { v => v.text("Arrives late") }
+            v.when({ s, r => r.get(s.late) }) { v =>
+                v.each({ _, _ => matches("") }) { v, i => v.p { v => v.text("Line $i") } }
+            }
+        }
+        v.page({ s, r => r.at(s.at, "/settings/*") }) { v => settings(mut v) }
+        v.page({ s, r => r.at(s.at, "/sign-in") }) { v =>
+            v.h1 { v => v.text("Sign in") }
+            v.button { v =>
+                v.on_click { s, cx =>
+                    cx.set(mut s.signed_in, true)
+                    let next = cx.query_of(s.at, "next")
+                    cx.redirect(if next.is_empty() { "/" } else { next })
+                }
+                v.text("Continue")
+            }
+        }
+        v.when({ s, r => r.lost(s.at, ["/", "/article/:id", "/late", "/settings/*", "/sign-in"]) }) { v =>
+            v.h1 { v => v.text("There is no such page") }
+        }
+    }
+}
+
+fn articles(mut v: platelix.View<State>) {
+    v.h1 { v => v.text("Articles") }
+    v.input { v =>
+        v.attr("type", "search")
+        v.attr("aria-label", "Search articles")
+        v.value { s, r => r.query(s.at, "q") }
+        v.on_input { s, cx => cx.set_query(s.at, "q", cx.input()) }
+    }
+    v.ul { v =>
+        v.each({ s, r => matches(r.query(s.at, "q")) }) { v, id =>
+            v.li { v => v.link("/article/$id") { v => v.text("article $id") } }
+        }
+    }
+}
+
+/// The heading and tabs stay while the page inside them changes.
+fn settings(mut v: platelix.View<State>) {
+    v.h1 { v => v.text("Settings") }
+    v.nav { v =>
+        tab(mut v, "/settings/profile", "/settings/profile", "Profile")
+        tab(mut v, "/settings/alerts", "/settings/alerts", "Alerts")
+    }
+    v.page({ s, r => r.at(s.at, "/settings/profile") }) { v => v.p { v => v.text("Your profile") } }
+    v.page({ s, r => r.at(s.at, "/settings/alerts") }) { v => v.p { v => v.text("Your alerts") } }
+}

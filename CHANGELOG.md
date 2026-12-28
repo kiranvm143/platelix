@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.4.0
+
+- **Pages** with `Route` and `v.page`: parameters, pages inside pages, and a page for unknown addresses.
+- **Scroll position** is kept for Back, Forward and reload, also when content arrives late.
+- **Search in the address** with `set_query` and `r.query`.
+- **Guards** in `on_route`, with `cx.redirect`.
+- `v.title` sets the tab's title, and `r.current` marks the open link.
+- An address that cannot be read no longer raises an error in `cx.go`.
+- `match_path` accepts a final `*`.
+
+`cx.input()` in `on_route` is still the path alone, so 0.3 apps need no change.
+
 ## 0.3.0
 
 - **Forms**: `Field`, `Form` and `v.field`, with errors that wait their turn, server errors on the right field, and no double sending.

@@ -54,7 +54,7 @@ Open the address it prints and edit the app. The page reloads when you save, and
 - Signals, with dependencies tracked for you
 - Conditional parts and keyed lists that move only the rows that are out of order
 - Forms with accessible errors, server errors and no double sending
-- Pages, links and the back button
+- Nested pages, guards, search in the address, and scroll position kept on Back
 - Loading data, sending JSON and timers
 - SVG
 - Pages rendered on a server and taken over by the browser as they stand
@@ -79,18 +79,18 @@ The view function must also keep a fixed shape. An app that breaks the rule stop
 
 | Script time, ms (lower is better) | Platelix | Blood Web |
 | --- | ---: | ---: |
-| Create 1,000 rows | 8.93 | 13 |
-| Replace 1,000 rows | 15 | 15 |
-| Create 10,000 rows | 77 | 110 |
-| Change every 10th of 1,000 | 0.59 | 1.10 |
-| Change every 10th of 10,000 | 3.21 | 7.54 |
-| Swap two rows | 0.50 | 0.47 |
-| Select a row | 0.27 | 0.33 |
-| Remove a row | 0.37 | 0.40 |
-| Clear 1,000 rows | 4.99 | 5.29 |
-| **Download, gzip** | **36.7 KB** | **60.7 KB** |
+| Create 1,000 rows | 9.24 | 13 |
+| Replace 1,000 rows | 15 | 16 |
+| Create 10,000 rows | 76 | 112 |
+| Change every 10th of 1,000 | 0.57 | 1.09 |
+| Change every 10th of 10,000 | 3.33 | 7.76 |
+| Swap two rows | 0.52 | 0.50 |
+| Select a row | 0.28 | 0.34 |
+| Remove a row | 0.41 | 0.41 |
+| Clear 1,000 rows | 5.00 | 5.30 |
+| **Download, gzip** | **37.4 KB** | **60.7 KB** |
 
-Replacing and swapping rows are ties. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 54 ms against 64 ms with layout.
+Replacing and swapping rows are ties. Script time is the framework's own work inside one click. The browser's layout, which is the same for both, takes longer than that for big lists, so whole-page differences are smaller: creating 1,000 rows takes 55 ms against 64 ms with layout.
 
 Both apps show the same table, are built with `--opt z`, and are checked to give the same rows before timing. Medians of 15 runs in headless Chromium 159 on a shared 2-core cloud machine, 28 December 2026. Times moved by a third or more between runs there, so rerun it on yours: `BLOOD_WEB=path/to/blood-web sh bench/run.sh`. We wrote both apps, and corrections to the Blood Web one are welcome.
 
@@ -106,7 +106,7 @@ Both apps show the same table, are built with `--opt z`, and are checked to give
 | Takes over server HTML | Yes, with no markers in it | Yes, with markers |
 | Static sites and islands | No | Yes |
 | Canvas, WebGL and audio | No | Yes |
-| Page addresses | Built in | Matching helper; apps handle history |
+| Page addresses | Built in, with nesting and scroll position | Matching helper; apps handle history |
 
 Choose Blood Web for sites that are mostly content. Platelix is for apps that live in the browser and change often.
 
@@ -119,7 +119,7 @@ Choose Blood Web for sites that are mostly content. Platelix is for apps that li
 - [Security](SECURITY.md)
 - [Contributing](CONTRIBUTING.md)
 
-The examples are [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [a shop with pages and loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
+The examples are [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood).
 
 ## Licence
 

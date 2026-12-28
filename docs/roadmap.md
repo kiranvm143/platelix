@@ -7,7 +7,7 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.1 | Signals, lists, pages, requests | Released |
 | 0.2 | Server pages taken over, component state, derived values, command-line tool | Released |
 | 0.3 | Forms: validation, errors, submit state | Released |
-| 0.4 | Routing: nested pages, query text, guards, scroll position | Back and forward return to the same place on a long page |
+| 0.4 | Routing: nested pages, query text, guards, scroll position | Released |
 | 0.5 | Data: file uploads, cached requests, retries, live updates over server-sent events | Two parts asking for the same data make one request |
 | 0.6 | Accessibility: focus handling, announcements, dialogs | The examples pass an automated audit and a screen-reader check |
 | 0.7 | Component kit: dialog, menu, tabs, combobox, table, toast | Each one works by keyboard and has tests |

@@ -7,6 +7,7 @@ sh scripts/build.sh
 node tests/todo.mjs
 node tests/shop.mjs
 node tests/signup.mjs
+node tests/pages.mjs
 node tests/server.mjs
 node tests/security.mjs
 node tests/cli.mjs

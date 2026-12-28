@@ -109,21 +109,79 @@ export async function mount(root, source, { data = document.getElementById("plat
     reply(tag, text, status);
   }
 
-  const routed = () => { for (const r of [...routes]) send(r.id, r.scope, r.slot, location.pathname); };
-  function go(path) {
-    const to = new URL(path, location.href);
-    if (to.origin !== location.origin) { console.warn("Platelix: refused to leave the site from go()"); return; }
-    if (to.href !== location.href) history.pushState(null, "", to);
-    queueMicrotask(routed);
+  const here = () => location.pathname + "\n" + location.search.slice(1);
+  const routed = () => { for (const r of [...routes]) send(r.id, r.scope, r.slot, here()); };
+
+  // Every step in the history has a number, and the place it was scrolled to is kept by that
+  // number, so Back, Forward and a reload return to it.
+  const PLACES = "platelix-places";
+  let places = {}, step = 0, aiming = 0;
+  try { places = JSON.parse(sessionStorage.getItem(PLACES)) ?? {}; } catch {}
+  const newStep = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  function keepPlace() {
+    if (!routes.size) return;
+    places[step] = [scrollX, scrollY];
+    for (const old of Object.keys(places).slice(0, -100)) delete places[old];
+    try { sessionStorage.setItem(PLACES, JSON.stringify(places)); } catch {}
   }
-  addEventListener("popstate", routed);
+  function followHistory() {
+    if (step) return;
+    step = history.state?.platelix ?? newStep();
+    history.replaceState({ ...history.state, platelix: step }, "");
+    history.scrollRestoration = "manual";
+    addEventListener("pagehide", keepPlace);
+  }
+  // Content may still be loading, so keep trying until the page is long enough, for a few
+  // seconds at most, and give way the moment the person scrolls or does anything else.
+  function aim(place) {
+    const mine = ++aiming, until = performance.now() + 5000;
+    let id = "";
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch {}
+    if (!place && !id) { scrollTo(0, 0); return; }
+    const stop = () => { if (aiming === mine) aiming++; };
+    const signs = ["wheel", "touchstart", "keydown", "pointerdown"];
+    for (const s of signs) addEventListener(s, stop, { once: true, passive: true });
+    (function reach() {
+      if (aiming !== mine) return done();
+      let there;
+      if (place) { scrollTo(...place); there = Math.abs(scrollY - place[1]) < 2; }
+      else { const n = document.getElementById(id); n?.scrollIntoView(); there = !!n; }
+      if (there || performance.now() > until) return done();
+      requestAnimationFrame(reach);
+    })();
+    function done() { for (const s of signs) removeEventListener(s, stop); }
+  }
+
+  function go(address, replace) {
+    let to;
+    try { to = new URL(address, location.href); } catch { console.warn("Platelix: not an address, so ignored"); return; }
+    if (to.origin !== location.origin) { console.warn("Platelix: refused to leave the site from go()"); return; }
+    if (replace) {
+      if (to.href !== location.href) history.replaceState({ platelix: step }, "", to);
+      queueMicrotask(routed);
+      return;
+    }
+    keepPlace();
+    if (to.href !== location.href) {
+      step = newStep();
+      history.pushState({ platelix: step }, "", to);
+    }
+    queueMicrotask(() => { routed(); aim(); });
+  }
+  addEventListener("popstate", (e) => {
+    if (!routes.size) return;
+    keepPlace();
+    step = e.state?.platelix ?? newStep();
+    if (!e.state?.platelix) history.replaceState({ platelix: step }, "");
+    routed();
+    aim(places[step]);
+  });
   root.addEventListener("click", (e) => {
     const a = e.target.closest?.("a[data-platelix-link]");
-    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target) return;
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target || a.hasAttribute("download")) return;
     if (a.origin !== location.origin) return;
     e.preventDefault();
     go(a.href);
-    scrollTo(0, 0);
   });
 
   function deliver(scope, slot, text, status) {
@@ -317,7 +375,13 @@ export async function mount(root, source, { data = document.getElementById("plat
           const node = nodes[r.id];
           node.$tagged = true;
           routes.add(r);
-          queueMicrotask(() => { if (nodes[r.id] === node) send(r.id, r.scope, r.slot, location.pathname); });
+          const first = !step;
+          followHistory();
+          queueMicrotask(() => {
+            if (nodes[r.id] !== node) return;
+            send(r.id, r.scope, r.slot, here());
+            if (first && (places[step] || location.hash)) aim(places[step]);
+          });
           break;
         }
         case 19: {
@@ -328,6 +392,8 @@ export async function mount(root, source, { data = document.getElementById("plat
         }
         case 20: request(str(), str(), str(), str()); break;
         case 21: go(str()); break;
+        case 26: go(str(), true); break;
+        case 25: document.title = str(); break;
         case 22: {
           const ms = u32(), tag = str();
           clearTimeout(timers.get(tag));

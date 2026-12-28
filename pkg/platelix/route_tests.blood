@@ -6,7 +6,73 @@ test "paths match by segment" {
     assert match_path("/users", "/users/7") is .None
     assert match_path("/users/:id", "/posts/7") is .None
     assert (match_path("/users/:id/posts/:post", "/users/7/posts/a-b") ?? []).len() == 2
-    assert (match_path("/users/:id", "/users/7") ?? [])[0] == "7"
     assert (match_path("/users/:id", "/users/a%20b%2Fc") ?? [])[0] == "a b/c"
     assert match_path("/users/:id", "/users/%ff") is .None
+}
+
+test "a star matches the rest, even nothing" {
+    assert match_path("/settings/*", "/settings") is .Some(_)
+    assert match_path("/settings/*", "/settings/a/b") is .Some(_)
+    assert match_path("/settings/*", "/other") is .None
+    assert (match_path("/team/:id/*", "/team/9/members/2") ?? [])[0] == "9"
+}
+
+test "one query field changes and the others stay" {
+    assert with_query("/s", "q=old&page=2", "q", "a&b=c d") == "/s?q=a%26b%3Dc+d&page=2"
+    assert with_query("/s", "q=old&page=2", "q", "") == "/s?page=2"
+    assert with_query("/s", "", "q", "x") == "/s?q=x"
+    assert address("/login", "next", "/a?b=c&d") == "/login?next=%2Fa%3Fb%3Dc%26d"
+}
+
+struct Site { at: Route, builds: Signal<u64> }
+
+fn site(mut cx: Cx) -> Site { Site { at: cx.route("/settings/profile?q=x%20y"), builds: cx.signal(0) } }
+
+fn site_page(mut v: View<Site>) {
+    v.div { v =>
+        v.on_route { s, cx =>
+            if cx.input() == "/secret" { cx.redirect(address("/login", "next", cx.input())) } else { cx.arrive(mut s.at) }
+        }
+        v.page({ s, r => r.at(s.at, "/settings/*") }) { v =>
+            v.nav { v => v.text("frame") }
+            v.page({ s, r => r.at(s.at, "/settings/profile") }) { v => v.p { v => v.text("profile") } }
+            v.page({ s, r => r.at(s.at, "/settings/keys") }) { v => v.p { v => v.text("keys") } }
+        }
+        v.page({ s, r => r.at(s.at, "/item/:id") }) { v =>
+            v.h1 { v => v.show { s, r => r.param(s.at, "/item/:id", "id") } }
+        }
+        v.p { v => v.show { s, r => r.query(s.at, "q") } }
+    }
+}
+
+test "a server renders the page that was asked for" {
+    assert render_html(site, site_page) == "<div><nav>frame</nav><p>profile</p><p>x y</p></div>"
+}
+
+test "the frame stays while the page inside it changes" {
+    let v = View.new(site)
+    v.mount(site_page)
+    v.event(0, 0, 0, "/settings/keys\nq=x%20y", site_page)
+    // Only the inner page goes: its paragraph and the text in it are not the frame's.
+    assert tally(v.frame().view_of(), OP_REMOVE) == 1
+    assert tally(v.frame().view_of(), OP_OPEN) == 1
+}
+
+test "another value of a parameter is another page" {
+    let v = View.new(site)
+    v.mount(site_page)
+    v.event(0, 0, 0, "/item/1", site_page)
+    v.event(0, 0, 0, "/item/2", site_page)
+    assert tally(v.frame().view_of(), OP_OPEN) == 1
+    v.event(0, 0, 0, "/item/2\nq=z", site_page)
+    assert tally(v.frame().view_of(), OP_OPEN) == 0
+    assert tally(v.frame().view_of(), OP_SET_TEXT) == 1
+}
+
+test "a guard turns away without showing the page" {
+    let v = View.new(site)
+    v.mount(site_page)
+    v.event(0, 0, 0, "/secret", site_page)
+    assert v.state().at.path.value == "/settings/profile"
+    assert tally(v.frame().view_of(), OP_REPLACE) == 1
 }
