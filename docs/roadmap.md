@@ -24,7 +24,7 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.18 | Builds that are ready for any web host, apps in a folder, a size limit, a first lesson | Released. Not yet tried on the hosts themselves |
 | 0.19 | Trust: tests in Firefox, in Safari's engine and at phone sizes, checked links, a crash that becomes a failing test | The tests run for every change |
 | 0.20 | Review: what a change adds, on one page. Going back through what happened. From an element to its place in the code | A change by an agent can be judged without running it |
-| 0.21 | Agents: the running app as an agent sees it, `platelix upgrade`, an error code with a page for each message | We measure agents again, with new tasks |
+| 0.21 | Agents: every page in the states that people forget (empty, loading, failed, very long, on a phone) on one sheet, the running app as an agent sees it, `platelix upgrade`, an error code with a page for each message | We measure agents again, with new tasks |
 | 0.22 | Speed: parts of an app loaded when needed, images and fonts, an entry in the public js-framework-benchmark | Results are published by someone other than us |
 
 **1.0** follows when Blood itself promises compatibility, three apps by other people run on Platelix, and the API has gone two releases without a breaking change.
