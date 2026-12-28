@@ -11,9 +11,10 @@ const READ_ONLY = new Set(["state", "frame"]);
 const HEADER = new Set([".", ",", ":", "<", ">", "(", ")", "->", "[", "]"]);
 const KEYWORDS = new Set(["if", "else", "for", "while", "loop", "match", "let", "return", "break", "continue", "fn", "try", "catch", "provide", "assert", "fail", "in", "is", "defer"]);
 
-/** Tokens `{ t: "id" | "p" | "lit", v, line, end }`, and the lines marked `// platelix: fixed`. */
+/** Tokens `{ t: "id" | "p" | "lit", v, line, end }`, with `raw` for a literal, and the lines marked
+ *  `// platelix: fixed` and, as `free`, `// platelix: class`. */
 export function tokenize(src) {
-  const out = [], fixed = new Set();
+  const out = [], fixed = new Set(), free = new Set();
   let i = 0, line = 1;
   const step = (n) => { for (; n > 0; n--) if (src[i++] === "\n") line++; };
   // Past a string whose opening quote is at `i`. `${...}` can hold more strings and braces.
@@ -59,10 +60,12 @@ export function tokenize(src) {
     if (src.startsWith("//", i)) {
       const to = src.indexOf("\n", i), text = src.slice(i, to < 0 ? src.length : to);
       if (/^\/\/\s*platelix:\s*fixed\b/.test(text)) fixed.add(line);
+      if (/^\/\/\s*platelix:\s*class\b/.test(text)) free.add(line);
       step(text.length);
       continue;
     }
-    if (literal()) { out.push({ t: "lit", v: "", line: at, end: line }); continue; }
+    const begin = i;
+    if (literal()) { out.push({ t: "lit", v: "", raw: src.slice(begin, i), line: at, end: line }); continue; }
     const word = /^(?:r#)?[\p{L}_][\p{L}\p{N}_]*/u.exec(src.slice(i, i + 200)) ?? /^\d[\w.]*?(?=\.\.|\.\D|[^\w.]|$)/.exec(src.slice(i, i + 200));
     if (word) {
       out.push({ t: /^\d/.test(word[0]) ? "lit" : "id", v: word[0], line, end: line });
@@ -73,7 +76,7 @@ export function tokenize(src) {
     out.push({ t: "p", v, line, end: line });
     step(v.length);
   }
-  return { tokens: out, fixed };
+  return { tokens: out, fixed, free };
 }
 
 /** Which bracket closes each opening one. */

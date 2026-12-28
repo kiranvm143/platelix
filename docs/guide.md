@@ -281,6 +281,29 @@ v.input { v =>
 
 `examples/files` uses all of this, and `tests/files.mjs` has a server for it.
 
+## Styles
+
+Plain CSS, in a file beside the Blood file it belongs to:
+
+```
+app/card.blood      v.attr("class", "card")
+app/card.css        .card { padding: 1rem; }  .card h2 { margin: 0; }
+```
+
+The build joins these files into `/app.css`, which `index.html` loads. Names stay as you wrote them, and `platelix check` keeps files from getting in each other's way:
+
+| It refuses | |
+| --- | --- |
+| A class in Blood that no style sheet has | With the nearest name, if it looks like a slip |
+| A class in `card.css` that `card.blood` does not use | |
+| A class of `card.css` used in another file | Use the component, or move the class to `public/style.css` |
+| The same class in two such files | |
+| A rule in `card.css` without a class, such as `li { }` | It would apply to the whole app |
+
+`public/style.css` is for the whole page, and its classes may be used anywhere. So may those of `kit.css`, other style sheets in the project and a `<style>` in an HTML file. Unused classes there are not reported.
+
+The check reads names where they are written: `v.attr("class", "card wide")`, or a choice such as `if on { "open" } else { "" }`. In `"kind-${kind}"` it checks that some class starts so. A name that comes from elsewhere is not checked, but its text counts as used if it is in the file. When something other than CSS needs a class, put `// platelix: class` on the line above.
+
 ## Ready-made components
 
 A menu, a combobox, tabs, sortable headings and toasts, with the keys and roles of the [ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/). Dialogs are [below](#accessibility). An app that uses none of them does not carry their code. New projects have `public/kit.css` for their looks; change the values at its top, or replace it.

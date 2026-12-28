@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, watch } from "node:fs";
 import { readFile, realpath, rm, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
-import { check, compile, findApp, runtime } from "./project.mjs";
+import { check, compile, findApp, runtime, sheet } from "./project.mjs";
 
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -45,6 +45,9 @@ export async function dev(root, port, log = console.log) {
   function rebuild(code) {
     if (running) { again = again || code; return running; }
     return running = (async () => {
+      // Without this, a round with nothing to wait for would end before `running` is set, and
+      // leave it set for good.
+      await null;
       do {
         code = again ?? code;
         again = null;
@@ -88,6 +91,7 @@ export async function dev(root, port, log = console.log) {
         return;
       }
       if (!path.startsWith("/") || path.includes("\0") || path.includes("\\") || path.split("/").includes("..")) return send(400, "text/plain", "Bad path.");
+      if (path === "/app.css") return send(200, TYPES[".css"], await sheet(root));
       const file = await find(path);
       if (!file) return send(404, "text/plain", "Not found");
       const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
@@ -107,7 +111,7 @@ export async function dev(root, port, log = console.log) {
   let timer, code = false;
   const watchers = [["app", true], ["vendor", true], ["public", false]].filter(([d]) => existsSync(join(root, d))).map(([dir, isCode]) =>
     watch(join(root, dir), { recursive: true }, (_, name) => {
-      if (isCode && name && !/\.(blood|js)$/.test(name)) return;
+      if (isCode && name && !/\.(blood|js|css)$/.test(name)) return;
       code ||= isCode;
       clearTimeout(timer);
       timer = setTimeout(() => { const c = code; code = false; rebuild(c); }, 80);

@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { lint, signatures } from "./lint.mjs";
+import { beside, styles } from "./styles.mjs";
 
 export const home = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP = new Set(["node_modules", "dist", "target", "vendor"]);
@@ -59,14 +60,14 @@ export function blood(args, cwd) {
   });
 }
 
-/** Blood files of this workspace, not of another one nested in it. */
-async function sources(dir, list = [], top = true) {
+/** Files of one kind in this workspace, not of another one nested in it. */
+async function sources(dir, kind = ".blood", list = [], top = true) {
   if (!top && existsSync(join(dir, "workspace.blood"))) return list;
   for (const e of await readdir(dir, { withFileTypes: true })) {
     if (e.name.startsWith(".") || SKIP.has(e.name)) continue;
     const path = join(dir, e.name);
-    if (e.isDirectory()) await sources(path, list, false);
-    else if (e.isFile() && e.name.endsWith(".blood")) list.push(path);
+    if (e.isDirectory()) await sources(path, kind, list, false);
+    else if (e.isFile() && e.name.endsWith(kind)) list.push(path);
   }
   return list;
 }
@@ -76,7 +77,8 @@ async function sources(dir, list = [], top = true) {
  * Blood's own (such as `type_mismatch`), and `platelix_shape` for a view that can change its shape.
  */
 export async function findings(root) {
-  const files = await Promise.all((await sources(root)).map(async (path) => ({ path, text: await readFile(path, "utf8") })));
+  const read = async (kind) => Promise.all((await sources(root, kind)).map(async (path) => ({ path, text: await readFile(path, "utf8") })));
+  const [files, sheets, pages] = await Promise.all([read(".blood"), read(".css"), read(".html")]);
   const known = signatures(files);
   const shape = files.flatMap(({ path, text }) => lint(text, known).map((f) => {
     const cut = f.message.indexOf("shape can change. ") + 17;
@@ -84,7 +86,10 @@ export async function findings(root) {
       fix: `${f.message.slice(cut).trim()} If the condition can never change while the page is open, put // platelix: fixed on the line above.` };
   }));
   const types = await blood(["check", "--all-errors"], root);
-  return [...(types.ok ? [] : parse(types.out)), ...shape];
+  const vendor = join(root, "vendor", "platelix"), from = existsSync(vendor) ? vendor : join(home, "pkg", "platelix");
+  const framework = await Promise.all((await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).map((f) => readFile(join(from, f), "utf8")));
+  const own = files.filter((f) => !/^\s*namespace platelix\b/m.test(f.text));
+  return [...(types.ok ? [] : parse(types.out)), ...shape, ...styles(root, { bloods: own, sheets, pages, framework })];
 }
 
 /** Blood's report, one finding for each error. What cannot be read is passed on whole. */
@@ -154,12 +159,18 @@ export function runtime(root) {
   return existsSync(own) ? own : join(home, "js", "platelix.js");
 }
 
+/** The style sheets that sit beside Blood files, joined into one. */
+export async function sheet(root) {
+  const bloods = new Set(await sources(root)), all = (await sources(root, ".css")).filter((p) => beside(p, bloods)).sort();
+  return (await Promise.all(all.map(async (p) => `/* ${relative(root, p)} */\n${(await readFile(p, "utf8")).trim()}\n`))).join("\n");
+}
+
 const MADE = ["app.wasm", "platelix.js"];
 
 /** Write a folder any web server can host. */
 export async function build(root) {
   const entry = findApp(root), pub = join(root, "public"), dist = join(root, "dist"), next = join(root, ".platelix", "dist");
-  for (const name of MADE) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
+  for (const name of [...MADE, "app.css"]) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
   if (existsSync(dist)) {
     const inside = await readdir(dist);
     if (inside.length && !MADE.every((n) => inside.includes(n))) throw new Stop("dist/ holds files this command did not put there. Move them away first.");
@@ -169,6 +180,7 @@ export async function build(root) {
   await rm(next, { recursive: true, force: true });
   await cp(pub, next, { recursive: true, dereference: true });
   await cp(runtime(root), join(next, "platelix.js"));
+  await writeFile(join(next, "app.css"), await sheet(root));
   const failed = await compile(root, entry, join(next, "app.wasm"));
   if (failed) throw new Stop(failed);
   await rm(dist, { recursive: true, force: true });
@@ -195,6 +207,7 @@ export async function create(name, parent = process.cwd()) {
     "app/package.blood": PACKAGE(name),
     [`app/${name}.blood`]: APP(name),
     [`app/${name}_tests.blood`]: TEST(name),
+    [`app/${name}.css`]: SHEET,
     "app/exports.blood": exports.replace(/^namespace todo$/m, `namespace ${name}`),
     "public/index.html": PAGE(name),
     "public/start.js": START,
@@ -248,6 +261,7 @@ pub fn app(mut v: platelix.View<State>) {
         v.h1 { v => v.text("${name}") }
         v.button { v =>
             v.attr("type", "button")
+            v.attr("class", "count")
             v.on_click { s, cx => cx.update(mut s.count) { n => n += 1 } }
             v.show { s, r => "Clicked \${r.get(s.count)} times" }
         }
@@ -263,6 +277,7 @@ const PAGE = (name) => `<!doctype html>
   <title>${name}</title>
   <link rel="stylesheet" href="/kit.css">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/app.css">
 </head>
 <body>
   <div id="app"></div>
@@ -274,6 +289,9 @@ const PAGE = (name) => `<!doctype html>
 // A file of its own, so the page works under a policy that forbids inline scripts.
 const START = `import { mount } from "/platelix.js";
 await mount(document.getElementById("app"), "/app.wasm");
+`;
+
+const SHEET = `.count { font-variant-numeric: tabular-nums; }
 `;
 
 const STYLE = `:root { color-scheme: light dark; }
@@ -301,7 +319,7 @@ A web app in Blood with Platelix.
 - \`platelix build\` writes \`dist/\`, ready for any web server. If the app has pages, have the server answer unknown paths with \`index.html\`.
 - Have the server send this header too: \`Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'\`.
 
-The app is \`app/${name}.blood\`. **\`PLATELIX.md\` explains the framework**: the rules, and complete apps to copy from. \`PLATELIX-API.md\` lists every function. Files in \`public/\` are served as they are.
+The app is \`app/${name}.blood\`. **\`PLATELIX.md\` explains the framework**: the rules, and complete apps to copy from. \`PLATELIX-API.md\` lists every function. Styles for one Blood file go in a \`.css\` file of the same name beside it, and \`platelix check\` compares the class names. Styles for the whole page go in \`public/style.css\`. Files in \`public/\` are served as they are.
 `;
 
 const AGENTS = (name) => `# For coding agents

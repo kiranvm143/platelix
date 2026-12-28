@@ -1,5 +1,17 @@
 # Release notes
 
+## 0.11.0
+
+Styles that are checked. Nothing new runs in the browser.
+
+- **CSS beside the code.** `app/card.css` belongs to `app/card.blood`. The build joins such files into `/app.css`, and the dev server reloads when one changes.
+- **`platelix check` compares class names.** It refuses a class that no style sheet has, one that is never used, one that belongs to another file, the same one in two files, and a rule that would apply to the whole app. For a slip it names the nearest class.
+- Names stay as they are written, so there is nothing to undo in the browser's inspector.
+
+Changed: a project that already sets a class for which there is no CSS now fails the check. Add the CSS, or put `// platelix: class` on the line above. Style sheets elsewhere in the project, and `<style>` in HTML files, count.
+
+Fixed: after a file in `public/` changed, `platelix dev` stopped rebuilding until it was restarted. This was there from 0.2.
+
 ## 0.10.0
 
 Motion, nearly all of it in CSS.

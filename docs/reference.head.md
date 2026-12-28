@@ -77,6 +77,7 @@ v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toa
 cx.toast(mut s.toasts, "Saved")                                                              // in any handler
 ```
 
+- **Styles.** Put the CSS for `app/card.blood` in `app/card.css`; it is loaded by itself. Each class in it must be used in `card.blood` and nowhere else, and `platelix check` says so if one is misspelt, unused or borrowed. Start each rule with a class. What the whole page shares goes in `public/style.css`. Write class names out: `if on { "card open" } else { "card" }`, or `"kind-${kind}"`. For a class that has no CSS, put `// platelix: class` on the line above. There is no way to write inline styles that a strict content policy allows, so set a class.
 - **Motion.** `v.animate()` on the outermost element of a row or a `when` fades it in and out. `v.animate_moves()` on the parent of an `each` slides its rows. Dialogs and toasts do this already. Tests take a part that is leaving as gone.
 - **Long lists.** With more than a few hundred rows, let only the visible ones exist. Rows may differ in height:
 

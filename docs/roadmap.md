@@ -14,7 +14,7 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.8 | Component kit: dialog, menu, tabs, combobox, table, toast | Released. The table part is sortable headings |
 | 0.9 | Large lists: only the visible rows exist | Released. No gaps, and at most 1 late frame in 200 with the processor slowed four times (`tests/log.mjs`) |
 | 0.10 | Motion: enter, leave and move transitions | Released |
-| 0.11 | Styles: scoped CSS checked at build time | An unused or misspelt class fails the build |
+| 0.11 | Styles: scoped CSS checked at build time | Released |
 | 0.12 | Streaming: the server sends slow parts later | First content does not wait for the slowest query |
 | 0.13 | Tools: inspector for signals and what they refresh | You can see why a binding ran |
 | 0.14 | Offline: saved state, installable apps | The to-do example works without a connection |

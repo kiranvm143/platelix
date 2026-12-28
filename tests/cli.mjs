@@ -8,6 +8,7 @@ import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { lint, signatures } from "../cli/lint.mjs";
+import { styles } from "../cli/styles.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const repo = fileURLToPath(new URL("..", import.meta.url));
 
@@ -53,6 +54,40 @@ for (const app of ["todo", "shop", "signup", "pages", "ranking", "kit", "log", "
 for (const [name, body] of Object.entries(good)) assert.deepEqual(lint(view(body), known), [], name);
 for (const [name, [body, lines]] of Object.entries(bad)) assert.deepEqual(lint(view(body), known).map((f) => f.line), lines, name);
 console.log(`ok: lint, ${Object.keys(good).length} good and ${Object.keys(bad).length} bad cases`);
+
+// --- class names ---
+const styled = (blood, css, { global = "", page = "", card = "", cardCss = "" } = {}) => styles("/p", {
+  bloods: [{ path: "/p/app/a.blood", text: `namespace a\nfn f(mut v: platelix.View<S>) {\n${blood}\n}` }, { path: "/p/app/card.blood", text: `namespace a\n${card}` }],
+  sheets: [{ path: "/p/app/a.css", text: css }, { path: "/p/app/card.css", text: cardCss }, { path: "/p/public/style.css", text: global }],
+  pages: [{ path: "/p/public/index.html", text: `<link href="/app.css"><style>${page}</style>` }],
+  framework: [`v.attr("class", "field combobox")`],
+}).map((f) => `${f.code.slice(9)}:${f.file.split("/").pop()}:${f.line}`);
+const plainly = {
+  "literals": [`v.attr("class", "a  b")\nv.class("c")`, `.a {} .b:hover, .c > .a::before {}`],
+  "a choice": [`v.bind("class") { s, r => if r.get(s.x) == "z" { "a" } else { "" } }\nv.bind_opt("class") { s, r => if ok(s, "q") { .Some("b") } else { .None } }`, `.a {} .b {}`],
+  "a match": [`v.bind("class") { s, _ => match s.kind { .One => "a", .Two(x) => { "b" } } }`, `.a {} .b {}`],
+  "a name that is put together": ["v.bind(\"class\") { s, r => \"tag kind-${r.get(s.kind)} ${s.size}-wide\" }", `.tag {} .kind-new {} .kind-old {} .very-wide {}`],
+  "a name from a function": [`v.attr("class", tone(x))\n}\nfn tone(x: u64) -> str {\nif x > 1 { "hot" } else { "cold" }`, `.hot {} .cold {}`],
+  "nested, at-rules, comments and strings": [`v.attr("class", "a b")`, `/* .no { } */ @media (width > 40rem) { .a { color: red; &:hover { opacity: .5 } .b { transition: opacity .18s } } }\n@keyframes spin { 50.5% { rotate: 1turn } }\n@font-face { src: url("x.woff2") }\n.a::after { content: ".no { }"; }`],
+  "the framework's, and the page's": [`v.attr("class", "field wide a")`, `.a .field { margin: 0 } .a.wide {}`, { global: `.wide {}` }],
+  "a style in the page itself": [`v.attr("class", "old")`, ``, { page: `.old {}` }],
+  "escaped, and other alphabets": [`v.attr("class", "w-1/2 बटन")`, `.w-1\\/2 {} .बटन {}`],
+  "the escape": [`// platelix: class\nv.attr("class", "hook")\nv.attr("class", "hook2") // platelix: class`, ``],
+  "not a class": [`v.attr("id", "zip")\nv.text("zap")\ns.class("zop".len())`, ``],
+  "two files, each with its own": [`v.attr("class", "a")`, `.a {}`, { card: `v.attr("class", "card")`, cardCss: `.card {}` }],
+};
+const badly = {
+  "misspelt": [`v.p {\n v.attr("class", "titel")\n}`, `.title {}\n.titel2 {}`, ["class_unused:a.css:1", "class_unused:a.css:2", "class_unknown:a.blood:4"]],
+  "misspelt in a choice": [`v.bind("class") { s, r => if x { "dnoe" } else { "" } }`, ``, ["class_unknown:a.blood:3"]],
+  "unused, in a nested rule": [`v.attr("class", "a")`, `.a {\n  .b { color: red }\n}`, ["class_unused:a.css:2"]],
+  "another file's": [`v.attr("class", "card")`, ``, ["class_elsewhere:a.blood:3"], { card: `v.attr("class", "card")`, cardCss: `.card {}` }],
+  "the same in two files": [`v.attr("class", "x")`, `.x {}`, ["class_twice:card.css:1"], { card: `v.attr("class", "x")`, cardCss: `.x {}` }],
+  "for the whole page": [`v.attr("class", "a")`, `@import "x.css";\n.a, li {}\nbody { margin: 0 }`, ["style_global:a.css:1", "style_global:a.css:2", "style_global:a.css:3"]],
+  "no such start": ["v.attr(\"class\", \"kind-${x}\")", `.sort-a {}`, ["class_unused:a.css:1", "class_unknown:a.blood:3"]],
+};
+for (const [name, [blood, css, more]] of Object.entries(plainly)) assert.deepEqual(styled(blood, css, more), [], name);
+for (const [name, [blood, css, want, more]] of Object.entries(badly)) assert.deepEqual(styled(blood, css, more).sort(), want.sort(), name);
+console.log(`ok: class names, ${Object.keys(plainly).length} good and ${Object.keys(badly).length} bad cases`);
 
 // --- the package, installed somewhere else ---
 const base = mkdtempSync(join(tmpdir(), "platelix-cli-"));
@@ -132,6 +167,10 @@ try {
   assert.equal(await alert.count(), 0);
   writeFileSync(join(root, "public", "style.css"), "button { color: rgb(1, 2, 3) }");
   await until("the new style", () => button.evaluate((b) => getComputedStyle(b).color === "rgb(1, 2, 3)").catch(() => false));
+  // A style beside the code arrives too.
+  const own = app.replace(".blood", ".css");
+  writeFileSync(own, `${readFileSync(own, "utf8")}.count { letter-spacing: 7px; }\n`);
+  await until("the app's own style", () => button.evaluate((b) => getComputedStyle(b).letterSpacing === "7px").catch(() => false));
   assert.deepEqual(errors, []);
   server.kill();
 
@@ -160,6 +199,16 @@ try {
   writeFileSync(source, sound);
   assert.equal(run(root, "check", "--json").out.replace(/\s/g, ""), `{"ok":true,"findings":[]}`);
 
+  // --- styles ---
+  const sheet = source.replace(".blood", ".css"), looks = readFileSync(sheet, "utf8");
+  writeFileSync(sheet, looks.replaceAll(".count", ".cuont"));
+  const wrongClass = JSON.parse(run(root, "check", "--json").out).findings;
+  assert.deepEqual(wrongClass.map((f) => f.code).sort(), ["platelix_class_unknown", "platelix_class_unused"]);
+  assert.match(wrongClass.find((f) => f.code === "platelix_class_unknown").message, /Did you mean \.cuont\?/);
+  assert.match(run(root, "build").out, /platelix_class_unused/);
+  writeFileSync(sheet, `${looks}.count { color: rgb(4, 5, 6); }\n`);
+  assert.equal(run(root, "check").out, "ok\n");
+
   // --- tests, without a browser ---
   const spec = source.replace(".blood", "_tests.blood");
   const label = /"(Clicked|Tapped) /.exec(sound)[1];
@@ -176,7 +225,7 @@ try {
   rmSync(join(root, "public", "leak.txt"));
   assert.ok(run(root, "build").ok);
   assert.ok(run(root, "build").ok, "a second build replaces the first");
-  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.wasm", "index.html", "kit.css", "platelix.js", "start.js", "style.css"]);
+  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.css", "app.wasm", "index.html", "kit.css", "platelix.js", "start.js", "style.css"]);
   dist = http.createServer((q, r) => {
     const name = q.url === "/" ? "index.html" : q.url.slice(1), file = join(root, "dist", name);
     if (!readdirSync(join(root, "dist")).includes(name)) return r.writeHead(404).end();

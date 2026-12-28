@@ -50,6 +50,7 @@ pub fn app(mut v: platelix.View<State>) {
             v.when({ s, r => r.get(s.open) }) { v => v.text("o$a") }
             v.each({ s, r => if a % 2 == 0 { r.get(s.inner) } else { [] } }) { v, b =>
                 v.el("b") { v =>
+                    // platelix: class (tests/stress.mjs reads it)
                     v.bind("class") { s, r => if r.get(s.picked) == a * 100 + b { "on" } else { "" } }
                     v.text("$a.$b")
                     v.on_click { s, cx => cx.set(mut s.picked, a * 100 + b) }
