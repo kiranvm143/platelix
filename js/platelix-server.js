@@ -293,10 +293,12 @@ const pairs = (all) => join(number(all.length), ...all.map(([k, v]) => strings(k
  * `platelix_web`. What it returns is what a Cloudflare Worker exports: `{ fetch(request, env) }`.
  *
  * - `settings`: the names in `env` that the handler may read. All others stay here.
+ * - `services`: the names in `env` that the handler may ask as `service://NAME/path`: a Cloudflare
+ *   service binding, or anything else with `fetch(request)`, such as your own way to a database.
  * - `files(request, env)`: answers with a static file; by default from `env.ASSETS`.
  * - `most`: bytes of a request's body, and of what another server answers.
  */
-export function worker(module, { settings = [], files = (request, env) => env?.ASSETS?.fetch(request), most = 1_000_000, log = console.error } = {}) {
+export function worker(module, { settings = [], services = [], files = (request, env) => env?.ASSETS?.fetch(request), most = 1_000_000, log = console.error } = {}) {
   let it;
   function call(raw) {
     it ??= open(module);
@@ -322,10 +324,12 @@ export function worker(module, { settings = [], files = (request, env) => env?.A
     a.body = r.rest();
     return a;
   }
-  async function other({ method, url, body: text, headers }) {
+  async function other({ method, url, body: text, headers }, env) {
     try {
-      const plain = method === "GET" || method === "HEAD";
-      const res = await fetch(url, { method, body: plain ? undefined : text, headers: headers.map((h) => { const at = h.indexOf(":"); return [h.slice(0, at).trim(), h.slice(at + 1).trim()]; }), signal: AbortSignal.timeout(10_000) });
+      const plain = method === "GET" || method === "HEAD", mine = /^service:\/\/(\w+)(\/.*)$/.exec(url);
+      if (mine && !services.includes(mine[1])) throw new Error(`"${mine[1]}" is not one of the services`);
+      const to = mine ? (_, init) => env[mine[1]].fetch(new Request(`https://${mine[1].toLowerCase()}${mine[2]}`, init)) : fetch;
+      const res = await to(url, { method, body: plain ? undefined : text, headers: headers.map((h) => { const at = h.indexOf(":"); return [h.slice(0, at).trim(), h.slice(at + 1).trim()]; }), signal: AbortSignal.timeout(10_000) });
       const raw = await body(res, most);
       return raw ? { status: res.status, headers: [...res.headers], body: raw } : { status: 0, headers: [], body: "The answer was too long." };
     } catch (e) { return { status: 0, headers: [], body: e.message }; }
@@ -342,7 +346,7 @@ export function worker(module, { settings = [], files = (request, env) => env?.A
       let a = ask(first, step, none);
       for (let turns = 0; a.kind === "q"; turns++) {
         if (turns === 20 || a.asks.length > 20) throw new Error("the handler asks other servers without end");
-        const got = await Promise.all(a.asks.map(other));
+        const got = await Promise.all(a.asks.map((q) => other(q, env)));
         got.fixed = none.fixed;
         a = ask(first, a.step, got);
       }

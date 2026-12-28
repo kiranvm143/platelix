@@ -84,6 +84,7 @@ Most Platelix apps will be written by agents and reviewed by people. So a new pr
 - [Cleaned HTML](docs/guide.md#html-from-text) from other people
 - [Small apps on a plain page](docs/guide.md#islands), each started when it is wanted
 - [Whole apps on your server](docs/guide.md#apps-that-run-on-the-server), one for each visitor, and [Cloudflare Workers](docs/guide.md#cloudflare-workers)
+- [Server functions](docs/guide.md#server-functions): a page calls code on your server, and the compiler checks both sides
 - SVG
 - Pages rendered on a server and taken over by the browser as they stand, with [slow answers following the page](docs/guide.md#slow-answers-later)
 - Components with their own state, and derived values

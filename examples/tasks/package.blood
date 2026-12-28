@@ -1,0 +1,10 @@
+/// Tasks behind a sign-in, kept by functions that run on the server.
+Package {
+    name: "tasks"
+    src: "."
+    entry: "tasks.root"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "tasks_api", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

@@ -1,0 +1,144 @@
+namespace platelix
+
+// The server's half of call.blood. It starts from a `WebRequest`, so only a server can use it.
+
+/// What a server function answers.
+pub struct Outcome<A> { priv web: WebAnswer }
+
+/// It is done, and this is what it gives back. All of it reaches the browser.
+pub fn Outcome.done<A: std.Json>(a: A) -> Outcome<A> { Outcome<A> { web: WebAnswer.json(200, std.json.encode(a)) } }
+
+/// It was not done, and why. The page gets `.Refused(no)`.
+pub fn Outcome.refuse<A>(no: Refusal) -> Outcome<A> { Outcome<A> { web: WebAnswer.json(REFUSED, std.json.encode(no)) } }
+
+/// Something is wrong here that is not for the person to know. The page gets `.Failed` and no reason.
+pub fn Outcome.fail<A>() -> Outcome<A> { Outcome<A> { web: call_closed(500) } }
+
+/// Ask other servers first, as [[WebAnswer.ask]] does. The whole handler is called again with their answers.
+pub fn Outcome.ask<A>(move requests: Vec<Request>, step: str) -> Outcome<A> { Outcome<A> { web: WebAnswer.ask(move requests, step) } }
+
+/// Add a header to the answer, such as `set-cookie` when someone signs in.
+pub fn Outcome.header<A>(move a: Outcome<A>, name: str, value: str) -> Outcome<A> { Outcome<A> { web: (move a.web).header(name, value) } }
+
+/// The calls that a request can be. Only what is named with [[Calls.on]] can be called.
+pub struct Calls {
+    priv method: str
+    priv name: str
+    priv given: str
+    /// Why it cannot be answered, or 0.
+    priv wrong: u32
+    priv web: Option<WebAnswer>
+}
+
+/// Is this a call from [[Cx.call]]? Then answer it with [[WebRequest.calls]].
+pub fn WebRequest.is_call(r: WebRequest) -> bool { r.path.starts_with(CALL_PATH) }
+
+/// Take the call, of at most `most` bytes, and offer functions for it:
+///
+/// `let c = req.calls(10_000)`
+/// `c.on(tasks_api.add()) { task => add(req, task) }`
+/// `c.answer()`
+///
+/// A call from another site is refused here, before anything is read from it.
+pub fn WebRequest.calls(r: WebRequest, most: u64) -> Calls {
+    let c = Calls { method: r.method.clone(), name: "", given: "", wrong: 0, web: .None }
+    if !r.is_call() {
+        c.wrong = 404
+        return c
+    }
+    c.name = r.path[CALL_PATH.len()..].clone()
+    let site = r.header("sec-fetch-site")
+    // A browser that is too old to say where a GET comes from sends no origin with it either.
+    let ours = if r.method == "GET" { site.is_empty() || site == "same-origin" } else { same_origin(site, r.header("origin"), r.header("host")) }
+    if !ours {
+        c.wrong = 403
+        return c
+    }
+    if r.query.len() > most || r.body.len() > most {
+        c.wrong = 413
+        return c
+    }
+    if r.method == "GET" {
+        if r.query.is_empty() { c.given = "{}" } else { 
+            let q: Option<str> = try std.url.query_param(r.query, "q")
+            match move q { .Some(q) => { c.given = move q }, .None => { c.wrong = 400 } }
+        }
+    } else { c.given = r.text() }
+    c
+}
+
+/// Offer `f`. `run` gets what it was called with, whose types are right and whose values are still
+/// to be checked, as anyone can write a request by hand. Who is asking is not in there: find it
+/// from the request's cookie, and check in every function that they may.
+pub fn Calls.on<Q: std.Json, A>(mut c: Calls, f: ServerFn<Q, A>, run: (Q) -> Outcome<A>) {
+    if c.wrong != 0 || c.web.is_some() || c.name != f.name() { return }
+    if c.method != (if f is .Read(_) { "GET" } else { "POST" }) { return }
+    match try std.json.decode<Q>(c.given) {
+        .Ok(q) => {
+            let done = run(q)
+            c.web = .Some(move done.web)
+        }
+        .Err(_) => { c.wrong = 400 }
+    }
+}
+
+/// The answer, whatever became of the call. No cache keeps it. A call that is not offered is a 404,
+/// and nothing says why another one failed.
+pub fn Calls.answer(move c: Calls) -> WebAnswer {
+    match move c.web {
+        .Some(a) => call_headers(move a),
+        .None => call_closed(if c.wrong == 0 { 404 } else { c.wrong }),
+    }
+}
+
+fn call_closed(status: u32) -> WebAnswer { call_headers(WebAnswer.json(status, "{}")) }
+
+fn call_headers(move a: WebAnswer) -> WebAnswer {
+    (move a).header("cache-control", "private, no-store").header("x-content-type-options", "nosniff").header("cross-origin-resource-policy", "same-origin")
+}
+
+/// What became of a form that was sent before JavaScript had arrived.
+pub enum FormCall {
+    /// Send this.
+    Answer(WebAnswer),
+    /// The app has refused it. Show the page again with this data and status 422.
+    Again(str),
+}
+
+/// Have a form that a browser sent by itself do what it does with JavaScript: the app `init` and
+/// `app` is filled in with it, its checks decide, and the call that it makes goes to `calls`, the
+/// same handler that answers [[Cx.call]]. After that the browser goes where the app went, or to
+/// `next`. `data` is what the page was made with.
+///
+/// The form has `method` "post", its own address as `action`, and a `name` on each input.
+pub fn WebRequest.form_call<S: std.Storable>(
+    r: WebRequest, most: u64, init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), next: str, calls: (WebRequest) -> WebAnswer,
+) -> FormCall {
+    let .Some(form) = r.form(most) else { return .Answer(WebAnswer.html(403, "This form cannot be taken.")) }
+    let visit = Visit.open(init, data, app)
+    if !visit.post(r.path, form) { return .Answer(WebAnswer.html(404, "There is no such form.")) }
+    let cookies: Vec<(str, str)> = []
+    if visit.request() is .Some(ask) {
+        let a = calls(web_call_of(r, ask))
+        if a.kind != 'a' { return .Answer(move a) }
+        for (n, v) in a.headers { if n == "set-cookie" { cookies.push((n.clone(), v.clone())) } }
+        visit.answer(a.status, std.text.from_utf8_lossy(a.body.view_of()))
+        if a.status >= 200 && a.status < 300 {
+            let on = WebAnswer.redirect(303, visit.redirect() ?? next)
+            for (n, v) in cookies { on = (move on).header(n, v) }
+            return .Answer(move on)
+        }
+    }
+    .Again(visit.data(r.path))
+}
+
+/// The request that the app would have sent from a browser.
+fn web_call_of(r: WebRequest, ask: Request) -> WebRequest {
+    let cut = ask.url.find("?") ?? ask.url.len()
+    let body = std.bytes.Bytes.new()
+    body.push_str(ask.body)
+    WebRequest {
+        method: ask.method.clone(), path: ask.url[..cut].clone(), query: ask.url[std.num.min(cut + 1, ask.url.len())..].clone(), headers: r.headers.clone(), body: move body,
+        settings: r.settings.clone(), now: r.now, random: r.random.clone(), step: r.step.clone(), answers: [WebReply { status: a.status, headers: a.headers.clone(), body: a.body.clone() } for a in r.answers],
+    }
+}

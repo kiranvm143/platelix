@@ -1,12 +1,13 @@
 // The development server: build, serve, watch, reload.
 import http from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, watch } from "node:fs";
-import { readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { PAGE_SCRIPT, inspected, notebook, openRuntime, watchable } from "./inspect.mjs";
 import { REMOVER } from "./offline.mjs";
-import { BROWSER, PARTS, check, findApp, offlineRuntime, pages, runtime, sheet } from "./project.mjs";
+import { BROWSER, PARTS, check, compile, findApp, findServer, folders, offlineRuntime, pages, runtime, sheet } from "./project.mjs";
 import { fileOf } from "./site.mjs";
 
 const TYPES = {
@@ -34,12 +35,35 @@ function client(shown) {
   };
 }
 
+// What `dev` answers itself, also when the project has a server half.
+const OURS = /^\/(?:__platelix\/|(?:app\.wasm|app\.css|sw\.js|offline\.js|platelix(?:-\w+)?\.js)(?:\?|$))/;
+
+/** The package in server/, built and running, with `env` from server/dev.mjs. What that file made stays until it changes. */
+async function serverHalf(root, old, log, file) {
+  const it = findServer(root);
+  if (!it) return null;
+  const dir = join(root, ".platelix", "server"), wasm = join(dir, "worker.wasm"), script = join(root, "server", "dev.mjs");
+  const wrong = await compile(root, it.entry, wasm);
+  if (wrong) throw new Error(wrong);
+  // A copy, as the project's own .js files need not be modules to Node.
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "platelix-server.mjs"), await readFile(runtime(root, "platelix-server.js")));
+  const { worker, forNode } = await import(pathToFileURL(join(dir, "platelix-server.mjs")));
+  const when = existsSync(script) ? (await stat(script)).mtimeMs : 0;
+  const env = old?.when === when ? old.env : when ? (await import(`${pathToFileURL(script)}?${when}`)).default ?? {} : {};
+  const names = (kind) => Object.keys(env).filter((k) => kind(env[k]));
+  const site = worker(await WebAssembly.compile(await readFile(wasm)), {
+    settings: names((v) => typeof v === "string"), services: names((v) => typeof v?.fetch === "function"), files: (request) => file(new URL(request.url).pathname), log,
+  });
+  return { when, env, node: forNode, fetch: (request) => site.fetch(request, env) };
+}
+
 export async function dev(root, port, log = console.log) {
   const entry = findApp(root), pub = await realpath(join(root, "public"));
   const wasm = join(root, ".platelix", "app.wasm");
   await rm(wasm, { force: true });
   const boot = randomUUID(), open = new Set(), key = randomUUID(), book = notebook(key);
-  let version = 0, error = "", good = false, site = null;
+  let version = 0, error = "", good = false, site = null, half = null;
   const state = () => `data: ${JSON.stringify({ id: `${boot}-${version}`, error })}\n\n`;
   const tell = () => { for (const res of open) res.write(state()); };
 
@@ -57,7 +81,8 @@ export async function dev(root, port, log = console.log) {
         if (code) {
           const t = performance.now();
           try { error = await check(root) || await inspected(root, entry, wasm, log);
-            if (!error) site = await pages(root, entry, pub); } catch (e) { error = e.message; }
+            if (!error) site = await pages(root, entry, pub);
+            if (!error) half = await serverHalf(root, half, log, (path) => given(path)); } catch (e) { error = e.message; }
           if (error) { log(`\n${error}\n\n${good ? "Still showing the last version that worked." : "Waiting for a fix."}`); tell(); continue; }
           good = true;
           for (const note of site?.notes ?? []) log(note);
@@ -81,6 +106,30 @@ export async function dev(root, port, log = console.log) {
     return real === pub || !extname(path) ? join(pub, "index.html") : null;
   }
 
+  /** A file for the server half's `WebAnswer.file`, as the real host would find it. */
+  async function given(path) {
+    let file = null;
+    try { file = await find(decodeURIComponent(path)); } catch {}
+    if (!file || (file === join(pub, "index.html") && !["/", "/index.html"].includes(path))) return new Response("Not found", { status: 404 });
+    return new Response(await readFile(file), { headers: { "content-type": TYPES[extname(file).toLowerCase()] ?? "application/octet-stream" } });
+  }
+
+  /** What the server half answers. In a page it adds what `dev` needs, and allows just that in the page's policy. */
+  async function served(request) {
+    const res = await half.fetch(request);
+    if (!/^text\/html/.test(res.headers.get("content-type") ?? "")) return res;
+    const html = whole(await res.text()), headers = new Headers(res.headers), policy = headers.get("content-security-policy");
+    if (policy) headers.set("content-security-policy", policy.replace(/script-src/, `script-src 'sha256-${createHash("sha256").update(script()).digest("base64")}'`));
+    headers.delete("content-length");
+    return new Response(request.method === "HEAD" ? null : html, { status: res.status, headers });
+  }
+
+  const script = () => `(${client})(${JSON.stringify(`${boot}-${version}`)})`;
+  const whole = (html) => {
+    const add = `<script>${script()}</script>`, page = watchable(html, key), at = page.search(/<\/body>/i);
+    return at < 0 ? page + add : page.slice(0, at) + add + page.slice(at);
+  };
+
   /** The page that a build would write for this address. */
   async function ready(path) {
     if (!site) return null;
@@ -93,15 +142,12 @@ export async function dev(root, port, log = console.log) {
   const server = http.createServer(async (req, res) => {
     const send = (code, type, body) => res.writeHead(code, { "content-type": type, "cache-control": "no-store", "x-content-type-options": "nosniff" })
       .end(req.method === "HEAD" ? undefined : body);
-    const give = (code, html) => {
-      const script = `<script>(${client})(${JSON.stringify(`${boot}-${version}`)})</script>`;
-      const page = watchable(html, key), at = page.search(/<\/body>/i);
-      send(code, TYPES[".html"], at < 0 ? page + script : page.slice(0, at) + script + page.slice(at));
-    };
+    const give = (code, html) => send(code, TYPES[".html"], whole(html));
     try {
       // Another site can point its own name at this machine; only answer to the local ones.
       if (!LOCAL.has((req.headers.host ?? "").replace(/:\d+$/, ""))) return send(403, "text/plain", "Open this server as localhost.");
       if (req.method === "POST" && req.url === "/__platelix/why") return book.take(req, res, server.address().port);
+      if (half && !OURS.test(req.url)) return await half.node(served)(req, res);
       if (req.method !== "GET" && req.method !== "HEAD") return send(405, "text/plain", "Only GET works here.");
       const path = decodeURIComponent(req.url.split(/[?#]/)[0]);
       if (path === "/__platelix/events") {
@@ -135,9 +181,9 @@ export async function dev(root, port, log = console.log) {
   log("Alt+Shift+P on the page opens the inspector. /__platelix/why has the same as JSON.");
 
   let timer, code = false;
-  const watchers = [["app", true], ["vendor", true], ["public", false]].filter(([d]) => existsSync(join(root, d))).map(([dir, isCode]) =>
+  const watchers = [...new Set(["app", ...folders(root), "vendor"])].map((d) => [d, true]).concat([["public", false]]).filter(([d]) => existsSync(join(root, d))).map(([dir, isCode]) =>
     watch(join(root, dir), { recursive: true }, (_, name) => {
-      if (isCode && name && !/\.(blood|js|css|json)$/.test(name)) return;
+      if (isCode && name && !/\.(blood|m?js|css|json)$/.test(name)) return;
       code ||= isCode;
       clearTimeout(timer);
       timer = setTimeout(() => { const c = code; code = false; rebuild(c); }, 80);

@@ -299,11 +299,11 @@ try {
   await game.scrollIntoViewIfNeeded();
   await until(async () => Number(/missed (\d+)/.exec(await page.getByRole("status").textContent())[1]) > 0 || Number(/Caught (\d+)/.exec(await page.getByRole("status").textContent())[1]) > 0, "a star arrives");
   await until(async () => Math.max(...await page.evaluate(() => loud())) > 0.02, "and is heard");
-  // Follow the stars with the pointer until one is caught.
+  // Sweep until one is caught, at places that never repeat, so that no rhythm of the stars can always miss.
   const g = await game.boundingBox();
   await page.mouse.move(g.x + 20, g.y + 20);
   await page.mouse.down();
-  for (let i = 0; i < 40 && !/Caught [1-9]/.test(await page.getByRole("status").textContent()); i++) { await page.mouse.move(g.x + (i % 8 + 0.5) * g.width / 8, g.y + g.height - 5, { steps: 3 }); await page.waitForTimeout(120); }
+  for (let i = 0; i < 300 && !/Caught [1-9]/.test(await page.getByRole("status").textContent()); i++) { await page.mouse.move(g.x + 5 + (i * 0.618034 % 1) * (g.width - 10), g.y + g.height - 5, { steps: 3 }); await page.waitForTimeout(120); }
   await page.mouse.up();
   assert.match(await page.getByRole("status").textContent(), /Caught [1-9]/);
   await page.getByRole("button", { name: "Pause" }).click();

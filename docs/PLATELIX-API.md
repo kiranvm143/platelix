@@ -17,6 +17,11 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `DateWords`: All that a `View.date_picker` says by itself. Fields: `calendar: Calendar`, `choose: str`, `earlier: str`, `later: str`, `wrong: str`, `outside: str`.
 - `DatePicker`: The state of a `View.date_picker`.
 - `DateView`: What a `View.date_picker` shows. Fields: `id: str`, `text: str`, `error: str`, `open: bool`.
+- `ServerFn`: A function on the server: its name, what it takes and what it gives back. Write each once, in a package that both the app and the server use, and both are checked against it when they are built:  `pub fn add() -> platelix.ServerFn<NewTask, Task> { .Change("add") }`  `Q` and `A` are structs with `@derive(std.Json)`; use `Nothing` for none.
+- `Nothing`: For a function that takes nothing, or gives nothing back.
+- `Refusal`: Why the server did not do it, for the person to read. Everything in it reaches the browser. Fields: `message: str`, `fields: Vec<FieldRefusal>`, `sign_in: bool`.
+- `FieldRefusal`: What is wrong with one field. `name` is what the server called it.
+- `Called`: What came of a call.
 - `Socket`: What has happened on a connection made with `Cx.connect`.
 - `Cache`: What the server said, by address. Any number of parts may ask for the same address; it is asked for once. `T` is what an answer is decoded into.
 - `File`: A file the person has chosen. The browser keeps its contents; the app has only this. Fields: `id: u32`, `name: str`, `size: u64`, `kind: str`.
@@ -47,6 +52,9 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Route`: Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a search box that lives in the address does not touch parts that only follow the path.
 - `Gpu`: What draws in a `View.scene`: `g` in its closures. What `make` makes has a name, and `draw` uses it by that name.
 - `Matrix`: Sixteen numbers, column by column, that move and turn points in space. In `Matrix.perspective(...).translate(...).rotate_y(...)` a point is first turned, then moved, then seen.
+- `Outcome`: What a server function answers.
+- `Calls`: The calls that a request can be. Only what is named with `Calls.on` can be called.
+- `FormCall`: What became of a form that was sent before JavaScript had arrived.
 - `Signal`: A value the page can depend on. Fields are private, so every write goes through `Cx` and every tracked read goes through `Reader`; a change cannot be missed.
 - `Choice`: Which one of many is selected, open or current. Keys are the `u64` keys of a list; 0 is none.
 - `Part`: One running copy of a component. Only `View.component` makes them.
@@ -121,6 +129,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Set a CSS variable on the element, for what only the app knows, such as where something was dragged to: `v.css_var("--x") { s, r => "${r.get(s.x)}px" }`, with `translate: var(--x)` in the CSS. The value may hold letters, digits, spaces and `# % . , + - ( )`, and not `url`; anything else is left out. A server does not print it, as a strict content policy forbids styles in HTML, so give the CSS a fallback. On a page without any script, use `v.bind("style")`.
 - `v.date_picker(label: str, read: (S, mut Reader) -> DateView, act: (mut S, mut Cx) -> ())`  
   A field for a date, which can be typed, and a button that opens a calendar.  `v.date_picker("Due", { s, r => r.date_picker(s.due) }) { s, cx => let _ = cx.pick_date(mut s.due) }`  In the calendar the arrow keys move by a day or a week, Home and End to the ends of the week, and Page Up and Page Down by a month.
+- `v.on_called(f: ServerFn<Q, A>, run: (mut S, mut Cx, move Called<A>) -> ())`  
+  Runs for each answer to `f`. Put it on an element that is always there: `v.on_called(tasks_api.add()) { s, cx, move got => match move got { .Done(task) => ..., .Refused(no) => ..., .Failed => ... } }`
 - `v.widget(name: str, read: (S, mut Reader) -> str, body: (mut View<S>) -> ())`  
   An element that a JavaScript library draws in, such as a chart or a map. `name` is one of the `widgets` given to `mount`, and `read` makes the text it gets, usually JSON, at the start and whenever a signal it read changes. The last closure adds attributes and a `View.on_widget`; what is inside the element belongs to the library, so put nothing there.
 - `v.on_widget(run: (mut S, mut Cx) -> ())`  
@@ -393,6 +403,14 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The same, inside a handler.
 - `cx.pick_date(mut p: DatePicker) -> Option<Date>`  
   The handler of a `View.date_picker`. `.Some` with the day when one is picked in the calendar. For what is typed as well, follow `r.date` in a `derive`.
+- `cx.call(f: ServerFn<Q, A>, q: Q)`  
+  Call `f` on the server. The answer goes to `View.on_called`. A newer call of a `Read` takes the place of the one before it; each `Change` is answered.
+- `cx.submit_call(mut form: Form, f: ServerFn<Q, A>, q: Q)`  
+  Call a `Change` for a form, unless the form is already on its way. In `View.on_called` say `Cx.finish`.
+- `cx.called() -> Called<A>`  
+  The answer to a call that did not come through `View.on_called`, such as after `Cx.attempted`.
+- `cx.called_with(_f: ServerFn<Q, A>) -> Option<Q>`  
+  In `View.on_called` of a `Change`: what it was called with, to tell which row it was about.
 - `cx.header(name: str, value: str)`  
   Send this header with every later `cx.fetch`, `cx.request` and request of a cache, until it is set again; "" takes it off. It goes to the page's own origin only: a request that is sent on to another one fails instead. Uploads, `cx.listen` and `cx.connect` do not carry it.
 - `cx.header_for(origin: str, name: str, value: str)`  
@@ -929,6 +947,8 @@ The page an app shows, used by the names a person sees.
   Another tab of the app calls `cx.broadcast`.
 - `p.drop_file(name: str, file: str, size: u64, kind: str)`  
   Drop a file from outside on the element called `name`, which has `v.on_drop_files`.
+- `p.serve(mut cookie: str, handle: (WebRequest) -> WebAnswer, others: (Request) -> WebReply)`  
+  Have `handle`, the server's own handler, answer the calls that are waiting. `cookie` is what the browser sends, such as "session=ann", so it says who is asking; a `set-cookie` in an answer changes it. `others` stands in for the servers that `handle` asks, such as a database.  `p.serve(mut cookie, tasks_server.handle) { ask => store.reply(ask) }`
 - `Page.open_saved<S>(init: (mut Cx) -> S, saved: Vec<(str, str)>, app: fn(mut View<S>) -> (), address: str) -> Page<S>`  
   Open the app in a browser that has kept something from an earlier visit: `Page.open_saved(init, [("theme", "dark")], app, "/")`.
 - `p.saved(key: str) -> Option<str>`  

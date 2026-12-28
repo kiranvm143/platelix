@@ -20,7 +20,7 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.14 | Languages: translated text, plurals, dates, right-to-left | Released. `examples/languages` is in English, Marathi and Arabic. Still to do: native speakers checking the texts |
 | 0.15 | Offline: installable apps, changes sent when the connection is back | Released, with more components, static sites, forms without JavaScript, graphics, sound and pointers |
 | 0.16 | Several apps on one page, apps on the server, Cloudflare Workers | Released. Workers have been tried in workerd, not on Cloudflare itself |
-| 0.17 | Server functions: a page calls server code directly, with checked types | Decided after a design study |
+| 0.17 | Server functions: a page calls server code directly, with checked types | Released. Tried by hand in workerd, not on Cloudflare itself |
 | 0.18 | Speed: smaller builds, parts loaded when needed, builds that are ready to host, entry in the public js-framework-benchmark | Results are published by someone other than us |
 | 0.19 | Trust: tests in Firefox, in Safari's engine and at phone sizes, checked links, a crash that becomes a failing test, a report for reviewers | The tests run for every change |
 | 0.20 | Agents: error codes with a page each, `platelix upgrade`, a small MCP server in `platelix dev` | We measure agents again, with new tasks |

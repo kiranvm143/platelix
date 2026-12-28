@@ -1002,6 +1002,86 @@ await mount(document.getElementById("app"), live());
 
 A server written in Blood can hold the app itself: `platelix.Live.open`, `event`, `answer`, `tell` and `frame`.
 
+## Server functions
+
+A page can call a function that runs on the server. Its name, what it takes and what it gives back are written once, in a package that both sides use:
+
+```blood
+namespace tasks_api
+
+@derive(std.Json)
+pub struct NewTask { pub title: str }
+
+pub fn mine() -> platelix.ServerFn<platelix.Nothing, Mine> { .Read("mine") }
+pub fn add() -> platelix.ServerFn<NewTask, Task> { .Change("add") }
+```
+
+The page calls it, and hears what came of it:
+
+```blood
+v.on_submit { s, cx => cx.submit_call(mut s.form, tasks_api.add(), tasks_api.NewTask { title: cx.text(s.title) }) }
+
+v.on_called(tasks_api.add()) { s, cx, move got =>          // on an element that is always there
+    match move got {
+        .Done(task) => { ... }
+        .Refused(no) => {
+            cx.finish(mut s.form, no.message)              // about the whole
+            cx.fault(mut s.title, no.about("title"))       // beside the field
+            cx.focus_error()
+        }
+        .Failed => cx.finish(mut s.form, "We could not reach the server. Try again."),
+    }
+}
+```
+
+The server says what may be called, and answers:
+
+```blood
+pub fn handle(req: platelix.WebRequest) -> platelix.WebAnswer {
+    if req.is_call() {
+        let c = req.calls(10_000)                          // bytes at most
+        c.on(tasks_api.mine()) { _ => mine(req) }
+        c.on(tasks_api.add()) { given => add(req, given) }
+        return c.answer()
+    }
+    ...
+}
+
+fn add(req: platelix.WebRequest, given: tasks_api.NewTask) -> platelix.Outcome<tasks_api.Task> {
+    if given.title.is_empty() { return platelix.Outcome.refuse(platelix.Refusal.new("").on_field("title", "Write what is to be done.")) }
+    ...
+    platelix.Outcome.done(task)
+}
+```
+
+If one side changes a type, the other no longer compiles. `handle` is the one under [Cloudflare Workers](#cloudflare-workers), which also runs in Node. A function that needs a database asks for it as `handle` does: `platelix.Outcome.ask([request], "got")`, and it is called again with `req.answers`. A request to `service://STORE/path` goes to `env.STORE.fetch`, if `worker` was given `services: ["STORE"]`: on Cloudflare a service binding, elsewhere an object of your own.
+
+**Reading and changing.** A `Read` is a GET. It may be repeated after a failure, a newer call takes the place of the one before it, and what it takes is in the address, so in logs too. A `Change` is a POST. It is taken only from this site's own pages, each one is answered, and it is never repeated by itself. After `.Failed`, nobody knows whether it was made. `cx.called_with(tasks_api.add())` says which change an answer is about.
+
+**With a cache.** Nothing is cached unless you say so: `cx.want(mut s.tasks, tasks_api.mine().at(platelix.Nothing {}))`, and in its `on_data` `cx.received(mut s.tasks) { move text => tasks_api.mine().decode(text) }`. For [changes that show at once](#changes-that-show-at-once), `add().at(x)` and `add().body(x)` are what `cx.attempt` sends.
+
+**In a project**, make three packages: `app/`, one such as `api/` for the types, and `server/`, with `platelix_web` in its `exports.blood`. Name them in `workspace.blood`. `platelix dev` then runs the server as well, with `env` from what `server/dev.mjs` exports, and `platelix build` puts it in `dist-server/`, apart from `dist/`. `platelix check` refuses an app that depends on `server/`, also by way of another package. To copy: `examples/tasks`, `examples/tasks_api` and `examples/tasks_server`.
+
+**Before JavaScript has arrived,** a form with `method`, `action` and names does the same. `req.form_call(10_000, tasks.init, data, tasks.app, "/", calls)` fills in the app, has the same `calls` answer what it sends, and gives back an answer to send or the data to show the page again.
+
+**In a test,** the page can use the real server. The cookie says who is asking, and the last closure stands in for the database:
+
+```blood
+let cookie = "session=ann1"
+p.press("Add")
+p.serve(mut cookie, tasks_server.handle) { r => db.reply(r) }
+p.expect("That is on your list already.")
+```
+
+**What stays yours to check, in every function:**
+
+- **Who is asking, and whether they may.** Anyone can write a request by hand, with any values of the right types. Find out who it is from the cookie, never from what was sent, and look up whose the thing is before you change it.
+- **The values.** Only their types are checked.
+- **What goes back.** All of `Outcome.done` and of a `Refusal` can be read in the browser. For a fault that is yours use `Outcome.fail()`: the page gets `.Failed` and no reason.
+- **How often.** There is no limit on the number of calls.
+
+Why it is made this way: other frameworks mark a function in the middle of page code as the server's, and a build step cuts it out. Then a reader has to know where the cut runs, and what a function happens to use can end up in the page. Here it is a matter of packages, which Blood checks already. There, too, a function can be called by anyone as soon as it exists; here only if `c.on` names it. And nothing is generated: the types of `ServerFn` are enough for both sides.
+
 ## Cloudflare Workers
 
 A site's server can be a Blood function that takes a request and gives an answer:
@@ -1035,7 +1115,7 @@ export default worker(module, { settings: ["RATES", "RATES_KEY"] });
 
 Only the settings named there reach `req.setting("RATES_KEY")`. `examples/worker` has all of it, with `wrangler.toml` and `build.sh`. The same handler runs in Node: `http.createServer(forNode((request) => site.fetch(request, env)))`.
 
-It passes its tests in workerd, the program that Cloudflare runs. **It has not run on Cloudflare itself.** Requests share one instance, so keep nothing about a visitor in it. There are no bindings such as KV or D1 yet, except through your own JavaScript. An app that runs on the server for each visitor would need a Durable Object there, which nobody has tried.
+It passes its tests in workerd, the program that Cloudflare runs. **It has not run on Cloudflare itself.** Requests share one instance, so keep nothing about a visitor in it. With `services: ["STORE"]` a request to `service://STORE/path` goes to that service binding. KV and D1 need a little JavaScript of your own behind one. An app that runs on the server for each visitor would need a Durable Object there, which nobody has tried.
 
 ## Static sites
 

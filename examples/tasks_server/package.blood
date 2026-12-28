@@ -1,0 +1,10 @@
+/// The server of the task list. The app does not depend on it, so nothing here can reach a browser.
+Package {
+    name: "tasks_server"
+    src: "."
+    entry: "tasks_server.root"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "tasks_api", caps: [] }, Dep { name: "tasks", caps: [], allow_ffi: true }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

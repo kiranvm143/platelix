@@ -96,7 +96,7 @@ export async function findings(root) {
   const vendor = join(root, "vendor", "platelix"), from = existsSync(vendor) ? vendor : join(home, "pkg", "platelix");
   const framework = await Promise.all((await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).map((f) => readFile(join(from, f), "utf8")));
   const own = files.filter((f) => !/^\s*namespace platelix\b/m.test(f.text));
-  return [...worded, ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...styles(root, { bloods: own, sheets, pages, framework })];
+  return [...worded, ...mixed(root), ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...styles(root, { bloods: own, sheets, pages, framework })];
 }
 
 /** Blood's report, one finding for each error. What cannot be read is passed on whole. */
@@ -130,6 +130,43 @@ function advice(code, message, source) {
 
 export function print(found) {
   return found.map((f) => `${f.file ? `${f.file}:${f.line}: ` : ""}${f.code}: ${f.message}${f.source ? `\n    ${f.source}` : ""}${f.fix ? `\n  fix: ${f.fix}` : ""}`).join("\n\n") + `\n\n${found.length} ${found.length === 1 ? "error" : "errors"}`;
+}
+
+/** The packages of this workspace: `{ dir, name, entry, deps, text }`. */
+function packages(root) {
+  let text = "";
+  try { text = readFileSync(join(root, "workspace.blood"), "utf8"); } catch {}
+  const plain = (t) => t.replace(/^\s*\/\/.*$/gm, "");
+  return [...(/\bmembers:\s*\[([^\]]*)\]/.exec(plain(text))?.[1] ?? "").matchAll(/"([^"]+)"/g)].flatMap(([, dir]) => {
+    let own;
+    try { own = plain(readFileSync(join(root, dir, "package.blood"), "utf8")); } catch { return []; }
+    const deps = [...own.matchAll(/\bDep\s*\{\s*name:\s*"(\w+)"/g)].map((m) => m[1]);
+    return [{ dir, name: /^\s*name:\s*"(\w+)"/m.exec(own)?.[1], entry: /\bentry:\s*"([\w.]+)"/.exec(own)?.[1], deps }];
+  });
+}
+
+/** The folders of this workspace's own code. */
+export const folders = (root) => packages(root).map((p) => p.dir).filter((d) => !d.startsWith("vendor"));
+
+/** The package in server/, which answers the requests of the site, or null if there is none. */
+export function findServer(root) {
+  const it = packages(root).find((p) => p.dir === "server");
+  if (it && !it.entry) throw new Stop("server/package.blood names no entry, such as: entry: \"" + it.name + ".root\"");
+  return it ?? null;
+}
+
+/** The browser gets everything that app/ is built from, so the server may not be among it. */
+function mixed(root) {
+  const all = packages(root), app = all.find((p) => p.dir === "app"), server = all.find((p) => p.dir === "server"), seen = new Map();
+  if (!app || !server) return [];
+  for (const next = [[app, []]]; next.length;) {
+    const [p, way] = next.shift();
+    if (seen.has(p.name)) continue;
+    seen.set(p.name, way);
+    for (const d of p.deps) { const q = all.find((o) => o.name === d); if (q) next.push([q, [...way, p]]); }
+  }
+  const way = seen.get(server.name);
+  return way ? [{ code: "platelix_server_in_app", file: `${way.at(-1).dir}/package.blood`, line: 1, message: `the app is built with "${server.name}", so the server's code would go to every visitor.`, fix: `Take ${server.name} out of deps. What both sides need, such as the types, goes in a package of its own.` }] : [];
 }
 
 /** Every place where HTML is taken as it is, for a reviewer: `{ file, line, source }`. */
@@ -224,6 +261,7 @@ export async function build(root, log = () => {}) {
   }
   const wrong = await check(root);
   if (wrong) throw new Stop(wrong);
+  const half = await buildServer(root);
   await rm(next, { recursive: true, force: true });
   await cp(pub, next, { recursive: true, dereference: true });
   for (const name of [...BROWSER, ...await wanted(pub)]) await cp(runtime(root, name), join(next, name));
@@ -243,7 +281,27 @@ export async function build(root, log = () => {}) {
   }
   await rm(dist, { recursive: true, force: true });
   await rename(next, dist);
+  if (half) {
+    await rm(join(root, SERVED), { recursive: true, force: true });
+    await rename(half, join(root, SERVED));
+    log(`The server is in ${SERVED}/. Keep it out of the folder that visitors can read.`);
+  }
   return dist;
+}
+
+const SERVED = "dist-server", HALVES = ["worker.wasm", "platelix-server.js", "worker.mjs"];
+
+/** Build server/, if there is one, to a folder of its own: what Cloudflare or Node runs. */
+async function buildServer(root) {
+  const it = findServer(root), to = join(root, ".platelix", "dist-server"), old = join(root, SERVED);
+  if (!it) return null;
+  if (existsSync(old) && (await readdir(old)).some((f) => !HALVES.includes(f))) throw new Stop(`${SERVED}/ holds files this command did not put there. Move them away first.`);
+  await rm(to, { recursive: true, force: true });
+  const failed = await compile(root, it.entry, join(to, HALVES[0]), true);
+  if (failed) throw new Stop(failed);
+  await cp(runtime(root, HALVES[1]), join(to, HALVES[1]));
+  if (existsSync(join(root, "server", HALVES[2]))) await cp(join(root, "server", HALVES[2]), join(to, HALVES[2]));
+  return to;
 }
 
 const RESERVED = new Set(["platelix", "std", "blood", "compiler", "core", "app", "pub", "priv", "fn", "let", "mut", "move", "view", "if", "else", "for", "in", "is",
@@ -271,7 +329,7 @@ export async function create(name, parent = process.cwd()) {
     "public/start.js": START,
     "public/style.css": STYLE,
     "public/kit.css": await readFile(join(home, "css", "kit.css"), "utf8"),
-    ".gitignore": "dist/\n.platelix/\n",
+    ".gitignore": "dist/\ndist-server/\n.platelix/\n",
     "README.md": README(name),
     "AGENTS.md": AGENTS(name),
     "PLATELIX.md": await readFile(join(home, "docs", "PLATELIX.md"), "utf8"),
@@ -284,7 +342,7 @@ export async function create(name, parent = process.cwd()) {
   const vendor = join(root, "vendor", "platelix");
   await mkdir(vendor, { recursive: true });
   for (const f of framework) await cp(join(from, f), join(vendor, f));
-  for (const f of [...BROWSER, ...PARTS, "offline.js"]) await cp(join(home, "js", f), join(vendor, f));
+  for (const f of [...BROWSER, ...PARTS, "offline.js", "platelix-server.js"]) await cp(join(home, "js", f), join(vendor, f));
   for (const f of ["LICENSE-MIT", "LICENSE-APACHE"]) await cp(join(home, f), join(vendor, f));
   return root;
 }

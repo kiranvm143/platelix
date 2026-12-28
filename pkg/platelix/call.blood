@@ -1,0 +1,129 @@
+namespace platelix
+
+// Functions that run on the server and are called from a page. This file is what both sides share
+// and what the page does; the server's half is in serve.blood, and no page needs it.
+
+const CALL_PATH: str = "/_fn/"
+const CALL_TAG: str = "fn."
+/// The status of a [[Refusal]].
+const REFUSED: u32 = 422
+
+/// A function on the server: its name, what it takes and what it gives back. Write each once, in a
+/// package that both the app and the server use, and both are checked against it when they are built:
+///
+/// `pub fn add() -> platelix.ServerFn<NewTask, Task> { .Change("add") }`
+///
+/// `Q` and `A` are structs with `@derive(std.Json)`; use [[Nothing]] for none.
+pub enum ServerFn<Q, A> {
+    /// Only looks something up. It is asked for with GET and may be asked for again by itself.
+    Read(str),
+    /// Changes something. It is sent with POST, only from this site's own pages, and never repeated.
+    Change(str),
+}
+
+/// For a function that takes nothing, or gives nothing back.
+@derive(std.Json)
+pub struct Nothing {}
+
+/// Why the server did not do it, for the person to read. Everything in it reaches the browser.
+@derive(std.Json)
+pub struct Refusal {
+    /// About the whole of it, or "".
+    pub message: str
+    /// About single fields.
+    pub fields: Vec<FieldRefusal>
+    /// They have to sign in first.
+    pub sign_in: bool
+}
+
+/// What is wrong with one field. `name` is what the server called it.
+@derive(std.Json)
+pub struct FieldRefusal { pub name: str, pub text: str }
+
+/// What came of a call.
+pub enum Called<A> {
+    Done(A),
+    Refused(Refusal),
+    /// No answer, or none that makes sense. A change may have been made or not.
+    Failed,
+}
+
+/// A refusal of the whole; "" if [[Refusal.on_field]] says it all.
+pub fn Refusal.new(message: str) -> Refusal { Refusal { message: message.clone(), fields: [], sign_in: false } }
+
+/// Say what is wrong with the field `name`.
+pub fn Refusal.on_field(move no: Refusal, name: str, text: str) -> Refusal {
+    no.fields.push(FieldRefusal { name: name.clone(), text: text.clone() })
+    no
+}
+
+/// What is wrong with the field `name`, or "", for [[Cx.fault]].
+pub fn Refusal.about(no: Refusal, name: str) -> str {
+    for f in no.fields { if f.name == name { return f.text.clone() } }
+    ""
+}
+
+fn ServerFn.name<Q, A>(f: ServerFn<Q, A>) -> str { match f { .Read(n) => n.clone(), .Change(n) => n.clone() } }
+
+/// The address of a call, for [[Cx.want]] and [[Cx.refresh]]. What a `Read` takes is part of it, so
+/// it can be read in the server's log: pass nothing secret.
+pub fn ServerFn.at<Q: std.Json, A>(f: ServerFn<Q, A>, q: Q) -> str {
+    let url = "$CALL_PATH${f.name()}"
+    if f is .Read(_) {
+        let given = f.body(q)
+        if given != "{}" {
+            url.push("?q=")
+            std.url.encode_component(mut url, given)
+        }
+    }
+    url
+}
+
+/// What a `Change` takes, as it is sent: for [[Cx.attempt]].
+pub fn ServerFn.body<Q: std.Json, A>(_f: ServerFn<Q, A>, q: Q) -> str { std.json.encode(q) }
+
+/// Read an answer, for [[Cx.received]]: `cx.received(mut s.tasks) { move text => tasks_api.list().decode(text) }`.
+pub fn ServerFn.decode<Q, A: std.Json>(_f: ServerFn<Q, A>, text: str) -> Option<A> {
+    match try std.json.decode<A>(text) { .Ok(a) => .Some(move a), .Err(_) => .None }
+}
+
+/// Call `f` on the server. The answer goes to [[View.on_called]]. A newer call of a `Read` takes the
+/// place of the one before it; each `Change` is answered.
+pub fn Cx.call<Q: std.Json, A>(mut cx: Cx, f: ServerFn<Q, A>, q: Q) {
+    let body = if f is .Change(_) { f.body(q) } else { "" }
+    let method = if f is .Change(_) { "POST" } else { "GET" }
+    cx.request("$CALL_TAG${f.name()}:$body", method, f.at(q), body)
+}
+
+/// Call a `Change` for a form, unless the form is already on its way. In [[View.on_called]] say
+/// [[Cx.finish]].
+pub fn Cx.submit_call<Q: std.Json, A>(mut cx: Cx, mut form: Form, f: ServerFn<Q, A>, q: Q) {
+    let body = f.body(q)
+    cx.submit(mut form, "$CALL_TAG${f.name()}:$body", f.at(q), body)
+}
+
+/// Runs for each answer to `f`. Put it on an element that is always there:
+/// `v.on_called(tasks_api.add()) { s, cx, move got => match move got { .Done(task) => ..., .Refused(no) => ..., .Failed => ... } }`
+pub fn View.on_called<S, Q, A: std.Json>(mut v: View<S>, f: ServerFn<Q, A>, run: (mut S, mut Cx, move Called<A>) -> ()) {
+    v.on_reply("$CALL_TAG${f.name()}:*") { s, cx =>
+        let whole = cx.input()
+        let cut = whole.find("\n") ?? whole.len()
+        cx.whose = whole[..cut].clone()
+        cx.input = whole[std.num.min(cut + 1, whole.len())..].clone()
+        let got: Called<A> = cx.called()
+        run(mut s, mut cx, move got)
+    }
+}
+
+/// The answer to a call that did not come through [[View.on_called]], such as after
+/// [[Cx.attempted]].
+pub fn Cx.called<A: std.Json>(cx: Cx) -> Called<A> {
+    if cx.ok() { if (try std.json.decode<A>(cx.input)) is .Ok(a) { return .Done(move a) } }
+    if cx.status == REFUSED { if (try std.json.decode<Refusal>(cx.input)) is .Ok(no) { return .Refused(move no) } }
+    .Failed
+}
+
+/// In [[View.on_called]] of a `Change`: what it was called with, to tell which row it was about.
+pub fn Cx.called_with<Q: std.Json, A>(cx: Cx, _f: ServerFn<Q, A>) -> Option<Q> {
+    match try std.json.decode<Q>(cx.whose) { .Ok(q) => .Some(move q), .Err(_) => .None }
+}
