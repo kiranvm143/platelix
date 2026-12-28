@@ -82,6 +82,8 @@ enum Command {
     Listen { tag: str, url: str }
     Stop { tag: str }
     Say { text: str }
+    /// See `connect.blood`.
+    Browser { op: u8, all: Vec<str> }
 }
 
 pub fn Cx.new() -> Cx {

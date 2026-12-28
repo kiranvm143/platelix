@@ -1,0 +1,190 @@
+namespace connect
+
+const SALES: str = "/api/sales"
+
+@derive(Eq, std.Json)
+pub struct Day { pub name: str, pub sold: u64 }
+
+/// What the page is started with. `partner` is the origin of another server, or "".
+@derive(std.Json)
+pub struct Start { pub partner: str }
+
+pub struct State {
+    pub partner: str
+    pub sales: platelix.Cache<Vec<Day>>
+    pub key: platelix.Field
+    pub day: platelix.Signal<str>
+    pub rate: platelix.Signal<str>
+    pub shops: platelix.Signal<Vec<u64>>
+    pub note: platelix.Field
+    pub copied: platelix.Signal<str>
+    pub live: platelix.Signal<bool>
+    pub joined: platelix.Signal<bool>
+    pub lines: platelix.Signal<Vec<str>>
+    pub line: platelix.Field
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let start = (try std.json.decode<Start>(cx.input())).ok() ?? Start { partner: "" }
+    State {
+        partner: start.partner.clone(),
+        sales: cx.cache("sales"), key: cx.field(""), day: cx.signal(""), rate: cx.signal(""),
+        shops: cx.signal([1, 2, 3]), note: cx.field(""), copied: cx.signal(""),
+        live: cx.signal(false), joined: cx.signal(false), lines: cx.signal([]), line: cx.field(""),
+    }
+}
+
+fn use_key(mut s: State, mut cx: platelix.Cx, key: str) {
+    // From now on with every request to this server, and to no other.
+    cx.header("Authorization", if key.is_empty() { "" } else { "Bearer $key" })
+    cx.refresh(mut s.sales, SALES)
+}
+
+fn heard(mut s: State, mut cx: platelix.Cx) {
+    match cx.socket() {
+        .Open => cx.set(mut s.joined, true),
+        .Message(text) => cx.update(mut s.lines) { all => all.push(text.clone()) },
+        .Closed => cx.set(mut s.joined, false),
+        // Give it back, so that nothing typed is lost.
+        .Unsent(text) => cx.reset(mut s.line, text),
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_data("sales") { s, cx => cx.received(mut s.sales) { move text => (try std.json.decode<Vec<Day>>(text)).ok() } }
+        v.on_saved("board:key") { s, cx =>
+            let key = cx.saved() ?? ""
+            cx.reset(mut s.key, key)
+            use_key(mut s, mut cx, key)
+            // Only now, as the first request needs the key too.
+            cx.want(mut s.sales, SALES)
+        }
+        v.on_saved("board:note") { s, cx => cx.reset(mut s.note, cx.saved() ?? "") }
+        v.on_reply("copied") { s, cx => cx.set(mut s.copied, if cx.ok() { "Copied." } else { "Your browser did not allow that." }) }
+        v.on_reply("rate") { s, cx => cx.set(mut s.rate, if cx.ok() { cx.input() } else { "no answer" }) }
+        v.h1 { v => v.text("Sales board") }
+        v.form { v =>
+            v.on_submit { s, cx =>
+                let key = cx.text(s.key)
+                if key.is_empty() { cx.forget("board:key") } else { cx.save("board:key", key) }
+                use_key(mut s, mut cx, key)
+            }
+            v.field("Access key", { s, r => r.field(s.key) }, { s, cx => cx.enter(mut s.key) }) { v => v.attr("autocomplete", "off") }
+            v.button { v => v.text("Use it") }
+        }
+        chart(mut v)
+        shops(mut v)
+        v.text_area("Note", { s, r => r.field(s.note) }, { s, cx =>
+            cx.enter(mut s.note)
+            cx.save("board:note", cx.text(s.note))
+        }) { _ => {} }
+        v.p { v =>
+            v.button { v =>
+                v.on_click { s, cx => cx.copy_text("copied", "Best day: ${cx.peek(s.day)}") }
+                v.text("Copy the day")
+            }
+            v.span { v =>
+                v.attr("role", "status")
+                v.show { s, r => r.get(s.copied) }
+            }
+        }
+        v.when({ s, _ => !s.partner.is_empty() }) { v => partner(mut v) }
+        v.button { v =>
+            v.on_click { s, cx =>
+                let on = !cx.peek(s.live)
+                cx.set(mut s.live, on)
+                cx.set(mut s.joined, false)
+                if on { cx.connect("chat", "/api/chat") }
+            }
+            v.show { s, r => if r.get(s.live) { "Leave the chat" } else { "Join the chat" } }
+        }
+        v.when({ s, r => r.get(s.live) }) { v => chat(mut v) }
+    }
+}
+
+fn chart(mut v: platelix.View<State>) {
+    v.p { v =>
+        v.show { s, r =>
+            if r.failed(s.sales, SALES) { "The sales could not be loaded." } else if r.waiting(s.sales, SALES) { "Loading" } else { "Sales by day" }
+        }
+    }
+    // The function `bars` in widgets.js draws in this element.
+    v.widget("bars", { s, r => r.data(s.sales, SALES, "[]", { all => std.json.encode(all) }) }) { v =>
+        v.attr("class", "chart")
+        v.attr("role", "group")
+        v.attr("aria-label", "Sales by day")
+        v.on_widget { s, cx => cx.set(mut s.day, cx.input()) }
+    }
+    v.p { v => v.show { s, r => if r.get(s.day).is_empty() { "Press a bar." } else { "You pressed ${r.get(s.day)}." } } }
+}
+
+/// Each row has a widget of its own, which keeps its element when the row moves.
+fn shops(mut v: platelix.View<State>) {
+    v.ul { v =>
+        v.each({ s, r => r.get(s.shops) }) { v, id =>
+            v.li { v =>
+                v.widget("spark", { s, r => "$id ${r.get(s.day)}" }) { v => v.attr("class", "spark") }
+                v.button { v =>
+                    v.on_click { s, cx =>
+                        cx.update(mut s.shops) { all =>
+                            let kept = all.filter { x => x != id }
+                            all = move kept
+                        }
+                    }
+                    v.text("Remove shop $id")
+                }
+            }
+        }
+    }
+    v.button { v =>
+        v.on_click { s, cx =>
+            let all = cx.peek(s.shops)
+            all.reverse()
+            cx.set(mut s.shops, all)
+        }
+        v.text("Reverse")
+    }
+}
+
+fn partner(mut v: platelix.View<State>) {
+    v.p { v =>
+        v.button { v =>
+            v.on_click { s, cx => cx.fetch("rate", "${s.partner}/rate") }
+            v.text("Ask the partner")
+        }
+        v.button { v =>
+            v.on_click { s, cx =>
+                cx.header_for(s.partner, "X-Partner-Key", "p-1")
+                cx.fetch("rate", "${s.partner}/rate")
+            }
+            v.text("Ask with the partner's key")
+        }
+        v.span { v => v.show { s, r => "Rate: ${r.get(s.rate)}" } }
+    }
+}
+
+fn chat(mut v: platelix.View<State>) {
+    v.section { v =>
+        v.on_reply("chat") { s, cx => heard(mut s, mut cx) }
+        v.h2 { v => v.text("Chat") }
+        v.p { v =>
+            v.attr("role", "status")
+            v.show { s, r => if r.get(s.joined) { "Connected" } else { "Connecting" } }
+        }
+        v.ol { v =>
+            v.each({ s, r => r.with(s.lines) { all => [i + 1 for i in 0..all.len()] } }) { v, n =>
+                v.li { v => v.show { s, r => r.with(s.lines) { all => if n <= all.len() { all[n - 1].clone() } else { "" } } } }
+            }
+        }
+        v.form { v =>
+            v.on_submit { s, cx =>
+                let line = cx.text(s.line)
+                cx.reset(mut s.line, "")
+                cx.send("chat", line)
+            }
+            v.field("Message", { s, r => r.field(s.line) }, { s, cx => cx.enter(mut s.line) }) { v => v.attr("autocomplete", "off") }
+            v.button { v => v.text("Send") }
+        }
+    }
+}

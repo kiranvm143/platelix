@@ -1,0 +1,9 @@
+/// Prints the sales board as HTML, for the JSON in a file.
+Package {
+    name: "connect_server"
+    src: "."
+    entry: "connect_server.main"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "connect", caps: [], allow_ffi: true }]
+    caps: [.Stdio, .Env, .Fs]
+    test_caps: []
+}

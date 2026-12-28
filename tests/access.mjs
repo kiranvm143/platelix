@@ -49,6 +49,13 @@ try {
   await page.getByText("Stored: 1").waitFor();
   await audit("files");
   await page.unroute("**/api/**");
+  await page.route("**/api/sales", (r) => r.fulfill({ status: 200, contentType: "application/json", body: `[{"name":"Monday","sold":3}]` }));
+  await open("connect");
+  await button("Monday: 3").click();
+  await button("Join the chat").click();
+  await page.getByRole("heading", { name: "Chat" }).waitFor();
+  await audit("sales board, with a chart and a chat");
+  await page.unroute("**/api/sales");
   await open("shop", "/item/2");
   await audit("shop, an item");
   await page.getByRole("link", { name: "Corner Shop" }).click();

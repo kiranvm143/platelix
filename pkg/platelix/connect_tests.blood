@@ -1,0 +1,86 @@
+namespace platelix
+
+struct Wire { note: Signal<str>, on: Signal<bool> }
+
+fn wire(mut cx: Cx) -> Wire {
+    cx.header("X-One", "1")
+    cx.header("X-ONE", "2")
+    cx.header("X-Gone", "3")
+    cx.header("X-Gone", "")
+    cx.header_for("https://a.example:8443", "X-One", "a")
+    Wire { note: cx.signal(""), on: cx.signal(true) }
+}
+
+fn wire_page(mut v: View<Wire>) {
+    v.div { v =>
+        for_each_url(mut v)
+        v.button { v =>
+            v.on_click { s, cx => cx.connect("nobody", "/nobody") }
+            v.text("Call nobody")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.connect("line", "/line") }
+            v.text("Call")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.stop("line") }
+            v.text("Hang up")
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.set(mut s.on, !cx.peek(s.on)) }
+            v.text("Swap")
+        }
+        v.when({ s, r => r.get(s.on) }) { v => v.p { v => v.on_reply("line") { s, cx =>
+            let what = match cx.socket() { .Open => "open", .Message(t) => t, .Closed => "closed", .Unsent(t) => "unsent $t" }
+            cx.set(mut s.note, what)
+        } } }
+        v.p { v => v.show { s, r => r.get(s.note) } }
+    }
+}
+
+fn for_each_url(mut v: View<Wire>) {
+    v.button { v =>
+        v.on_click { s, cx =>
+            cx.request("own", "POST", "/x", "{}")
+            cx.fetch("a", "https://a.example:8443/x?y")
+            cx.fetch("b", "https://a.example/x")
+            cx.fetch("c", "https://a.example:8443.evil.example/x")
+        }
+        v.text("Ask all")
+    }
+}
+
+test "each origin gets its own headers and no others" {
+    let p = Page.open(wire, wire_page, "/")
+    p.press("Ask all")
+    let all = p.waiting()
+    assert all[0].headers == ["x-one: 2"]
+    assert all[1].headers == ["x-one: a"]
+    assert all[2].headers.is_empty() && all[3].headers.is_empty()
+}
+
+test "an address begins with its origin" {
+    assert origin_of("https://a.example/x") == "https://a.example"
+    assert origin_of("http://a.example:80?x") == "http://a.example:80"
+    assert origin_of("https://a.example#x/y") == "https://a.example"
+    assert origin_of("https://a.example") == "https://a.example"
+    assert origin_of("/x?to=https://a.example") == ""
+}
+
+test "a connection lives as long as something listens" {
+    let p = Page.open(wire, wire_page, "/")
+    p.press("Call nobody")
+    assert p.connections().is_empty()
+    p.press("Call")
+    p.disconnect("/line")
+    p.expect("closed")
+    p.accept("/line")
+    p.message("/line", "hello")
+    p.expect("hello")
+    p.press("Swap")
+    p.press("Swap")
+    assert p.connections().is_empty()
+    p.press("Call")
+    p.press("Hang up")
+    assert p.connections().is_empty()
+}

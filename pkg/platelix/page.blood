@@ -18,6 +18,7 @@ pub struct Page<S> {
     priv cursor: Option<u32>
     priv edited: bool
     priv files: u32
+    priv links: PageLinks
 }
 
 /// A request that is waiting for [[Page.answer]].
@@ -26,6 +27,8 @@ pub struct Request {
     pub method: str
     pub url: str
     pub body: str
+    /// Those set with [[Cx.header]] and [[Cx.header_for]], such as `authorization: Bearer x`.
+    pub headers: Vec<str>
 }
 
 struct Timer { tag: str, left: u32 }
@@ -37,9 +40,13 @@ pub fn Page.open<S: std.Storable>(init: (mut Cx) -> S, app: fn(mut View<S>) -> (
 
 /// The same, with data for `init`, as a server would send.
 pub fn Page.open_with<S: std.Storable>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), address: str) -> Page<S> needs { std.test.Asserts } {
+    Page.start(init, data, app, address, PageLinks.new())
+}
+
+fn Page.start<S: std.Storable>(init: (mut Cx) -> S, data: str, app: fn(mut View<S>) -> (), address: str, move links: PageLinks) -> Page<S> needs { std.test.Asserts } {
     let p = Page<S> {
         v: View.with_data(init, data), app: app, dom: Dom.new(), steps: [dom_address(address)], step: 0, title: "", said: [],
-        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0,
+        asked: [], timers: [], streams: [], cursor: .None, edited: false, files: 0, links: move links,
     }
     p.v.mount { v => app(mut v) }
     p.dom.apply(p.v.frame().view_of())
@@ -374,14 +381,14 @@ fn clean(s: str) -> str {
     std.text.join(words, " ")
 }
 
-priv fn Page.fail<S: std.Storable>(p: Page<S>, why: str) needs { std.test.Asserts } {
+fn Page.fail<S: std.Storable>(p: Page<S>, why: str) needs { std.test.Asserts } {
     std.test.fail_msg("$why\n\nThe page:\n${p.outline()}")
 }
 
 priv fn Page.is_element<S: std.Storable>(p: Page<S>, at: u32) -> bool { p.dom.nodes[at.to_u64()].kind == .Element }
 
 /// Everything below `at` that is not hidden, in page order.
-priv fn Page.under<S: std.Storable>(p: Page<S>, at: u32) -> Vec<u32> {
+fn Page.under<S: std.Storable>(p: Page<S>, at: u32) -> Vec<u32> {
     let out: Vec<u32> = []
     p.gather(at, mut out)
     out
@@ -584,6 +591,10 @@ priv fn Page.draw<S: std.Storable>(p: Page<S>, at: u32, depth: u64, mut out: str
     }
     if !p.is_element(at) || p.dom.has(at, "hidden") { return }
     if p.dom.nodes[n].text == "dialog" && !p.dom.nodes[n].modal { return }
+    if p.dom.nodes[n].widget is .Some(w) {
+        out.push("${pad}widget \"${w.name}\" = \"${w.text}\"\n")
+        return
+    }
     let role = p.role(at)
     let name = p.name_of(at)
     let state = if p.dom.has(at, "disabled") { " (disabled)" } else { "" }
@@ -734,7 +745,7 @@ priv fn Page.data_value<S: std.Storable>(p: Page<S>, from: u32) -> str {
     ""
 }
 
-priv fn Page.run<S: std.Storable>(mut p: Page<S>, h: DomHook, input: str, status: u32) {
+fn Page.run<S: std.Storable>(mut p: Page<S>, h: DomHook, input: str, status: u32) {
     drive(mut p.v, p.app, h.scope, h.slot, status, input)
     p.dom.apply(p.v.frame().view_of())
 }
@@ -743,7 +754,7 @@ fn drive<S: std.Storable>(mut v: View<S>, app: fn(mut View<S>) -> (), scope: u32
     v.event(scope, slot, status, input) { v => app(mut v) }
 }
 
-priv fn Page.reply<S: std.Storable>(mut p: Page<S>, tag: str, body: str, status: u32) {
+fn Page.reply<S: std.Storable>(mut p: Page<S>, tag: str, body: str, status: u32) {
     for i in 0..p.dom.replies.len() {
         if p.dom.replies[i].name == tag {
             let h = p.dom.replies[i].clone()
@@ -761,16 +772,17 @@ priv fn Page.reply<S: std.Storable>(mut p: Page<S>, tag: str, body: str, status:
     }
 }
 
-priv fn Page.forget<S: std.Storable>(mut p: Page<S>, tag: str) {
+fn Page.forget<S: std.Storable>(mut p: Page<S>, tag: str) {
     let asked = p.asked.filter { a => a.tag != tag }
     p.asked = move asked
     let streams = p.streams.filter { a => a.tag != tag }
     p.streams = move streams
+    p.links.hang_up(tag)
 }
 
 /// Do what the app asked for, until it asks for nothing more. A browser, too, waits for the
 /// event to finish before it does any of this.
-priv fn Page.settle<S: std.Storable>(mut p: Page<S>) {
+fn Page.settle<S: std.Storable>(mut p: Page<S>) {
     let rounds: u64 = 0
     while p.dom.asks.len() > 0 {
         rounds += 1
@@ -781,21 +793,22 @@ priv fn Page.settle<S: std.Storable>(mut p: Page<S>) {
     }
     let live = p.streams.filter { a => p.dom.replies.any({ h => h.name == a.tag }) }
     p.streams = move live
+    p.tidy_sockets()
 }
 
 priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {
     match a {
         .Fetch { tag, method, url, body } => {
             p.forget(tag)
-            p.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone() })
+            p.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: p.links.headers_to(url) })
         }
         .Upload { file, tag, url, field } => {
             p.forget(tag)
-            p.asked.push(Request { tag: tag.clone(), method: "POST", url: url.clone(), body: "$field=file $file" })
+            p.asked.push(Request { tag: tag.clone(), method: "POST", url: url.clone(), body: "$field=file $file", headers: [] })
         }
         .Listen { tag, url } => {
             p.forget(tag)
-            p.streams.push(Request { tag: tag.clone(), method: "GET", url: url.clone(), body: "" })
+            p.streams.push(Request { tag: tag.clone(), method: "GET", url: url.clone(), body: "", headers: [] })
         }
         .Stop { tag } => {
             p.forget(tag)
@@ -814,6 +827,7 @@ priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {
             if found is .Some(at) { p.move_to(at) }
         }
         .Go { path, replace } => p.go(path, replace),
+        .Browser { op, all } => p.grant_browser(op, all),
         .Route { hook } => {
             let here = p.where_now()
             p.run(hook, here, 0)

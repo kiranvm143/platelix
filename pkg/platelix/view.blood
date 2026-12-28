@@ -214,6 +214,10 @@ priv fn View.send_commands<S>(mut v: View<S>) {
                 v.ops.op(OP_FOCUS)
                 v.ops.str(id)
             }
+            .Browser { op, all } => {
+                v.ops.op(op)
+                for x in all { v.ops.str(x) }
+            }
         }
     }
 }

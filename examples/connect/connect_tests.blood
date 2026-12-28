@@ -1,0 +1,94 @@
+namespace connect
+
+const TWO_DAYS: str = "[{\"name\":\"Monday\",\"sold\":3},{\"name\":\"Tuesday\",\"sold\":8}]"
+
+test "the chart gets the data, and its presses come back" {
+    let p = platelix.Page.open(init, app, "/")
+    assert p.widgets("bars") == ["[]"]
+    p.answer("/api/sales", 200, TWO_DAYS)
+    assert p.widgets("bars") == [TWO_DAYS]
+    p.widget_sends("bars", 0, "Tuesday")
+    p.expect("You pressed Tuesday.")
+    assert p.widgets("spark") == ["1 Tuesday", "2 Tuesday", "3 Tuesday"]
+    // Nothing listens to this one.
+    p.widget_sends("spark", 0, "x")
+    p.press("Reverse")
+    p.press("Remove shop 2")
+    assert p.widgets("spark") == ["3 Tuesday", "1 Tuesday"]
+    assert p.outline().contains("widget \"spark\" = \"3 Tuesday\"")
+}
+
+test "a widget is an empty element in a server's page" {
+    let html = platelix.render_html(init, app)
+    assert html.contains("<div class=\"chart\" role=\"group\" aria-label=\"Sales by day\"></div>")
+}
+
+test "a saved key goes with the first request" {
+    let p = platelix.Page.open_saved(init, [("board:key", "k1")], app, "/")
+    assert p.value("Access key") == "k1"
+    assert p.waiting().len() == 1
+    assert p.waiting()[0].headers == ["authorization: Bearer k1"]
+    p.fill("Access key", "k2")
+    p.press("Use it")
+    assert p.saved("board:key") == .Some("k2")
+    assert p.waiting()[0].headers == ["authorization: Bearer k2"]
+    p.fill("Access key", "")
+    p.press("Use it")
+    assert p.saved("board:key").is_none()
+    assert p.waiting()[0].headers.is_empty()
+}
+
+test "a partner gets only the header set for it" {
+    let p = platelix.Page.open_with(init, "{\"partner\":\"https://partner.example\"}", app, "/")
+    p.save_elsewhere("board:key", "k1")
+    p.press("Ask the partner")
+    let at = "https://partner.example/rate"
+    assert p.waiting()[1].url == at && p.waiting()[1].headers.is_empty()
+    p.answer(at, 0, "")
+    p.expect("Rate: no answer")
+    p.press("Ask with the partner's key")
+    assert p.waiting()[1].headers == ["x-partner-key: p-1"]
+}
+
+test "a note is kept, and follows other tabs" {
+    let p = platelix.Page.open_saved(init, [("board:note", "call Asha")], app, "/")
+    assert p.value("Note") == "call Asha"
+    p.fill("Note", "called")
+    assert p.saved("board:note") == .Some("called")
+    p.save_elsewhere("board:note", "from the other tab")
+    assert p.value("Note") == "from the other tab"
+    p.forget_elsewhere("board:note")
+    assert p.value("Note") == ""
+}
+
+test "copying says whether it worked" {
+    let p = platelix.Page.open(init, app, "/")
+    p.widget_sends("bars", 0, "Friday")
+    p.press("Copy the day")
+    p.expect("Copied.")
+    assert p.copied() == "Best day: Friday"
+    p.deny_copy()
+    p.press("Copy the day")
+    p.expect("Your browser did not allow that.")
+}
+
+test "a chat opens, is lost, comes back and closes" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Join the chat")
+    p.expect("Connecting")
+    p.fill("Message", "too soon")
+    p.press("Send")
+    assert p.value("Message") == "too soon"
+    p.accept("/api/chat")
+    p.expect("Connected")
+    p.press("Send")
+    assert p.sent("/api/chat") == ["too soon"] && p.value("Message") == ""
+    p.message("/api/chat", "<b>hello</b>")
+    p.expect("<b>hello</b>")
+    p.disconnect("/api/chat")
+    p.expect("Connecting")
+    p.accept("/api/chat")
+    p.expect("Connected")
+    p.press("Leave the chat")
+    assert p.connections().is_empty()
+}

@@ -1,0 +1,14 @@
+body { font: 18px/1.5 system-ui, sans-serif; margin: 0; background: #f7f4ef; color: #23201c; }
+main { max-width: 34rem; margin: 6vh auto; padding: 0 1.25rem; }
+h1 { font-size: 2rem; margin: 0 0 1rem; }
+button { font: inherit; padding: .6rem 1rem; border: 0; border-radius: 6px; background: #a3172a; color: #fff; cursor: pointer; }
+input, textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem .75rem; margin: .25rem 0 .75rem; font: inherit; border: 1px solid #8d857a; border-radius: 6px; background: #fff; }
+ul { list-style: none; padding: 0; }
+li { display: flex; gap: .75rem; align-items: center; padding: .35rem 0; }
+[role="status"] { margin: 0 .5rem; }
+.chart { min-height: 9rem; }
+.chart div { display: flex; gap: .5rem; align-items: end; }
+.chart button { flex: 1; background: none; color: inherit; padding: .25rem; }
+.chart svg { display: block; width: 100%; height: 6rem; fill: #a3172a; }
+.spark { flex: 1; }
+.spark svg { display: block; height: 2rem; fill: none; stroke: #a3172a; }

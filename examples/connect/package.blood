@@ -1,0 +1,11 @@
+/// Charts drawn by JavaScript, an access key that is kept, a copied link and a live chat. Needs a
+/// server: see tests/connect.mjs.
+Package {
+    name: "connect"
+    src: "."
+    entry: "connect.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

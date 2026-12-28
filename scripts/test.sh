@@ -16,6 +16,7 @@ node tests/kit.mjs
 node tests/log.mjs
 node tests/motion.mjs
 node tests/files.mjs
+node tests/connect.mjs
 node tests/access.mjs
 node tests/server.mjs
 node tests/stream.mjs
