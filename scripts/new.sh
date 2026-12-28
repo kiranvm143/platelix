@@ -14,14 +14,14 @@ cat > "$dir/$name.blood" <<APP
 namespace $name
 
 pub struct State {
-    pub count: platelets.Signal<u64>
+    pub count: platelix.Signal<u64>
 }
 
-pub fn init(mut cx: platelets.Cx) -> State {
+pub fn init(mut cx: platelix.Cx) -> State {
     State { count: cx.signal(0) }
 }
 
-pub fn app(mut v: platelets.View<State>) {
+pub fn app(mut v: platelix.View<State>) {
     v.section { v =>
         v.class("todo")
         v.h1 { v => v.text("$name") }

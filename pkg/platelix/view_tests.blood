@@ -1,4 +1,4 @@
-namespace platelets
+namespace platelix
 
 struct Demo {
     a: Signal<u64>
@@ -28,23 +28,46 @@ fn page(mut v: View<Demo>) {
 
 fn for_id(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
 
-fn count(v: View<Demo>, op: u8) -> u64 {
-    // Every op these frames hold is id-only or a pair, except text; walk them properly.
-    let b = v.frame()
+/// How many times `op` appears in the last frame, walking it op by op.
+fn count(v: View<Demo>, op: u8) -> u64 { tally(v.frame().view_of(), op) }
+
+fn tally(b: [u8], op: u8) -> u64 {
     let at: u64 = 0
     let n: u64 = 0
     while at < b.len() {
-        let this = b.byte(at)
+        let this = b[at]
+        at += 1
         if this == op { n += 1 }
-        at += 5
-        if this == OP_APPEND || this == OP_BEFORE { at += 4 }
-        if this == OP_LISTEN { at += 8 }
-        let strings: u64 = if this == OP_ATTR || this == OP_FLAG { 2 }
-            else if this == OP_ANCHOR || this == OP_APPEND || this == OP_BEFORE || this == OP_REMOVE { 0 }
-            else { 1 }
-        for _ in 0..strings { at += 4 + b.byte(at).to_u64() }
+        let (nums, names, strings, bytes) = shape(this)
+        at += nums * 4 + bytes
+        for _ in 0..names {
+            let inline = b[at] == 0 && b[at + 1] == 0
+            at += 4
+            if inline { at += 4 + b[at].to_u64() }
+        }
+        for _ in 0..strings { at += 4 + b[at].to_u64() }
+        if this == OP_FLAG { at += 1 }
     }
     n
+}
+
+/// Numbers, names, strings and spare bytes that follow an op. Enough for strings under 256 bytes.
+fn shape(op: u8) -> (u64, u64, u64, u64) {
+    match op {
+        OP_OPEN => (0, 1, 0, 0),
+        OP_CLOSE => (0, 0, 0, 0),
+        OP_TEXT | OP_NAME | OP_GO => (0, 0, 1, 0),
+        OP_ATTR => (0, 2, 0, 0),
+        OP_REF | OP_ANCHOR | OP_FRAG | OP_INSERT | OP_REMOVE | OP_FREE => (1, 0, 0, 0),
+        OP_LIVE_TEXT | OP_SET_TEXT | OP_VALUE | OP_TIMER => (1, 0, 1, 0),
+        OP_BEFORE => (2, 0, 0, 0),
+        OP_SET_ATTR => (1, 1, 1, 0),
+        OP_FLAG => (1, 1, 0, 0),
+        OP_LISTEN => (3, 1, 0, 0),
+        OP_ROUTE => (3, 0, 0, 0),
+        OP_REPLY => (3, 0, 1, 0),
+        _ => (0, 0, 4, 0),
+    }
 }
 
 test "one changed signal writes one text node" {
@@ -74,7 +97,7 @@ test "swapping two rows moves two rows" {
     v.mount(page)
     v.event(0, 4, 0, "1,4,3,2,5", page)
     assert count(v, OP_BEFORE) == 2
-    assert count(v, OP_ELEMENT) == 0
+    assert count(v, OP_OPEN) == 0
 }
 
 test "removing and adding touches only those rows" {
@@ -82,8 +105,9 @@ test "removing and adding touches only those rows" {
     v.mount(page)
     v.event(0, 4, 0, "1,2,4,5,9", page)
     assert count(v, OP_REMOVE) == 1
-    assert count(v, OP_ELEMENT) == 1
-    assert count(v, OP_BEFORE) == 1
+    assert count(v, OP_OPEN) == 1
+    assert count(v, OP_INSERT) == 1
+    assert count(v, OP_BEFORE) == 0
 }
 
 test "an event for a removed row does nothing" {
@@ -99,7 +123,7 @@ test "a repeated key is shown once" {
     let v = View.new(demo)
     v.mount(page)
     v.event(0, 4, 0, "7,7,7", page)
-    assert count(v, OP_ELEMENT) == 1
+    assert count(v, OP_OPEN) == 1
 }
 
 struct Page { path: Signal<str>, body: Signal<str> }
@@ -125,4 +149,41 @@ test "a route change asks for data and only a good answer is shown" {
     assert v.state().body.value == ""
     v.event(0, 1, 200, "hello", web_page)
     assert v.state().body.value == "hello"
+}
+
+fn split_page(mut v: View<Demo>) {
+    v.when({ s, r => r.get(s.a) == 0 }) { v => v.p { v =>
+        v.on_click { s, cx => cx.set(mut s.a, 1) }
+        v.show { s, r => "${r.get(s.b)}" }
+        v.on_input { _, _ => {} }
+    } }
+}
+
+test "an element with handlers on both sides of its children frees its id once" {
+    let v = View.new(demo)
+    v.mount(split_page)
+    v.event(1, 0, 0, "", split_page)
+    assert count(v, OP_REMOVE) == 1
+    assert count(v, OP_FREE) == 2
+}
+
+struct Pick { ids: Signal<Vec<u64>>, at: Choice }
+
+fn pick_page(mut v: View<Pick>) {
+    v.each({ s, r => r.get(s.ids) }) { v, id =>
+        v.li { v =>
+            v.bind("class") { s, r => if r.chosen(s.at, id) { "on" } else { "" } }
+            v.on_click { s, cx => cx.choose(mut s.at, id) }
+        }
+    }
+}
+
+test "choosing a row changes only the old and the new one" {
+    let v = View.new({ cx => Pick { ids: cx.signal([1, 2, 3, 4]), at: cx.choice() } })
+    v.mount(pick_page)
+    v.event(2, 1, 0, "", pick_page)
+    assert tally(v.frame().view_of(), OP_SET_ATTR) == 1
+    v.event(4, 1, 0, "", pick_page)
+    assert tally(v.frame().view_of(), OP_SET_ATTR) == 2
+    assert v.state().at.key == 4
 }

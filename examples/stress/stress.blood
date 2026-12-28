@@ -1,0 +1,62 @@
+namespace stress
+
+pub struct State {
+    pub outer: platelix.Signal<Vec<u64>>
+    pub inner: platelix.Signal<Vec<u64>>
+    pub open: platelix.Signal<bool>
+    pub picked: platelix.Signal<u64>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { outer: cx.signal([]), inner: cx.signal([]), open: cx.signal(false), picked: cx.signal(0) }
+}
+
+fn numbers(s: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for p in s.split(",") {
+        if p.len() > 0 { out.push(std.num.parse_u64(p) ?? 0) }
+    }
+    out
+}
+
+/// The input is `outer|inner|open|picked`; all four change in one event.
+fn apply(mut s: State, mut cx: platelix.Cx) {
+    let parts = cx.input().split("|")
+    cx.set(mut s.outer, numbers(parts[0]))
+    cx.set(mut s.inner, numbers(parts[1]))
+    cx.set(mut s.open, parts[2] == "1")
+    cx.set(mut s.picked, std.num.parse_u64(parts[3]) ?? 0)
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.textarea { v => v.on_input { s, cx => apply(mut s, mut cx) } }
+    v.div { v =>
+        v.attr("id", "out")
+        v.text("[")
+        v.each({ s, r => r.get(s.outer) }) { v, a =>
+            // A row whose top level starts and ends with lists.
+            v.when({ s, r => r.get(s.open) }) { v => v.text("o$a") }
+            v.each({ s, r => if a % 2 == 0 { r.get(s.inner) } else { [] } }) { v, b =>
+                v.el("b") { v =>
+                    v.bind("class") { s, r => if r.get(s.picked) == a * 100 + b { "on" } else { "" } }
+                    v.text("$a.$b")
+                    v.on_click { s, cx => cx.set(mut s.picked, a * 100 + b) }
+                }
+            }
+            v.show { s, r => if r.get(s.picked) / 100 == a { "*" } else { "-" } }
+            v.when({ s, r => r.get(s.open) && a % 3 == 0 }) { v => v.el("i") { v => v.text("c$a") } }
+        }
+        v.text("]")
+        v.el("svg") { v =>
+            v.each({ s, r => r.get(s.inner) }) { v, b => v.el("circle") { v => v.attr("r", "$b") } }
+        }
+    }
+    v.p { v =>
+        v.attr("id", "hostile")
+        v.a { v =>
+            v.bind("href") { s, r => if r.get(s.open) { "java\nscript:alert(1)" } else { "/safe" } }
+            v.attr("onclick", "alert(1)")
+            v.text("<img src=x>")
+        }
+    }
+}

@@ -1,6 +1,6 @@
 /// Fine-grained UI for the browser: signals, no virtual DOM.
 Package {
-    name: "platelets"
+    name: "platelix"
     src: "."
     caps: []
     test_caps: []

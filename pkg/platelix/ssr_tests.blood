@@ -1,4 +1,4 @@
-namespace platelets
+namespace platelix
 
 struct SsrPage {
     evil: Signal<str>
@@ -109,30 +109,18 @@ test "script and style contents cannot break out" {
 }
 
 test "browser requests in a frame are skipped" {
-    let b = std.bytes.Bytes.new()
-    let put = "ab"
-    b.push_byte(OP_TEXT)
-    b.push_u32_le(1)
-    b.push_u32_le(2)
-    b.push_str(put)
-    for op in 12..17 {
-        b.push_byte(op.to_u8())
-        b.push_u32_le(if op == 16 { 90000 } else { 0 })
-        if op <= 13 {
-            b.push_u32_le(7)
-            b.push_u32_le(8)
-        }
-        let strings: u64 = if op == 12 { 0 } else if op == 14 { 4 } else { 1 }
-        for _ in 0..strings {
-            b.push_u32_le(2)
-            b.push_str(put)
+    let html = render_html({ cx =>
+        cx.fetch("a", "/a")
+        cx.after("b", 5)
+        cx.go("/c")
+        cx.signal(0u64)
+    }) { v =>
+        v.div { v =>
+            v.on_route { _, _ => {} }
+            v.on_reply("a") { _, _ => {} }
+            v.on_click { _, _ => {} }
+            v.text("ab")
         }
     }
-    b.push_byte(OP_APPEND)
-    b.push_u32_le(0)
-    b.push_u32_le(1)
-    let tree = ssr_read(b.view_of())
-    assert tree.len() == 2
-    assert tree[0].children.len() == 1
-    assert tree[1].text == "ab"
+    assert html == "<div>ab</div>"
 }

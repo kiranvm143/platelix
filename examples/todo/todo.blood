@@ -2,19 +2,19 @@ namespace todo
 
 pub struct Item {
     pub title: str
-    pub done: platelets.Signal<bool>
+    pub done: platelix.Signal<bool>
 }
 
 pub struct State {
-    pub draft: platelets.Signal<str>
-    pub order: platelets.Signal<Vec<u64>>
+    pub draft: platelix.Signal<str>
+    pub order: platelix.Signal<Vec<u64>>
     /// Kept by id, outside a signal: a title never changes, and `done` is its own signal.
     pub items: Map<u64, Item>
-    pub left: platelets.Signal<u64>
+    pub left: platelix.Signal<u64>
     pub next: u64
 }
 
-pub fn init(mut cx: platelets.Cx) -> State {
+pub fn init(mut cx: platelix.Cx) -> State {
     State {
         draft: cx.signal(""),
         order: cx.signal([]),
@@ -24,7 +24,7 @@ pub fn init(mut cx: platelets.Cx) -> State {
     }
 }
 
-pub fn add(mut s: State, mut cx: platelets.Cx) {
+pub fn add(mut s: State, mut cx: platelix.Cx) {
     let title = cx.peek(s.draft).trim()
     if title.is_empty() { return }
     let id = s.next
@@ -35,7 +35,7 @@ pub fn add(mut s: State, mut cx: platelets.Cx) {
     cx.set(mut s.draft, "")
 }
 
-pub fn toggle(mut s: State, mut cx: platelets.Cx, id: u64) {
+pub fn toggle(mut s: State, mut cx: platelix.Cx, id: u64) {
     let .Some(item) = s.items.remove(id) else { return }
     let was = cx.peek(item.done)
     cx.set(mut item.done, !was)
@@ -43,7 +43,7 @@ pub fn toggle(mut s: State, mut cx: platelets.Cx, id: u64) {
     cx.update(mut s.left) { n => if was { n += 1 } else { n -= 1 } }
 }
 
-pub fn remove(mut s: State, mut cx: platelets.Cx, id: u64) {
+pub fn remove(mut s: State, mut cx: platelix.Cx, id: u64) {
     let .Some(item) = s.items.remove(id) else { return }
     if !cx.peek(item.done) { cx.update(mut s.left) { n => n -= 1 } }
     cx.update(mut s.order) { ids =>
@@ -52,11 +52,11 @@ pub fn remove(mut s: State, mut cx: platelets.Cx, id: u64) {
     }
 }
 
-fn is_done(s: State, mut r: platelets.Reader, id: u64) -> bool {
+fn is_done(s: State, mut r: platelix.Reader, id: u64) -> bool {
     match s.items.get_view(id) { .Some(i) => r.get(i.done), .None => false }
 }
 
-pub fn app(mut v: platelets.View<State>) {
+pub fn app(mut v: platelix.View<State>) {
     v.section { v =>
         v.class("todo")
         v.h1 { v => v.text("To do") }

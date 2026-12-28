@@ -1,7 +1,8 @@
-namespace platelets
+namespace platelix
 
 /// Match a path against a pattern such as `/users/:id`. Answers the `:` parts in order.
-/// A trailing slash is ignored.
+/// They are percent-decoded, and one that is not valid text matches nothing. A trailing slash is
+/// ignored.
 pub fn match_path(pattern: str, path: str) -> Option<Vec<str>> {
     let want = segments(pattern)
     let have = segments(path)
@@ -9,7 +10,9 @@ pub fn match_path(pattern: str, path: str) -> Option<Vec<str>> {
     let found: Vec<str> = []
     for i in 0..want.len() {
         if want[i].starts_with(":") {
-            found.push(have[i].clone())
+            let text = ""
+            if (try std.url.decode_segment(have[i], mut text)).is_err() { return .None }
+            found.push(move text)
         } else if want[i] != have[i] {
             return .None
         }

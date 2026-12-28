@@ -1,25 +1,40 @@
-# How Platelets works
+# How Platelix works
 
-Most signal libraries store a closure for every binding. Blood can store only closures that capture nothing, so that design does not carry over. Platelets does not store closures at all.
+Most signal libraries store a closure for every binding. Blood can store only closures that capture nothing, so that design does not carry over. Platelix stores no closures at all. It runs the view function again and skips what has not changed.
 
-1. **First run.** The view function runs once. Each binding takes the next numbered slot, runs its closure, and remembers which signals it read and what text it produced. The DOM changes go to the browser as one block of bytes.
-2. **An event.** JavaScript sends a scope and slot number. The view function is replayed until that slot, and the handler closure found there runs. Lists follow only the branch that leads to the right row.
-3. **A refresh.** The view is replayed again. A binding whose signals did not change is skipped without calling its closure. One that did is run, and if its text differs, one DOM change is sent.
+1. **First run.** Each binding takes the next numbered slot, runs its closure, and remembers which signals it read and what text it produced.
+2. **An event.** JavaScript sends a scope number and a slot number. The view is replayed, and the handler closure at that slot runs. A list follows only the row the event came from.
+3. **A refresh.** If a signal changed, the view is replayed once more. A binding none of whose signals changed is skipped without calling its closure. One that did is run, and if its text differs, one change is sent to the page.
 
-There is no virtual DOM: no tree is built and none is compared.
+No tree of the page is built, and none is compared. The price is that the view must keep a fixed shape, because a slot is recognised only by its position.
 
-## What this costs
+## Scopes
 
-Each event walks every live binding to check it, so work grows with the number of bindings on the page, not only the number that changed. The check is a small integer lookup. See the benchmark for how that behaves with 1,000 and 10,000 rows.
+The app is a scope with its own slots. So is each list row and each open `when`.
 
-It is also why the view must have a fixed shape: a slot is recognised only by its position.
+A scope remembers every signal its own bindings have read. On a refresh, a row that has read none of the changed signals is not replayed. A row that itself holds a list or a `when` is always replayed, because the rows inside it have signals of their own.
+
+So a refresh costs one replay of the app's outer level, a short check per row, and a replay of the rows affected.
 
 ## Lists
 
-A row is a scope with its own slots, found by key. When the order changes, Platelets finds the longest run of rows already in order and moves only the others, so swapping two rows moves two.
+Rows that match at the start and end of the old and new lists are left alone. In the part between, Platelix finds the longest run of rows already in order and moves only the others. Swapping two rows moves two. New rows next to each other are built as one group and inserted together.
+
+## What crosses to the browser
+
+Changes travel as one block of bytes, described in [`ops.blood`](../pkg/platelix/ops.blood).
+
+- **Building uses a stack.** Opening an element pushes it, and closing it appends it to the one below. Only nodes that something will touch again get an id.
+- **Ids are reused.** When a row goes, its ids are freed for the next one.
+- **Repeated names are sent once.** Short tags, attribute names and fixed attribute values get a number the first time. The table stops at 512 names; after that, strings are sent whole.
 
 ## The browser side
 
-`js/platelets.js` is the only JavaScript. It reads the block of bytes, changes the DOM, and sends events back. WebAssembly cannot touch the DOM by itself, so every WebAssembly framework has a piece like it.
+`js/platelix.js` is the only JavaScript. WebAssembly cannot touch the DOM by itself, so it applies each block and sends events back.
 
-Changing the DOM can itself cause events (removing a focused field blurs it). Those wait until the current change is finished, and are dropped if their element has gone.
+- **Listeners are shared.** Events that bubble, such as `click` and `input`, have one listener on the mount element, and each element holds only its slot number. Other events get a listener on the element.
+- **Events wait their turn.** Changing the DOM can cause events: removing a focused field blurs it. Those wait until the current change is finished, and are dropped if their element has gone.
+
+## Server rendering
+
+`render_html` runs the first render natively and turns the same bytes into HTML, escaping text and refusing the same unsafe attributes as the browser side.

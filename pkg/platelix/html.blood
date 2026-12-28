@@ -1,4 +1,4 @@
-namespace platelets
+namespace platelix
 
 pub fn View.div<S>(mut v: View<S>, body: (mut View<S>) -> ()) { v.el("div", body) }
 pub fn View.span<S>(mut v: View<S>, body: (mut View<S>) -> ()) { v.el("span", body) }

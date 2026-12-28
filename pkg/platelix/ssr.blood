@@ -1,9 +1,9 @@
-namespace platelets
+namespace platelix
 
 /// The page as text: the first render of an app, for a server or a static build.
 ///
 /// Runs `init` and `view` once and turns the frame the browser would have applied into HTML.
-/// Applies the same refusals as `js/platelets.js`. An element with an invalid name is left out,
+/// Applies the same refusals as `js/platelix.js`. An element with an invalid name is left out,
 /// contents included. Event handlers leave no trace.
 pub fn render_html<S>(init: (mut Cx) -> S, view: (mut View<S>) -> ()) -> str {
     let v = View.new(init)
@@ -19,10 +19,8 @@ pub fn render_html<S>(init: (mut Cx) -> S, view: (mut View<S>) -> ()) -> str {
 priv enum SsrKind {
     Element
     Text
-    Anchor
 }
 
-/// Node ids count up from 0, the root, so a node's id is its index.
 priv struct SsrNode {
     kind: SsrKind
     /// Lowercase tag for an element, contents for text.
@@ -74,88 +72,102 @@ priv fn ssr_str(b: [u8], mut c: SsrCursor) -> str {
     s
 }
 
+/// A mount frame only builds, so nothing here moves, removes or frees a node.
 priv fn ssr_read(b: [u8]) -> Vec<SsrNode> {
     let tree: Vec<SsrNode> = [ssr_node(.Element, "")]
+    let open: Vec<u64> = [0]
+    let names: Vec<str> = [""]
+    let ids: Map<u32, u64> = Map.new()
+    ids.insert(ROOT, 0)
     let c = SsrCursor { at: 0 }
     while c.at < b.len() {
         let op = b[c.at]
         c.at += 1
-        let id = ssr_u32(b, mut c).to_u64()
-        if op == OP_ELEMENT {
-            ssr_put(mut tree, id, ssr_node(.Element, std.text.ascii_lower_str(ssr_str(b, mut c))))
+        let top = open[open.len() - 1]
+        if op == OP_NAME {
+            names.push(ssr_str(b, mut c))
+        } else if op == OP_OPEN {
+            let tag = std.text.ascii_lower_str(ssr_name(b, mut c, names))
+            open.push(ssr_put(mut tree, top, ssr_node(.Element, move tag)))
+        } else if op == OP_CLOSE {
+            let _ = open.pop() ?? 0
         } else if op == OP_TEXT {
-            ssr_put(mut tree, id, ssr_node(.Text, ssr_str(b, mut c)))
-        } else if op == OP_ANCHOR {
-            ssr_put(mut tree, id, ssr_node(.Anchor, ""))
-        } else if op == OP_APPEND {
-            let child = ssr_u32(b, mut c)
-            tree[child.to_u64()].parent = id.to_u32()
-            tree[id].children.push(child)
-        } else if op == OP_BEFORE {
-            let child = ssr_u32(b, mut c)
-            let parent = tree[id].parent
-            tree[child.to_u64()].parent = parent
-            ssr_insert(mut tree[parent.to_u64()].children, id.to_u32(), child)
-        } else if op == OP_SET_TEXT {
-            tree[id].text = ssr_str(b, mut c)
+            let _ = ssr_put(mut tree, top, ssr_node(.Text, ssr_str(b, mut c)))
         } else if op == OP_ATTR {
-            let name = std.text.ascii_lower_str(ssr_str(b, mut c))
-            let value = ssr_str(b, mut c)
-            if ssr_safe_attr(name, value) { ssr_set(mut tree[id].attrs, move name, move value) }
-            else { ssr_unset(mut tree[id].attrs, name) }
-        } else if op == OP_LISTEN {
-            c.at += 8
-            let _ = ssr_str(b, mut c)
-        } else if op == 12 {
-            // OP_ROUTE. This and the four below ask the browser to do something; HTML has no place for them.
-            c.at += 8
-        } else if op == 13 {
-            // OP_REPLY
-            c.at += 8
-            let _ = ssr_str(b, mut c)
-        } else if op == 14 {
-            // OP_FETCH
-            for _ in 0..4 { let _ = ssr_str(b, mut c) }
-        } else if op == 15 || op == 16 {
-            // OP_GO, OP_TIMER
-            let _ = ssr_str(b, mut c)
+            let name = ssr_name(b, mut c, names)
+            let value = ssr_name(b, mut c, names)
+            ssr_attr(mut tree[top].attrs, name, move value)
+        } else if op == OP_REF {
+            ids.insert(ssr_u32(b, mut c), top)
+        } else if op == OP_LIVE_TEXT {
+            let _ = ssr_u32(b, mut c)
+            let _ = ssr_put(mut tree, top, ssr_node(.Text, ssr_str(b, mut c)))
+        } else if op == OP_ANCHOR {
+            let _ = ssr_u32(b, mut c)
+        } else if op == OP_SET_ATTR {
+            let at = ids.lookup(ssr_u32(b, mut c)) ?? 0
+            let name = ssr_name(b, mut c, names)
+            ssr_attr(mut tree[at].attrs, name, ssr_str(b, mut c))
         } else if op == OP_VALUE {
-            tree[id].value = .Some(ssr_str(b, mut c))
+            let at = ids.lookup(ssr_u32(b, mut c)) ?? 0
+            tree[at].value = .Some(ssr_str(b, mut c))
         } else if op == OP_FLAG {
-            let name = std.text.ascii_lower_str(ssr_str(b, mut c))
-            let on = ssr_str(b, mut c) == "1"
+            let at = ids.lookup(ssr_u32(b, mut c)) ?? 0
+            let name = std.text.ascii_lower_str(ssr_name(b, mut c, names))
+            let on = b[c.at] == 1
+            c.at += 1
             // A property with no boolean attribute, such as `indeterminate`, cannot be written as HTML.
             if ssr_is_flag(name) {
-                if on { ssr_set(mut tree[id].attrs, move name, "") }
-                else { ssr_unset(mut tree[id].attrs, name) }
+                if on { ssr_set(mut tree[at].attrs, move name, "") }
+                else { ssr_unset(mut tree[at].attrs, name) }
             }
+        } else if op == OP_LISTEN {
+            // This and the rest ask the browser to do something; HTML has no place for them.
+            c.at += 12
+            let _ = ssr_name(b, mut c, names)
+        } else if op == OP_ROUTE {
+            c.at += 12
+        } else if op == OP_REPLY {
+            c.at += 12
+            let _ = ssr_str(b, mut c)
+        } else if op == OP_FETCH {
+            for _ in 0..4 { let _ = ssr_str(b, mut c) }
+        } else if op == OP_GO {
+            let _ = ssr_str(b, mut c)
+        } else if op == OP_TIMER {
+            c.at += 4
+            let _ = ssr_str(b, mut c)
         } else {
-            // Skipping would misread everything after it, so stop: view.blood has an op this file lacks.
+            // Skipping would misread everything after it, so stop: ops.blood has an op this file lacks.
             assert false
         }
     }
     tree
 }
 
-priv fn ssr_put(mut tree: Vec<SsrNode>, id: u64, move node: SsrNode) {
-    while tree.len() <= id { tree.push(ssr_node(.Anchor, "")) }
-    tree[id] = move node
+priv fn ssr_name(b: [u8], mut c: SsrCursor, names: Vec<str>) -> str {
+    let n = ssr_u32(b, mut c)
+    if n == 0 { ssr_str(b, mut c) } else { names[n.to_u64()].clone() }
 }
 
-priv fn ssr_insert(mut children: Vec<u32>, before: u32, child: u32) {
-    let next: Vec<u32> = Vec.with_capacity(children.len() + 1)
-    for c in children {
-        if c == before { next.push(child) }
-        next.push(c)
-    }
-    children = move next
+priv fn ssr_attr(mut attrs: Vec<SsrAttr>, name: str, move value: str) {
+    let low = std.text.ascii_lower_str(name)
+    if ssr_safe_attr(low, value) { ssr_set(mut attrs, move low, move value) } else { ssr_unset(mut attrs, low) }
+}
+
+/// Add a node under `parent` and answer its index.
+priv fn ssr_put(mut tree: Vec<SsrNode>, parent: u64, move node: SsrNode) -> u64 {
+    let at = tree.len()
+    node.parent = parent.to_u32()
+    tree.push(move node)
+    tree[parent].children.push(at.to_u32())
+    at
 }
 
 /// `chosen` is the value set on the enclosing `<select>` until an option matches it.
 priv fn ssr_write(tree: Vec<SsrNode>, id: u32, mut chosen: Option<str>, mut out: str) {
     let at = id.to_u64()
     match tree[at].kind {
-        .Anchor => return,
         .Text => {
             ssr_write_text(tree, at, mut out)
             return
@@ -226,7 +238,6 @@ priv fn ssr_write_text(tree: Vec<SsrNode>, at: u64, mut out: str) {
 priv fn ssr_text_of(tree: Vec<SsrNode>, id: u32) -> str {
     let at = id.to_u64()
     match tree[at].kind {
-        .Anchor => "",
         .Text => tree[at].text.clone(),
         .Element => {
             let all = ""
@@ -263,7 +274,7 @@ priv fn ssr_escape(s: str, quoted: bool, mut out: str) {
     if quoted { out.push(t.replace("\"", "&quot;")) } else { out.push(t) }
 }
 
-/// Must refuse what `js/platelets.js` refuses, plus names HTML text cannot carry.
+/// Must refuse what `js/platelix.js` refuses, plus names HTML text cannot carry.
 priv fn ssr_safe_attr(name: str, value: str) -> bool {
     if !ssr_name_ok(name, true) || name.starts_with("on") || name == "srcdoc" { return false }
     let is_url = name == "href" || name == "src" || name == "action" || name == "formaction" || name == "xlink:href"

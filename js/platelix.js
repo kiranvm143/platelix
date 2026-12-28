@@ -1,0 +1,262 @@
+// The browser half of Platelix: applies frames from Blood to the page and sends events back.
+// The format is described in pkg/platelix/ops.blood; change both together.
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+const URL_ATTRS = new Set(["href", "src", "action", "formaction", "xlink:href"]);
+const HTML = "http://www.w3.org/1999/xhtml";
+const SVG = "http://www.w3.org/2000/svg";
+const BUBBLES = new Set(["click", "dblclick", "input", "change", "submit", "keydown", "keyup", "pointerdown", "pointerup", "focusin", "focusout"]);
+const unsafeUrl = (s) => /^(javascript|vbscript|data:text\/html)/i.test(s.replace(/[\u0000-\u0020]/g, ""));
+
+/** Load a Platelix app and mount it inside `root`. */
+export async function mount(root, source) {
+  const code = source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer();
+  const { instance } = await WebAssembly.instantiate(code, {});
+  const x = instance.exports;
+  x.__wasm_call_ctors?.();
+
+  const nodes = [undefined, root];
+  const shared = new Set();   // event types listened for on the root
+  const listeners = new Map(); // tag -> { id, scope, slot }
+  const requests = new Map();  // tag -> AbortController
+  const timers = new Map();
+  const routes = new Set();
+  const queue = [];
+  let out = 0, cap = 0, busy = false;
+
+  const alloc = (n) => {
+    const p = x.blood_alloc(n, 16) >>> 0;
+    if (!p) throw new Error("Platelix: out of memory");
+    return p;
+  };
+
+  // A trap leaves the app's state half changed, so it stops there and says why.
+  let stopped = false;
+  function run(call) {
+    if (stopped) return 0;
+    try { return call(); } catch (e) {
+      stopped = true;
+      if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+      throw new Error("Platelix: the app stopped. If a view call sits inside an if or a for, use v.when or v.each; " +
+        "if a binding sits directly in a when or a row, put it inside an element.", { cause: e });
+    }
+  }
+
+  const handle = run(() => x.platelix_open());
+  if (!handle) throw new Error("Platelix: the app failed to start");
+
+  function draw() {
+    let n = x.platelix_frame(handle, out, cap) >>> 0;
+    if (n > cap) {
+      if (cap) x.blood_free(out, cap);
+      cap = Math.max(n, 4096);
+      out = alloc(cap);
+      n = x.platelix_frame(handle, out, cap) >>> 0;
+    }
+    if (n) apply(new DataView(x.memory.buffer, out, n));
+  }
+
+  // Changing the page can itself fire events (removing a focused field blurs it), so
+  // events wait their turn and are dropped if their element has gone by then.
+  function send(id, scope, slot, text, status = 0) {
+    queue.push([id, nodes[id], scope, slot, text, status]);
+    if (busy || stopped) return;
+    busy = true;
+    try {
+      while (queue.length) {
+        const [i, node, ...rest] = queue.shift();
+        if (node && nodes[i] === node) deliver(...rest);
+      }
+    } finally { busy = false; }
+  }
+
+  function reply(tag, text, status) {
+    const l = listeners.get(tag);
+    if (l) send(l.id, l.scope, l.slot, text, status);
+  }
+
+  async function request(tag, method, url, body) {
+    requests.get(tag)?.abort();
+    const mine = new AbortController();
+    requests.set(tag, mine);
+    let text = "", status = 0;
+    try {
+      const init = { method, signal: mine.signal };
+      if (body) { init.body = body; init.headers = { "content-type": "application/json" }; }
+      const res = await fetch(url, init);
+      text = await res.text();
+      status = res.status;
+    } catch (e) { text = String(e?.message ?? e); }
+    if (requests.get(tag) !== mine) return;
+    requests.delete(tag);
+    reply(tag, text, status);
+  }
+
+  const routed = () => { for (const r of [...routes]) send(r.id, r.scope, r.slot, location.pathname); };
+  function go(path) {
+    const to = new URL(path, location.href);
+    if (to.origin !== location.origin) { console.warn("Platelix: refused to leave the site from go()"); return; }
+    if (to.href !== location.href) history.pushState(null, "", to);
+    queueMicrotask(routed);
+  }
+  addEventListener("popstate", routed);
+  root.addEventListener("click", (e) => {
+    const a = e.target.closest?.("a[data-platelix-link]");
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target) return;
+    if (a.origin !== location.origin) return;
+    e.preventDefault();
+    go(a.href);
+    scrollTo(0, 0);
+  });
+
+  function deliver(scope, slot, text, status) {
+    const raw = encoder.encode(text);
+    const p = alloc(raw.length || 1);
+    try {
+      new Uint8Array(x.memory.buffer, p, raw.length).set(raw);
+      const n = run(() => x.platelix_event(handle, scope, slot, status, p, raw.length));
+      if (n) draw();
+    } finally {
+      if (!stopped) x.blood_free(p, raw.length || 1);
+    }
+  }
+
+  const names = [""];
+  const stack = [root];
+  let view, bytes, at = 0;
+  const u32 = () => { const v = view.getUint32(at, true); at += 4; return v; };
+  function str() {
+    const n = u32(), from = at;
+    at += n;
+    if (n < 24) {
+      // Short plain text is quicker to build by hand than through TextDecoder.
+      let s = "";
+      for (let i = from; i < at; i++) {
+        if (bytes[i] > 127) return decoder.decode(bytes.subarray(from, at));
+        s += String.fromCharCode(bytes[i]);
+      }
+      return s;
+    }
+    return decoder.decode(bytes.subarray(from, at));
+  }
+  const name = () => { const n = u32(); return n ? names[n] : str(); };
+
+  function setAttr(node, key, value) {
+    if (key === "class" && node.namespaceURI === HTML) { node.className = value; return; }
+    const k = key.toLowerCase();
+    if (k.startsWith("on") || k === "srcdoc" || (URL_ATTRS.has(k) && unsafeUrl(value))) {
+      node.removeAttribute(key);
+      console.warn(`Platelix: refused unsafe attribute ${key}`);
+    } else node.setAttribute(key, value);
+  }
+
+  // Events that bubble share one listener on the root; the element only holds its slot number.
+  function fire(e) {
+    const key = "$" + e.type;
+    for (let n = e.target; n && n !== root.parentNode; n = n.parentNode) {
+      if (n[key] === undefined) continue;
+      dispatch(e, n, n[key]);
+      if (e.cancelBubble) return;
+    }
+  }
+  function dispatch(e, n, slot) {
+    if (e.type === "submit") e.preventDefault();
+    const text = e.type.startsWith("key") ? e.key
+      : n.type === "checkbox" ? String(n.checked) : String(n.value ?? "");
+    send(n.$id, n.$scope, slot, text);
+  }
+  function listen(node, id, scope, slot, type) {
+    node.$id = id;
+    node.$scope = scope;
+    if (BUBBLES.has(type)) {
+      // A second handler for the same event on one element gets a listener of its own.
+      if (node["$" + type] === undefined) {
+        node["$" + type] = slot;
+        if (!shared.has(type)) { shared.add(type); root.addEventListener(type, fire); }
+        return;
+      }
+    }
+    node.addEventListener(type, (e) => dispatch(e, node, slot));
+  }
+
+  function apply(v) {
+    view = v;
+    bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    at = 0;
+    const end = v.byteLength;
+    const late = [];
+    while (at < end) {
+      const op = bytes[at++];
+      const top = stack[stack.length - 1];
+      switch (op) {
+        case 1: {
+          const tag = name(), within = top.$parent ?? top;
+          const svg = tag === "svg" || (within.namespaceURI === SVG && within.localName !== "foreignObject");
+          stack.push(svg ? document.createElementNS(SVG, tag) : document.createElement(tag));
+          break;
+        }
+        case 2: stack.pop(); stack[stack.length - 1].appendChild(top); break;
+        case 3: top.appendChild(document.createTextNode(str())); break;
+        case 4: { const k = name(); setAttr(top, k, name()); break; }
+        case 5: nodes[u32()] = top; break;
+        case 6: { const id = u32(); top.appendChild(nodes[id] = document.createTextNode(str())); break; }
+        case 7: top.appendChild(nodes[u32()] = document.createComment("")); break;
+        case 8: {
+          const group = document.createDocumentFragment();
+          group.$parent = nodes[u32()].parentNode;
+          stack.push(group);
+          break;
+        }
+        case 9: { const ref = nodes[u32()]; stack.pop(); ref.parentNode.insertBefore(top, ref); break; }
+        case 10: { const ref = nodes[u32()]; ref.parentNode.insertBefore(nodes[u32()], ref); break; }
+        case 11: nodes[u32()].remove(); break;
+        case 12: { const id = u32(); if (nodes[id].$tagged) forget(id); nodes[id] = undefined; break; }
+        case 13: { const n = nodes[u32()]; n.data = str(); break; }
+        case 14: { const n = nodes[u32()], k = name(); setAttr(n, k, str()); break; }
+        case 15: {
+          const n = nodes[u32()], s = str();
+          // A select has no options to choose from until its children are in.
+          if (n.localName === "select") late.push([n, s]); else if (n.value !== s) n.value = s;
+          break;
+        }
+        case 16: { const n = nodes[u32()], k = name(); n[k] = bytes[at++] === 1; break; }
+        case 17: { const id = u32(), scope = u32(), slot = u32(); listen(nodes[id], id, scope, slot, name()); break; }
+        case 18: {
+          const r = { id: u32(), scope: u32(), slot: u32() };
+          const node = nodes[r.id];
+          node.$tagged = true;
+          routes.add(r);
+          queueMicrotask(() => { if (nodes[r.id] === node) send(r.id, r.scope, r.slot, location.pathname); });
+          break;
+        }
+        case 19: {
+          const l = { id: u32(), scope: u32(), slot: u32() };
+          nodes[l.id].$tagged = true;
+          listeners.set(str(), l);
+          break;
+        }
+        case 20: request(str(), str(), str(), str()); break;
+        case 21: go(str()); break;
+        case 22: {
+          const ms = u32(), tag = str();
+          clearTimeout(timers.get(tag));
+          timers.set(tag, setTimeout(() => { timers.delete(tag); reply(tag, "", 0); }, ms));
+          break;
+        }
+        case 23: names.push(str()); break;
+        default: throw new Error(`Platelix: unknown opcode ${op}. Do platelix.js and the app come from the same version?`);
+      }
+    }
+    for (const [n, s] of late) n.value = s;
+  }
+
+  function forget(id) {
+    for (const r of routes) if (r.id === id) routes.delete(r);
+    for (const [tag, l] of listeners) if (l.id === id) listeners.delete(tag);
+  }
+
+  busy = true;
+  draw();
+  busy = false;
+  return { liveNodes: () => nodes.filter(Boolean).length - 1 };
+}

@@ -9,15 +9,15 @@ pub struct Product {
 }
 
 pub struct State {
-    pub path: platelets.Signal<str>
-    pub products: platelets.Signal<Vec<Product>>
-    pub search: platelets.Signal<str>
-    pub loading: platelets.Signal<bool>
-    pub error: platelets.Signal<str>
-    pub cart: platelets.Signal<Vec<u64>>
+    pub path: platelix.Signal<str>
+    pub products: platelix.Signal<Vec<Product>>
+    pub search: platelix.Signal<str>
+    pub loading: platelix.Signal<bool>
+    pub error: platelix.Signal<str>
+    pub cart: platelix.Signal<Vec<u64>>
 }
 
-pub fn init(mut cx: platelets.Cx) -> State {
+pub fn init(mut cx: platelix.Cx) -> State {
     cx.fetch("products", "/examples/shop/api/products.json")
     State {
         path: cx.signal("/"),
@@ -29,7 +29,7 @@ pub fn init(mut cx: platelets.Cx) -> State {
     }
 }
 
-fn loaded(mut s: State, mut cx: platelets.Cx) {
+fn loaded(mut s: State, mut cx: platelix.Cx) {
     cx.set(mut s.loading, false)
     if !cx.ok() {
         cx.set(mut s.error, "The shop could not be reached.")
@@ -46,18 +46,18 @@ fn loaded(mut s: State, mut cx: platelets.Cx) {
 
 /// The product a `/item/:id` path names, or 0.
 fn item_id(path: str) -> u64 {
-    let parts = platelets.match_path("/item/:id", path) ?? []
+    let parts = platelix.match_path("/item/:id", path) ?? []
     if parts.is_empty() { 0 } else { std.num.parse_u64(parts[0]) ?? 0 }
 }
 
-fn matching(s: State, mut r: platelets.Reader) -> Vec<u64> {
+fn matching(s: State, mut r: platelix.Reader) -> Vec<u64> {
     let want = std.text.ascii_lower_str(r.get(s.search).trim())
     r.with(s.products) { all =>
         [p.id for p in all if std.text.ascii_lower_str(p.name).contains(want)]
     }
 }
 
-fn field(s: State, mut r: platelets.Reader, id: u64, pick: Product -> str) -> str {
+fn field(s: State, mut r: platelix.Reader, id: u64, pick: Product -> str) -> str {
     r.with(s.products) { all =>
         let out = ""
         for p in all { if p.id == id { out = pick(p) } }
@@ -65,7 +65,7 @@ fn field(s: State, mut r: platelets.Reader, id: u64, pick: Product -> str) -> st
     }
 }
 
-pub fn app(mut v: platelets.View<State>) {
+pub fn app(mut v: platelix.View<State>) {
     v.main { v =>
         v.on_route { s, cx => cx.set(mut s.path, cx.input()) }
         v.on_reply("products") { s, cx => loaded(mut s, mut cx) }
@@ -105,7 +105,7 @@ fn page_item(path: str) -> Vec<u64> {
     if id == 0 { [] } else { [id] }
 }
 
-fn list_page(mut v: platelets.View<State>) {
+fn list_page(mut v: platelix.View<State>) {
     v.input { v =>
         v.attr("type", "search")
         v.attr("aria-label", "Search products")
@@ -123,7 +123,7 @@ fn list_page(mut v: platelets.View<State>) {
     }
 }
 
-fn item_page(mut v: platelets.View<State>, id: u64) {
+fn item_page(mut v: platelix.View<State>, id: u64) {
     v.h1 { v => v.show { s, r => field(s, mut r, id, { p => p.name.clone() }) } }
     v.p { v => v.show { s, r => field(s, mut r, id, { p => p.about.clone() }) } }
     v.button { v =>

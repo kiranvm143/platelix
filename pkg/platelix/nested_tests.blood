@@ -1,4 +1,4 @@
-namespace platelets
+namespace platelix
 
 struct Nest { ids: Signal<Vec<u64>>, open: Signal<bool> }
 
@@ -22,13 +22,13 @@ test "moving a row moves the nodes its nested lists put at its top level" {
     let v = View.new(nest)
     v.mount(nest_page)
     v.event(0, 1, 0, "", nest_page)
-    // span, when-anchor and text of one row, each a 9-byte op.
-    assert v.frame().len() == 27
+    // The span, the marker after it, and the text of one row.
+    assert tally(v.frame().view_of(), OP_BEFORE) == 3
 }
 
 test "removing rows removes the nodes of their nested lists" {
     let v = View.new(nest)
     v.mount(nest_page)
     v.event(0, 2, 0, "", nest_page)
-    assert v.frame().len() == 30
+    assert tally(v.frame().view_of(), OP_REMOVE) == 6
 }

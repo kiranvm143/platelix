@@ -1,0 +1,10 @@
+/// The keyed-table benchmark app, written with platelix.
+Package {
+    name: "platelix_table"
+    src: "."
+    entry: "platelix_table.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

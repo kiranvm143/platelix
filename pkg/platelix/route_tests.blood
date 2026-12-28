@@ -1,4 +1,4 @@
-namespace platelets
+namespace platelix
 
 test "paths match by segment" {
     assert match_path("/", "/") is .Some(_)
@@ -7,4 +7,6 @@ test "paths match by segment" {
     assert match_path("/users/:id", "/posts/7") is .None
     assert (match_path("/users/:id/posts/:post", "/users/7/posts/a-b") ?? []).len() == 2
     assert (match_path("/users/:id", "/users/7") ?? [])[0] == "7"
+    assert (match_path("/users/:id", "/users/a%20b%2Fc") ?? [])[0] == "a b/c"
+    assert match_path("/users/:id", "/users/%ff") is .None
 }

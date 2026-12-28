@@ -1,0 +1,74 @@
+namespace platelix
+
+/// One frame of page changes. `js/platelix.js` and `ssr.blood` read it; change all three together.
+///
+/// Building works on a stack: `OPEN` pushes an element, `CLOSE` appends it to the one below. Only
+/// nodes that something will touch again get an id (`REF`), and ids are reused after `FREE`.
+/// Numbers are little-endian u32, strings are a length then UTF-8. A `name` is a number from an
+/// earlier `NAME`, or 0 followed by a string, so repeated tags and attributes are sent once.
+pub struct Ops {
+    priv bytes: std.bytes.Bytes
+    priv names: Map<str, u32>
+}
+
+const OP_OPEN: u8 = 1       // name
+const OP_CLOSE: u8 = 2
+const OP_TEXT: u8 = 3       // string
+const OP_ATTR: u8 = 4       // name, name        (element on top of the stack)
+const OP_REF: u8 = 5        // id                (element on top of the stack)
+const OP_LIVE_TEXT: u8 = 6  // id, string
+const OP_ANCHOR: u8 = 7     // id
+const OP_FRAG: u8 = 8       // id                push a loose group of new rows for the list ending at id
+const OP_INSERT: u8 = 9     // id                pop that group, put it before id
+const OP_BEFORE: u8 = 10    // id, moved id
+const OP_REMOVE: u8 = 11    // id
+const OP_FREE: u8 = 12      // id
+const OP_SET_TEXT: u8 = 13  // id, string
+const OP_SET_ATTR: u8 = 14  // id, name, string
+const OP_VALUE: u8 = 15     // id, string
+const OP_FLAG: u8 = 16      // id, name, 0 or 1
+const OP_LISTEN: u8 = 17    // id, scope, slot, name
+const OP_ROUTE: u8 = 18     // id, scope, slot
+const OP_REPLY: u8 = 19     // id, scope, slot, string
+const OP_FETCH: u8 = 20     // tag, method, url, body
+const OP_GO: u8 = 21        // string
+const OP_TIMER: u8 = 22     // milliseconds, string
+const OP_NAME: u8 = 23      // string            takes the next number, from 1
+
+/// Longer or later strings are sent whole, so generated values cannot grow the table forever.
+const NAME_MAX_LEN: u64 = 32
+const NAME_MAX_COUNT: u64 = 512
+
+pub fn Ops.new() -> Ops { Ops { bytes: std.bytes.Bytes.new(), names: Map.new() } }
+
+pub fn Ops.op(mut o: Ops, op: u8) { o.bytes.push_byte(op) }
+
+pub fn Ops.num(mut o: Ops, n: u32) { o.bytes.push_u32_le(n) }
+
+pub fn Ops.id(mut o: Ops, op: u8, id: u32) {
+    o.bytes.push_byte(op)
+    o.bytes.push_u32_le(id)
+}
+
+pub fn Ops.str(mut o: Ops, s: str) {
+    o.bytes.push_u32_le(s.len().to_u32())
+    o.bytes.push_str(s)
+}
+
+/// The number for `s`, announcing it first if it is new. Call before starting the op that uses it.
+pub fn Ops.name(mut o: Ops, s: str) -> u32 {
+    if s.len() > NAME_MAX_LEN { return 0 }
+    if o.names.lookup(s) is .Some(n) { return n }
+    if o.names.len() >= NAME_MAX_COUNT { return 0 }
+    let n = (o.names.len() + 1).to_u32()
+    o.names.insert(s.clone(), n)
+    o.op(OP_NAME)
+    o.str(s)
+    n
+}
+
+/// Finish what [[Ops.name]] began.
+pub fn Ops.named(mut o: Ops, n: u32, s: str) {
+    o.num(n)
+    if n == 0 { o.str(s) }
+}

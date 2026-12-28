@@ -1,0 +1,10 @@
+/// Lists inside lists, driven at random by tests/stress.mjs.
+Package {
+    name: "stress"
+    src: "."
+    entry: "stress.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

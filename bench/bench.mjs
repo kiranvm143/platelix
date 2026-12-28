@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import os from "node:os";
 const { chromium } = createRequire(import.meta.url)("playwright");
-const SAMPLES = 15, WARMUP = 5, APPS = ["platelets", "web"];
+const SAMPLES = 15, WARMUP = 5, APPS = ["platelix", "web"];
 const OPS = {
   create1k: { act: "#create1k" },
   replace1k: { before: ["#create1k"], act: "#create1k" },
@@ -49,14 +49,14 @@ const median = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 try {
   const pages = {};
   for (const app of APPS) pages[app] = await open(app);
-  assert.equal(await pages.platelets.evaluate(() => crossOriginIsolated), true);
+  assert.equal(await pages.platelix.evaluate(() => crossOriginIsolated), true);
 
   const script = ["#create1k", "#update", "#swap", "tbody tr:nth-child(7) .pick", "tbody tr:nth-child(3) .pick",
     "tbody tr:nth-child(4) .del", "tbody tr:nth-child(3) .del", "#swap", "#update", "#clear", "#create1k",
     "#create10k", "#swap", "#update", "tbody tr:nth-child(9000) .del", "#clear"];
   for (const step of script) {
     for (const app of APPS) await click(pages[app], step);
-    const [a, b] = [await rows(pages.platelets), await rows(pages.web)];
+    const [a, b] = [await rows(pages.platelix), await rows(pages.web)];
     assert.deepEqual(a, b, `the apps differ after ${step}`);
     if (step === "#create1k") assert.equal(a.length, 1000);
   }
@@ -64,7 +64,7 @@ try {
 
   const times = {};
   for (const [name, op] of Object.entries(OPS)) {
-    times[name] = { platelets: { script: [], layout: [] }, web: { script: [], layout: [] } };
+    times[name] = { platelix: { script: [], layout: [] }, web: { script: [], layout: [] } };
     for (let i = 0; i < WARMUP + SAMPLES; i++) {
       for (const app of i % 2 ? APPS : [...APPS].reverse()) {
         const page = pages[app];
@@ -97,6 +97,6 @@ try {
     date: new Date().toISOString(), chromium: browser.version(), cpu: os.cpus()[0].model,
     opt: process.env.OPT || "z", samples: SAMPLES, warmup: WARMUP, sizes, median_ms: ms, samples_ms: times }, null, 1) + "\n");
   console.table(Object.fromEntries(Object.entries(ms).map(([n, v]) => [n, {
-    "platelets script": v.platelets.script, "web script": v.web.script, "platelets +layout": v.platelets.layout, "web +layout": v.web.layout }])));
+    "platelix script": v.platelix.script, "web script": v.web.script, "platelix +layout": v.platelix.layout, "web +layout": v.web.layout }])));
   console.log(JSON.stringify(sizes));
 } finally { await browser.close(); server.close(); }

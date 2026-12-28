@@ -1,4 +1,4 @@
-# Platelets guide
+# Platelix guide
 
 An app is a state struct, an `init` function that fills it, and a view function that describes the page.
 
@@ -7,9 +7,9 @@ An app is a state struct, an `init` function that fills it, and a view function 
 A signal is a value the page can depend on. Create them in `init`:
 
 ```blood
-pub struct State { pub count: platelets.Signal<u64> }
+pub struct State { pub count: platelix.Signal<u64> }
 
-pub fn init(mut cx: platelets.Cx) -> State {
+pub fn init(mut cx: platelix.Cx) -> State {
     State { count: cx.signal(0) }
 }
 ```
@@ -23,7 +23,7 @@ Reading and writing use two different handles, so a view cannot change state by 
 
 `set` with an equal value is not a change. `update` always is.
 
-State does not have to be in a signal. Plain fields work, but the page does not follow them. If a binding shows a plain field, change a signal it reads at the same time.
+State does not have to be in a signal. Plain fields work, but the page does not follow them. If a binding shows a plain field, it also has to read a signal that changes at the same time.
 
 ## Elements
 
@@ -47,6 +47,8 @@ v.button { v =>
 | `v.value { s, r => str }` | yes | A field's current value |
 | `v.flag(name) { s, r => bool }` | yes | `checked`, `disabled` and other on/off properties |
 
+Attributes, bindings and handlers belong inside an element. Placed directly in a row or a `when`, they stop the app: a failed assertion in a native test, `unreachable` in the browser console.
+
 Text is always inserted as text, never as HTML. `on...` attributes, `srcdoc` and `javascript:` links are refused.
 
 ## Events
@@ -55,7 +57,9 @@ Text is always inserted as text, never as HTML. `on...` attributes, `srcdoc` and
 
 ## The one rule: a fixed shape
 
-The view function runs again after every event, and Platelets recognises each binding by its position. So **do not use `if` or `for` around view calls.** Use `when` and `each`:
+The view function runs again after every event, and Platelix recognises each binding by its position. So **do not put `if` or `for` around view calls.** The compiler cannot catch this, but the running app does: it stops, and the browser console names the likely cause.
+
+Use `when` and `each`:
 
 ```blood
 v.when({ s, r => r.get(s.open) }) { v => v.p { v => v.text("Hello") } }
@@ -65,13 +69,39 @@ v.each({ s, r => r.get(s.order) }) { v, id =>
 }
 ```
 
-`each` takes a list of `u64` keys. Keep items in a `Map<u64, Item>` and their order in a `Signal<Vec<u64>>`: changing one item then touches one row. Keys must be unique.
+There is no `else`: write a second `when` with the opposite condition.
 
-An `if` on something that never changes during a row's life, such as its `id`, is safe.
+`each` takes a list of `u64` keys. Keep items in a `Map<u64, Item>` and their order in a `Signal<Vec<u64>>`, so changing one item touches one row. Keys must be unique; a repeated key is shown once.
+
+`if` is fine inside a binding's closure. Around view calls it is safe only on something that never changes while the row exists, such as its `id`.
+
+## Selecting one of many
+
+For a selected row or an open tab, use a choice instead of a signal. Only the rows that gain or lose the choice are refreshed.
+
+```blood
+pub struct State { pub selected: platelix.Choice }   // cx.choice() in init
+
+v.bind("class") { s, r => if r.chosen(s.selected, id) { "on" } else { "" } }
+v.on_click { s, cx => cx.choose(mut s.selected, id) }
+```
+
+`r.choice(s.selected)` gives the chosen key, or 0 for none, so 0 cannot be a row's key here.
 
 ## Parts of a page
 
-A component is a function: `fn price_tag(mut v: platelets.View<State>, id: u64) { ... }`. It can take any arguments, including closures.
+A component is a function that takes the view:
+
+```blood
+fn field(mut v: platelix.View<State>, label: str, body: (mut platelix.View<State>) -> ()) {
+    v.label { v =>
+        v.text(label)
+        body(mut v)
+    }
+}
+```
+
+Call it as `field(mut v, "Name") { v => ... }`. It has no state of its own; keep that in `State`.
 
 ## Pages
 
@@ -81,31 +111,41 @@ v.link("/item/3") { v => v.text("Tumbler") }
 v.when({ s, r => r.get(s.path) == "/" }) { v => home(mut v) }
 ```
 
-`platelets.match_path("/item/:id", path)` gives back the `:` parts. `cx.go("/path")` navigates from a handler. Path parts arrive as they are in the address, still percent-encoded.
+`platelix.match_path("/item/:id", path)` gives back the `:` parts. `cx.go("/path")` navigates from a handler.The parts are percent-decoded.
 
 ## Loading data and waiting
 
 ```blood
-cx.fetch("products", "/api/products")          // in init or a handler
-cx.request("save", "POST", "/api/items", json) // any method; the body is sent as JSON
-cx.after("saved-note", 2000)                   // a timer
+// In init or a handler:
+cx.fetch("note", "/api/note")
+cx.request("save", "POST", "/api/items", json)
+cx.after("reminder", 2000)
+```
 
-v.on_reply("products") { s, cx =>
-    if cx.ok() { ... cx.input() ... }
+```blood
+// In the view, inside an element:
+v.on_reply("note") { s, cx =>
+    if cx.ok() { cx.set(mut s.note, cx.input()) }
 }
 ```
 
-`cx.status()` is the HTTP status, or 0 if no answer came. A newer request with the same tag replaces the older one. If the element that holds `on_reply` has left the page, the answer is dropped.
+`request` takes any method and sends its body as JSON. `after` waits that many milliseconds, then calls `on_reply` with an empty input.
+
+`cx.status()` is the HTTP status, or 0 if no answer came. A newer request with the same tag replaces the older one. If the element that holds `on_reply` has left the page, the answer is dropped, so put it on an element that stays. Use one `on_reply` per tag.
 
 ## Rendering on a server
 
-`platelets.render_html(init, app)` gives the first page as HTML from a native Blood program. The browser does not yet take over that HTML; `mount` builds its own nodes. Clear the container before mounting. Requests started in `init` are not made on the server.
+`platelix.render_html(init, app)` gives the first page as HTML from a native Blood program. The browser does not yet take over that HTML; `mount` builds its own nodes. Clear the container before mounting. Requests started in `init` are not made on the server.
 
 ## Testing without a browser
 
 ```blood
-let v = platelets.View.new(init)
-v.mount(app)
-v.event(0, 0, 0, "", app)   // scope, slot, status, input
-assert v.frame().len() > 0
+test "a click counts" {
+    let v = platelix.View.new(init)
+    v.mount(app)
+    v.event(0, 0, 0, "", app)
+    assert v.frame().len() > 0
+}
 ```
+
+The numbers are the scope, the slot and the HTTP status. The app itself is scope 0. Slots count every binding, handler, `when` and `each` in the order they are written, from 0. `v.state()` gives the state, but only the framework can look inside a signal, so check rendered output with `render_html` or test your handler functions through plain fields.
