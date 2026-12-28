@@ -1,0 +1,4 @@
+git clone https://github.com/kiranvm143/platelix
+node platelix/cli/platelix.mjs new my_app
+cd my_app
+node ../platelix/cli/platelix.mjs dev
