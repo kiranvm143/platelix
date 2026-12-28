@@ -185,7 +185,10 @@ try {
   const use = (color) => [["use_program", "flat"], ["uniform", "color", color], ["attribute", "at", "corner", 2, 2, 0, 0], ["attribute", "across", "places", 1, 1, 0, 1]];
   assert.deepEqual(await scene(gpu(...base2), gpu(["clear", 0, 0, 1, 1], ...use([1, 0, 0, 1]), ["draw", "triangles", 0, 3, 1]), [0.1, 0.1], [0.6, 0.1], [0.45, 0.9]), [RED, BLUE, BLUE]);
   assert.deepEqual(await scene(null, gpu(["clear", 0, 0, 1, 1], ...use([1, 0, 0, 1]), ["draw", "triangles", 0, 3, 2]), [0.1, 0.1], [0.6, 0.1]), [RED, RED], "one for each place");
-  assert.deepEqual(await scene(null, gpu(["clear", 0, 0, 1, 1], ...use([1, 0, 0, 0.5]), ["blend", "alpha"], ["draw_indices", "triangles", "all", 1]), [0.1, 0.1], [0.6, 0.1]), [[128, 0, 127, 255], BLUE], "blended, by index");
+  const mixed = await scene(null, gpu(["clear", 0, 0, 1, 1], ...use([1, 0, 0, 0.5]), ["blend", "alpha"], ["draw_indices", "triangles", "all", 1]), [0.1, 0.1], [0.6, 0.1]);
+  // Half of 255 is 127 on some graphics drivers and 128 on others.
+  assert.ok([128, 0, 127, 255].every((n, i) => Math.abs(mixed[0][i] - n) <= 1), `blended, by index: ${mixed[0]}`);
+  assert.deepEqual(mixed[1], BLUE, "blended, by index");
   assert.deepEqual(await scene(null, gpu(["clear", 0, 0, 1, 1], ...use([1, 0, 0, 1]), ["draw", "triangles", 0, 3, 1]), [0.1, 0.1]), [RED], "blending ends with the frame");
   const TINT = "uniform sampler2D from; uniform vec2 u_size; uniform float list[3]; uniform int plus; uniform mat4 m; out vec4 o; void main() { o = texture(from, uv); o.g = list[2]; if (plus == 2) o.b = u_size.x > 1.0 ? (m * vec4(1, 0, 0, 0)).y : 0.0; }";
   const pictures = gpu(["screen_program", "tint", TINT], ["texture", "two", 2, 1, "", [255, 0, 0, 255, 0, 0, 0, 255]], ["target", "small", 4, 4, "smooth"], ["screen_program", "copy", "uniform sampler2D from; out vec4 o; void main() { o = texture(from, uv); }"],
