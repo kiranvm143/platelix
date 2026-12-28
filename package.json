@@ -1,7 +1,7 @@
 {
   "name": "platelix",
   "version": "0.14.0",
-  "description": "A small, fast web UI framework for Blood, made for AI agents and developers",
+  "description": "The Blood UI framework agents get right the first time",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
   "author": "Kiran Markad",
