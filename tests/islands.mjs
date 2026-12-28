@@ -166,7 +166,7 @@ try {
   assert.ok(await page.getByText("1 for ₹140").count());
 
   // --- tabs, copying and light or dark, with no WebAssembly ---
-  page = await open("/", { colorScheme: "light", permissions: ["clipboard-read", "clipboard-write"] });
+  page = await open("/", { colorScheme: "light", ...(browser.browserType().name() === "chromium" && { permissions: ["clipboard-read", "clipboard-write"] }) });
   await page.getByRole("tab", { name: "Linux" }).focus();
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "Windows");
@@ -174,7 +174,7 @@ try {
   assert.equal(await page.getByRole("tabpanel").count(), 1);
   await button(page, "Copy").click();
   await button(page, "Copied").waitFor();
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "tea.exe order assam");
+  if (browser.browserType().name() === "chromium") assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "tea.exe order assam");
   await button(page, "Copy").waitFor();
   await button(page, "Light or dark").click();
   const shade = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.documentElement).colorScheme]);

@@ -16,11 +16,12 @@ for (const name of names) {
   const r = spawnSync(process.execPath, ["--require", fileURLToPath(new URL("engine.cjs", import.meta.url)), fileURLToPath(new URL(`${name}.mjs`, import.meta.url))], { encoding: "utf8", timeout: 300_000, env: { ...process.env, SEED: "1" } });
   const out = r.stdout + r.stderr, ok = r.status === 0;
   const why = ok ? "" : (r.error?.code === "ETIMEDOUT" ? "took longer than five minutes" : (/^(?:\w*Error[^\n]*|[^\n]*Error[ :\[][^\n]*)/m.exec(out)?.[0] ?? "")) + " " + (/tests\/\w+\.mjs:\d+/.exec(out)?.[0] ?? "");
-  rows.push({ name, ok, why: why.replaceAll("|", "/").slice(0, 260) });
+  rows.push({ name, ok, out: out.split("\n").filter((l) => !/^\s+at (?!.*tests\/)/.test(l)).slice(-60).join("\n").slice(-4000).replaceAll("`", "'"), why: why.replaceAll("|", "/").slice(0, 260) });
   console.log(`${ok ? "ok" : "NOT OK"}: ${name} in ${browser}, ${Math.round((Date.now() - at) / 1000)} s${ok ? "" : `\n${out.split("\n").slice(-45).join("\n")}`}`);
 }
 const table = [`## ${browser}: ${rows.filter((r) => r.ok).length} of ${rows.length}`, "", "| Test | | Why |", "| --- | --- | --- |", ...rows.map((r) => `| ${r.name} | ${r.ok ? "ok" : "**not ok**"} | ${r.why} |`), ""].join("\n");
+const more = rows.filter((r) => !r.ok).map((r) => `<details><summary>${r.name}</summary>\n\n~~~text\n${r.out}\n~~~\n\n</details>\n`).join("\n");
 console.log(table);
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, table + "\n");
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${table}\n${more}\n`);
 const lost = rows.filter((r) => !r.ok && MUST.includes(r.name));
 if (lost.length) { console.error(`Used to pass in ${browser}: ${lost.map((r) => r.name).join(", ")}`); process.exit(1); }

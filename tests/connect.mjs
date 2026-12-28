@@ -271,12 +271,13 @@ try {
   await press(page, "Copy the day");
   await says(page, "Your browser did not allow that.");
   await closed.close();
-  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  const readable = browser.browserType().name() === "chromium";
+  if (readable) await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
   page = await open("/");
   await page.getByRole("button", { name: "Monday: 3" }).click();
   await press(page, "Copy the day");
   await says(page, "Copied.");
-  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Best day: Monday");
+  if (readable) assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Best day: Monday");
   await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException("no", "NotAllowedError")); });
   await press(page, "Copy the day");
   await says(page, "Your browser did not allow that.");

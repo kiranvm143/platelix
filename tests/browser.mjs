@@ -198,19 +198,21 @@ try {
   await button("Full screen").click();
   await until("full screen, or its refusal", async () => (await page.evaluate(() => document.fullscreenElement?.id)) === "drawing" || (await page.getByText("This browser has no full screen.").count()) === 1);
 
-  // --- touch: a finger drags the card and does not scroll the page ---
-  const phone = await (await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true })).newPage();
-  phone.on("pageerror", (e) => errors.push(e.message));
-  await phone.goto(base);
-  await phone.getByText("bold").first().waitFor();
-  const small = phone.getByRole("listitem", { name: "Sharpen pencils" }), sb = await small.boundingBox(), sd = await middle(phone.getByRole("region", { name: "Done" }));
-  const cdp = await phone.context().newCDPSession(phone);
-  const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
-  await touch("touchStart", sb.x + 10, sb.y + 8);
-  for (let i = 1; i <= 8; i++) await touch("touchMove", sb.x + 10 + ((sd[0] - sb.x - 10) * i) / 8, sb.y + 8 + ((sd[1] - sb.y - 8) * i) / 8);
-  await touch("touchEnd");
-  await phone.getByRole("region", { name: "Done" }).getByRole("listitem", { name: "Sharpen pencils" }).waitFor();
-  assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing sticks out on a phone");
+  // --- touch: a finger drags the card and does not scroll the page. Only Chromium can move a finger ---
+  if (browser.browserType().name() === "chromium") {
+    const phone = await (await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true })).newPage();
+    phone.on("pageerror", (e) => errors.push(e.message));
+    await phone.goto(base);
+    await phone.getByText("bold").first().waitFor();
+    const small = phone.getByRole("listitem", { name: "Sharpen pencils" }), sb = await small.boundingBox(), sd = await middle(phone.getByRole("region", { name: "Done" }));
+    const cdp = await phone.context().newCDPSession(phone);
+    const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await touch("touchStart", sb.x + 10, sb.y + 8);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", sb.x + 10 + ((sd[0] - sb.x - 10) * i) / 8, sb.y + 8 + ((sd[1] - sb.y - 8) * i) / 8);
+    await touch("touchEnd");
+    await phone.getByRole("region", { name: "Done" }).getByRole("listitem", { name: "Sharpen pencils" }).waitFor();
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing sticks out on a phone");
+  }
   assert.deepEqual(errors, []);
   assert.deepEqual(blocked, []);
   console.log("ok: drag, draw, wheel, keys, frames, sizes, popovers, files and HTML in Chromium, with mouse, finger and keyboard");

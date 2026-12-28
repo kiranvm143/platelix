@@ -49,9 +49,11 @@ try {
     return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], worst: times.at(-1), late: times.filter((t) => t > 25).length, gaps, rows: a.querySelectorAll("li").length };
   }, [step, frames]);
   await settled();
-  const cpu = await page.context().newCDPSession(page);
+  // Only Chromium can be slowed down.
+  const chromiumOnly = browser.browserType().name() === "chromium";
+  const cpu = chromiumOnly ? await page.context().newCDPSession(page) : { send: async () => {} };
   const runs = {};
-  for (const slow of [1, 4]) {
+  for (const slow of chromiumOnly ? [1, 4] : [1]) {
     await cpu.send("Emulation.setCPUThrottlingRate", { rate: slow });
     for (const [name, step] of [["down 120 px a frame", 120], ["down 400 px a frame", 400], ["up 120 px a frame", -120]]) {
       runs[`${name}${slow > 1 ? `, processor ${slow}x slower` : ""}`] = await run(step, 200);

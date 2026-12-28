@@ -97,6 +97,8 @@ try {
     await page.goto(base + path);
     return page;
   };
+  // Only Chromium writes a line of its own for a file that is not there.
+  const chromiumOnly = browser.browserType().name() === "chromium";
   const said = (what) => { const i = errors.findIndex((e) => what.test(e)); assert.ok(i >= 0, `${what} in ${JSON.stringify(errors)}`); errors.splice(i, 1); };
 
   // --- two dimensions, by pixel ---
@@ -150,7 +152,7 @@ try {
   assert.equal(asked.filter((p) => p === "/slow.png").length, 1);
   await show(["draw_image", "/none.png", 0, 0, 1, 1]);
   await until(() => page.evaluate(() => told.some(([t, v]) => t === "trouble" && v.includes("/none.png"))), "a missing image is told");
-  said(/404/); said(/the image \/none\.png did not load/);
+  if (chromiumOnly) said(/404/); said(/the image \/none\.png did not load/);
 
   // Its size follows the page, and the picture with it.
   await show(["fill_rect", 0, 0, 50, 50]);
@@ -282,7 +284,7 @@ try {
   assert.equal(asked.filter((p) => p.endsWith("bell.wav")).length, 1, "a file is loaded once");
   await hear("load", "/none.wav");
   await until(() => errors.length === 2, "a missing file is told");
-  said(/404/); said(/the sound \/none\.wav did not load: the server said 404/);
+  if (chromiumOnly) said(/404/); said(/the sound \/none\.wav did not load: the server said 404/);
   assert.equal(await page.evaluate(() => { s.destroy(); return new Promise((ok) => setTimeout(() => ok(audio.state), 50)); }), "closed");
   console.log("ok: tones, noise, files and made sounds at the loudspeaker, none before the first press");
 
