@@ -3,7 +3,7 @@
   <img src="brand/platelix-wordmark.svg" alt="Platelix" height="96">
 </picture>
 
-A small, fast web UI framework for [Blood](https://github.com/anomalyco/blood). When a value changes, only the parts of the page that read it are updated.
+A small, fast web UI framework for [Blood](https://github.com/anomalyco/blood), made for AI agents and the developers who work with them. When a value changes, only the parts of the page that read it are updated.
 
 [See it running](https://kiranvm143.github.io/platelix/) · [Guide](docs/guide.md) · [For coding agents](docs/PLATELIX.md) · [What comes next](docs/roadmap.md)
 
