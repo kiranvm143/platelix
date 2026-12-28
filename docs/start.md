@@ -7,19 +7,19 @@ In about ten minutes you will make a small app that counts the glasses of water 
 You need three things:
 
 - **Blood**, the language. [How to install it](../README.md#quick-start).
-- **Node**, to run the Platelix commands. Get it from [nodejs.org](https://nodejs.org).
+- **Node** and **Git**, to install and run Platelix. Get them from [nodejs.org](https://nodejs.org) and [git-scm.com](https://git-scm.com).
 - **Platelix** itself:
 
 ```sh
-git clone https://github.com/kiranvm143/platelix
+npm install -g github:kiranvm143/platelix
 ```
 
 ## 2. Make the app
 
 ```sh
-node platelix/cli/platelix.mjs new water
+platelix new water
 cd water
-node ../platelix/cli/platelix.mjs dev
+platelix dev
 ```
 
 Open the address it prints. You see a button that counts its clicks.
@@ -104,13 +104,13 @@ test "eight glasses are enough" {
 Open a second terminal in the `water` folder and run it:
 
 ```sh
-node ../platelix/cli/platelix.mjs test
+platelix test
 ```
 
 ## 5. Put it online
 
 ```sh
-node ../platelix/cli/platelix.mjs build
+platelix build
 ```
 
 This makes a folder called `dist`. Upload it to any web host. The guide has the details for [each kind of host](guide.md#putting-it-online).

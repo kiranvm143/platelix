@@ -1,4 +1,4 @@
-git clone https://github.com/kiranvm143/platelix
-node platelix/cli/platelix.mjs new my_app
+npm install -g github:kiranvm143/platelix
+platelix new my_app
 cd my_app
-node ../platelix/cli/platelix.mjs dev
+platelix dev
