@@ -14,7 +14,7 @@ const MUST = {
   chromium: ALL,
   // functions: the example's sign-in cookie is only for https, and these tests are on http. steady: loading again after a second failure.
   firefox: not("functions", "steady"),
-  // functions as above. offline: a new version is not found while the tests' own server runs. stream: the app starts once the whole page is there.
+  // functions as above. offline: a new version is not found while the tests' own server runs. stream: the app seems to start only once the whole page is there.
   webkit: not("functions", "offline", "stream"),
 }[browser];
 const names = process.argv.length > 2 ? process.argv.slice(2) : ALL;

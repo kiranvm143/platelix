@@ -40,7 +40,7 @@ try {
   const whole = wasm();
   const vendor = join(built, "vendor", "platelix");
   // `Page` is for tests, and the only other place that knows of the tools.
-  for (const f of ["names", "watch", "replay", "page", "connect_page", "browser_page", "draw_page", "offline_page", "call_page"]) rmSync(join(vendor, `${f}.blood`));
+  for (const f of ["names", "watch", "replay", "bug", "page", "connect_page", "browser_page", "draw_page", "offline_page", "call_page"]) rmSync(join(vendor, `${f}.blood`));
   assert.ok(whole.equals(wasm()), "the app is the same without the tools in the framework");
   assert.ok(readFileSync(join(built, "dist", "platelix.js")).equals(readFileSync(join(repo, "js", "platelix.js"))));
   const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));

@@ -1,0 +1,111 @@
+namespace broken
+
+// An app with a mistake in every corner, for tests/bug.mjs.
+pub struct State {
+    pub at: platelix.Route
+    pub left: platelix.Signal<u64>
+    pub other: platelix.Signal<u64>
+    pub total: platelix.Signal<str>
+    pub people: platelix.Signal<str>
+    pub kind: platelix.Signal<str>
+    pub rows: platelix.Signal<Vec<u64>>
+    pub names: Vec<str>
+    pub found: platelix.Signal<Vec<str>>
+    pub ticks: platelix.Signal<u64>
+    pub word: platelix.Signal<str>
+    pub note: platelix.Signal<str>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State {
+        at: cx.route("/"), left: cx.signal(2), other: cx.signal(0), total: cx.signal(""), people: cx.signal(""), kind: cx.signal("whole"), rows: cx.signal([1, 2, 3]), names: ["Milk", "Bread", "Tea"],
+        found: cx.signal([]), ticks: cx.signal(3), word: cx.signal(""), note: cx.signal(""),
+    }
+}
+
+fn share(total: str, people: str) -> u64 { (std.num.parse_u64(total) ?? 0) / (std.num.parse_u64(people) ?? 0) }
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx =>
+            let id = platelix.match_path("/thing/:id", cx.input())
+            if id is .Some(m) { cx.set(mut s.note, s.names[std.num.parse_u64(cx.input().split("/")[2].split("\n")[0]) ?? 0].clone()) }
+            cx.arrive(mut s.at)
+        }
+        v.h1 { v => v.text("Broken") }
+        v.p { v => v.show { s, r => "Note ${r.get(s.note)}" } }
+        v.button { v =>
+            v.on_click { s, cx => cx.update(mut s.other) { n => n += 1 } }
+            v.show { s, r => "Other ${r.get(s.other)}" }
+        }
+        // Goes below zero.
+        v.button { v =>
+            v.on_click { s, cx => cx.update(mut s.left) { n => n -= 1 } }
+            v.show { s, r => "Take one of ${r.get(s.left)}" }
+        }
+        // Divides by zero.
+        v.form { v =>
+            v.on_submit { s, cx => cx.set(mut s.note, "${share(cx.peek(s.total), cx.peek(s.people))} each") }
+            v.label { v =>
+                v.text("Total")
+                v.input { v => v.on_input { s, cx => cx.set(mut s.total, cx.input()) } }
+            }
+            v.label { v =>
+                v.text("People")
+                v.input { v => v.on_input { s, cx => cx.set(mut s.people, cx.input()) } }
+            }
+            v.button { v => v.text("Share \"it\" for $$1") }
+        }
+        // One row of three.
+        v.ul { v =>
+            v.each({ s, r => r.get(s.rows) }) { v, id =>
+                v.li { v =>
+                    v.span { v => v.show { s, r => s.names[id - 1].clone() } }
+                    v.button { v =>
+                        v.on_click { s, cx => cx.set(mut s.note, s.names[(id - 1) * 2].clone()) }
+                        v.text("Open")
+                    }
+                }
+            }
+        }
+        // An answer that is shorter than was thought, and a timer.
+        v.button { v =>
+            v.on_click { s, cx => cx.request("found", "GET", "/api/found?q=a", "") }
+            v.text("Search")
+        }
+        v.on_reply("found") { s, cx => cx.set(mut s.note, cx.input().split(",")[2].clone()) }
+        v.button { v =>
+            v.on_click { s, cx => cx.after("tick", 30) }
+            v.text("Start")
+        }
+        v.on_reply("tick") { s, cx =>
+            cx.update(mut s.ticks) { n => n -= 1 }
+            assert cx.peek(s.ticks) > 0
+            cx.after("tick", 30)
+        }
+        // A drop-down, and a key.
+        v.select_field("Kind", ["Whole", "Half", "None"], { s, r => r.get(s.kind) }) { s, cx => cx.set(mut s.kind, cx.input()) }
+        v.input { v =>
+            v.attr("aria-label", "Word")
+            v.on_input { s, cx => cx.set(mut s.word, cx.input()) }
+            v.on_keydown { s, cx => if cx.input() == "Enter" { assert cx.peek(s.kind) != "Half" || cx.peek(s.word).len() < 4 } }
+        }
+        v.form { v =>
+            v.on_submit { s, cx => assert cx.peek(s.word).len() < 8 }
+            v.input { v =>
+                v.attr("type", "password")
+                v.attr("aria-label", "Password")
+                v.on_input { s, cx => cx.set(mut s.word, cx.input()) }
+            }
+            v.button { v => v.text("Sign in") }
+        }
+        v.link("/thing/1") { v => v.text("Good thing") }
+        v.link("/thing/9") { v => v.text("Bad thing") }
+        // Nothing here has a name to press.
+        v.div { v =>
+            v.attr("title", "bare")
+            v.on_click { s, cx => assert cx.peek(s.other) == 0 }
+            v.text("Bare")
+        }
+    }
+}

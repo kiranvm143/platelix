@@ -5,6 +5,7 @@ import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/pro
 import { homedir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { links } from "./links.mjs";
 import { lint, shown, signatures } from "./lint.mjs";
 import { allowed, headers, placed, settle, sizes } from "./host.mjs";
 import { installable, keeper, wanted as wantsOffline } from "./offline.mjs";
@@ -97,7 +98,7 @@ export async function findings(root) {
   const vendor = join(root, "vendor", "platelix"), from = existsSync(vendor) ? vendor : join(home, "pkg", "platelix");
   const framework = await Promise.all((await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).map((f) => readFile(join(from, f), "utf8")));
   const own = files.filter((f) => !/^\s*namespace platelix\b/m.test(f.text));
-  return [...worded, ...mixed(root), ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...styles(root, { bloods: own, sheets, pages, framework })];
+  return [...worded, ...mixed(root), ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...links(root, own.filter((f) => !f.path.endsWith("_tests.blood")), (to) => existsSync(join(root, "public", to))), ...styles(root, { bloods: own, sheets, pages, framework })];
 }
 
 /** Blood's report, one finding for each error. What cannot be read is passed on whole. */
@@ -261,9 +262,9 @@ export async function pages(root, entry, holds, base = "") {
 /**
  * Write a folder any web server can host. `base` is the folder the site will be in, such as "/shop",
  * `hashed` gives each file a name that changes with its contents, and `most` is how many bytes with
- * gzip the front page may need.
+ * gzip the front page may need. `sized` is given what everything weighs.
  */
-export async function build(root, log = () => {}, { base = "", hashed = true, most = Infinity } = {}) {
+export async function build(root, log = () => {}, { base = "", hashed = true, most = Infinity, sized } = {}) {
   const entry = findApp(root), pub = join(root, "public"), dist = join(root, "dist"), next = join(root, ".platelix", "dist");
   const apart = await wantsOffline(pub);
   for (const name of [...MADE, ...BROWSER, ...PARTS, "app.css", ...(apart ? ["offline.js", "sw.js", "app.webmanifest"] : [])]) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
@@ -298,6 +299,7 @@ export async function build(root, log = () => {}, { base = "", hashed = true, mo
     half = await buildServer(root, base, now.links);
   } catch (e) { throw e instanceof Stop ? e : new Stop(e.message); }
   log(size.text);
+  sized?.(size);
   if (size.first > most) throw new Stop(`The front page needs ${size.kb(size.first)}, and --most allows ${size.kb(most)}. dist/ is as it was.`);
   await rm(dist, { recursive: true, force: true });
   await rename(next, dist);
@@ -454,6 +456,7 @@ A web app in Blood with Platelix.
 - \`platelix dev\` runs the app and reloads it when you save.
 - \`platelix check\` finds type errors and view calls that can change the view's shape.
 - \`platelix test\` runs the tests in \`app/${name}_tests.blood\`, without a browser.
+- \`platelix review\` names what a change adds that a person should look at.
 - \`platelix build\` writes \`dist/\`, ready for any web server, and says how large it is. If the app has pages, have the server answer unknown paths with \`index.html\`.
 - Netlify and Cloudflare read the headers in \`dist/_headers\`. Have any other server send them too: the content policy and what browsers may keep.
 

@@ -1,0 +1,76 @@
+namespace platelix
+
+// What a person did, written as a test. The steps come from the app that `replay_tests.blood` has.
+fn b_steps(past: str) -> Past {
+    let made = (try std.json.decode<Past>(past)).ok()
+    assert made.is_some()
+    made ?? Past { data: "", steps: [], broken: "", loose: true, mode: "", later: [] }
+}
+
+/// Do every step of `past` but the last, and write a test of them all.
+fn b_test(past: str) -> BugParts {
+    let all = b_steps(past)
+    let s = all.steps[all.steps.len() - 1].clone()
+    let before = [all.steps[i].clone() for i in 0..all.steps.len() - 1]
+    all.steps = move before
+    let x = Watched.open(r_init, r_app, r_names, all.data, std.json.encode(all))
+    x.ask("bug ${std.json.encode(s)}", r_app, r_names)
+    (try std.json.decode<BugParts>(x.answer())).ok() ?? BugParts { ok: false, open: "", lines: [], unsaid: [] }
+}
+
+/// Take steps out of a past, by their number.
+fn b_without(past: str, out: Vec<u64>) -> str {
+    let all = b_steps(past)
+    let kept: Vec<Step> = []
+    for i in 0..all.steps.len() { if !out.contains(i) { kept.push(all.steps[i].clone()) } }
+    all.steps = move kept
+    all.loose = true
+    std.json.encode(all)
+}
+
+/// What the browser would send for the handler of `event` on the thing with this tag and name.
+fn b_do(mut x: Watched<RState>, event: str, name: str, nth: u64, status: u32, input: str) {
+    let all = targets(x.dom, event).filter { t => t.name == name || t.tag == name }
+    assert nth < all.len()
+    x.begin(all[nth].scope, all[nth].slot)
+    x.event(all[nth].scope, all[nth].slot, status, input, r_app)
+    x.ask("note", r_app, r_names)
+}
+
+fn b_past(mut x: Watched<RState>) -> str {
+    x.ask("past", r_app, r_names)
+    x.answer().clone()
+}
+
+test "what was pressed and typed is said by name, and a test opens where the page did" {
+    let x = r_start("", "")
+    b_do(mut x, "address", "1 of 1", 0, 0, "/lists\nq=a b")
+    b_do(mut x, "click", "Up", 0, 0, "")
+    b_do(mut x, "click", "Up", 0, 0, "")
+    b_do(mut x, "input", "Thing", 0, 0, "T")
+    b_do(mut x, "input", "Thing", 0, 0, "Tea \"x\" for $$1")
+    b_do(mut x, "submit", "New", 0, 0, "")
+    let t = b_test(b_without(b_past(mut x), []))
+    assert t.ok
+    assert t.open == "platelix.Page.open(init, app, \"/lists?q=a b\")"
+    assert t.lines == ["p.press(\"Up\")", "p.press(\"Up\")", "p.fill(\"Thing\", \"T\")", "p.fill(\"Thing\", r#\"Tea \"x\" for $$1\"#)", "p.focus(\"Thing\")", "p.key(\"Enter\")"]
+    assert t.unsaid.len() == 0
+}
+
+test "one of several is told by what is near it, also when steps are left out" {
+    let x = r_start("", "")
+    b_do(mut x, "address", "1 of 1", 0, 0, "/\n")
+    b_do(mut x, "submit", "New", 0, 0, "")
+    b_do(mut x, "click", "Up", 0, 0, "")
+    b_do(mut x, "submit", "New", 0, 0, "")
+    b_do(mut x, "click", "Remove", 1, 0, "")
+    let t = b_test(b_without(b_past(mut x), [2]))
+    assert t.lines[t.lines.len() - 1] == "p.press_in(\"Thing 2\", \"Remove\")"
+}
+
+test "text in Blood" {
+    assert blood_text("a") == "\"a\""
+    assert blood_text("a $$b\n\\") == "\"a $$$$b\\n\\\\\""
+    assert blood_text("say \"$$x\"") == "r#\"say \"$$x\"\"#"
+    assert blood_text("\"#\n") == "\"\\\"#\\n\""
+}

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { links } from "../cli/links.mjs";
 import { lint, signatures } from "../cli/lint.mjs";
 import { styles } from "../cli/styles.mjs";
 import { words } from "../cli/words.mjs";
@@ -108,6 +109,28 @@ assert.match(site([{ address: "/a", plain: true, live: true }]).notes[0], /plain
 assert.match(site([{ address: "/a", needs: ["/api/x"] }]).notes[0], /asks for \/api\/x/);
 assert.ok(hasSite(["namespace a\n\npub fn site(content: str) -> platelix.Site {"], "a") && !hasSite(["namespace b\npub fn site(content: str) -> platelix.Site {"], "a") && !hasSite(["namespace a\nfn site() {"], "a"));
 console.log(`ok: static pages, ${Object.keys(files).length} addresses and ${outside.length} refused`);
+
+// --- links to pages that are not there ---
+const PAGES = `v.page({ s, r => r.at(s.at, "/") }) { v => home(mut v) }\nv.page({ s, r => r.at(s.at, "/item/:id") }) { v => item(mut v) }\nv.page({ s, r => r.at(s.at, "/settings/*") }) { v => settings(mut v) }\n`;
+const linked = (code, more = [], there = []) => links("/p", [{ path: "/p/app/a.blood", text: view(PAGES + code) }, ...more.map((text, i) => ({ path: `/p/x${i}/b.blood`, text }))], (at) => there.includes(at)).map((f) => f.message);
+const leads = {
+  "pages that are there": `v.link("/") { v => }\nv.link("/item/3?tab=2#top") { v => }\ncx.go("/settings")\ncx.redirect("/settings/a/b")`,
+  "worked out": `v.link("/itm/$id") { v => }\nv.link(path) { v => }\ncx.go("/nowhere/\${x}")`,
+  "another site, and inside a page": `v.link("//cdn.example.com/x") { v => }\ncx.go("?q=1")\ncx.go("#top")`,
+  "looked at in a handler": `if cx.input() == "/old" { cx.redirect("/item/1") }\nv.link("/old") { v => }`,
+  "by how it starts": `if path.starts_with("/docs/") { 1 }\nv.link("/docs/a/b") { v => }`,
+  "a pattern inside a text": `v.show { s, r => "/note/\${r.param(s.at, "/note/:id", "id")}" }\nv.link("/note/1") { v => }`,
+  "marked": `// platelix: link\nv.link("/elsewhere") { v => }\ncx.go("/elsewhere") // platelix: link`,
+  "a link that is not ours": `list.link("/x", 3, 4).go`,
+};
+for (const [name, code] of Object.entries(leads)) assert.deepEqual(linked(code), [], name);
+assert.deepEqual(linked(`v.link("/api/file.csv") { v => }`, [`namespace server\nfn handle() { if req.path == "/api/file.csv" { 1 } }`]), [], "the server's");
+assert.deepEqual(linked(`v.link("/terms.html") { v => }`, [], ["/terms.html"]), [], "a file in public/");
+assert.deepEqual(linked(`v.page({ s, r => r.at(s.at, path) }) { v => }\nv.link("/lost") { v => }`), [], "with a pattern that is worked out nothing is certain");
+assert.deepEqual(links("/p", [{ path: "/p/a.blood", text: view(`v.link("/lost") { v => }`) }], () => false), [], "an app without pages");
+const astray = { [`v.link("/itme/3") { v => }`]: / at \/itme\/3\. Did you mean \/item\/3\?/, [`cx.go("/setings")`]: / at \/setings\./, [`cx.redirect("/item/3/more?x=1")`]: / at \/item\/3\/more\?x=1\./, [`v.link("/abuot") { v => v.bind("aria-current") { s, r => r.current(s.at, "/abuot") } }`]: /abuot/ };
+for (const [code, want] of Object.entries(astray)) { const [one, ...rest] = linked(code); assert.match(one ?? "", want, code); assert.equal(rest.length, 0); }
+console.log(`ok: links, ${Object.keys(leads).length + 4} good and ${Object.keys(astray).length} lost`);
 
 // --- class names ---
 const styled = (blood, css, { global = "", page = "", card = "", cardCss = "" } = {}) => styles("/p", {

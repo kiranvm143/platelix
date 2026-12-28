@@ -117,7 +117,7 @@ pub fn Page.widgets<S: std.Storable>(p: Page<S>, name: str) -> Vec<str> {
 
 fn Page.widgets_at<S: std.Storable>(p: Page<S>, name: str) -> Vec<u32> {
     let out: Vec<u32> = []
-    for at in p.under(0) { if p.dom.nodes[at.to_u64()].widget is .Some(w) && w.name == name { out.push(at) } }
+    for at in p.dom.under(0) { if p.dom.nodes[at.to_u64()].widget is .Some(w) && w.name == name { out.push(at) } }
     out
 }
 

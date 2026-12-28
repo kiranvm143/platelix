@@ -129,6 +129,9 @@ pub fn app(mut v: platelix.View<State>) {
                         ("Languages", "Offer your app in several languages, and hear about a missing translation before your users do."),
                         ("Styles", "Use the CSS you know. Misspelt class names are caught for you."),
                         ("Your favourite libraries", "Add maps, charts and other JavaScript libraries."),
+                        ("A bug becomes a test", "When your app fails, Platelix writes a test that does the same again. Fix it once, and it stays fixed."),
+                        ("Review on one page", "See what a change really adds: new pages, other websites it talks to, and tests that went missing."),
+                        ("Go back in time", "Drag a slider to see your app as it was a few clicks ago."),
                         ("See changes as you save", "The app updates in your browser and stays where you left it."),
                     ] {
                         v.div { v =>

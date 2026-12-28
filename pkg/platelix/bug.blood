@@ -1,0 +1,360 @@
+namespace platelix
+
+// From what a person did to a test that does the same. Only `platelix dev` uses this. When an event
+// fails, the page does the events before it again, some left out each time, and what is still
+// needed is written down here, each by the name that the thing has at that moment.
+
+/// A test on its way. Its lines do what a person did, with [[Page]].
+struct BugText {
+    data: str
+    lines: Vec<str>
+    /// What the browser had kept from before, for [[Page.open_saved]].
+    saved: Vec<(str, str)>
+    keys: Vec<str>
+    /// Where it opens, and where the browser is by now.
+    from: Option<str>
+    at: str
+    /// What the last line was done to, and the events that it brings by itself.
+    last: u32
+    brings: Vec<str>
+    /// The elements around it that have heard of the same press.
+    outer: Vec<u32>
+    /// What has the cursor in the test, and what was typed there.
+    cursor: u32
+    typed: str
+    /// The cursor has left, or come somewhere, which the next line may say by itself.
+    left: bool
+    /// What no line can say.
+    unsaid: Vec<str>
+}
+
+/// The same for the page: the parts of a test.
+@derive(std.Json)
+struct BugParts { ok: bool, open: str, lines: Vec<str>, unsaid: Vec<str> }
+
+fn BugText.new(data: str) -> BugText {
+    BugText { data: data.clone(), lines: [], saved: [], keys: [], from: .None, at: "/", last: 0, brings: [], outer: [], cursor: 0, typed: "", left: false, unsaid: [] }
+}
+
+/// `s` as it is written in Blood.
+fn blood_text(s: str) -> str {
+    if s.contains("\"") && !s.contains("\"#") && !s.contains("\n") && !s.contains("\r") && !s.contains("\t") { return "r#\"$s\"#" }
+    let out = "\""
+    out.push(s.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t"))
+    out.push("\"")
+    out
+}
+
+fn BugText.say(mut b: BugText, move line: str) {
+    // A line that does not move the cursor by itself.
+    if b.left {
+        b.left = false
+        b.lines.push("p.leave()")
+        b.cursor = 0
+    }
+    b.lines.push(move line)
+    b.last = 0
+    b.brings.clear()
+    b.outer.clear()
+}
+
+/// A line that puts the cursor on `at`, and so leaves what had it.
+fn BugText.act(mut b: BugText, at: u32, move line: str, move brings: Vec<str>) {
+    b.left = false
+    b.lines.push(move line)
+    b.last = at
+    b.cursor = at
+    b.brings = move brings
+    b.outer.clear()
+}
+
+fn BugText.cannot(mut b: BugText, move what: str) {
+    if !b.unsaid.contains(what) { b.unsaid.push(move what) }
+}
+
+/// Is this what the last line does by itself?
+fn BugText.brought(mut b: BugText, at: u32, event: str) -> bool {
+    if b.last == 0 || b.last != at { return false }
+    if !b.brings.contains(event) { return false }
+    let rest = b.brings.filter { e => e != event }
+    b.brings = move rest
+    true
+}
+
+/// Something close by that tells `at` from the others of its name, as [[Page.press_in]] wants it.
+fn telling(d: Dom, at: u32, name: str, press: bool) -> Option<str> {
+    let up = d.nodes[at.to_u64()].parent
+    loop {
+        for n in d.under(up) {
+            if d.nodes[n.to_u64()].kind != .Text { continue }
+            let t = clean(d.nodes[n.to_u64()].text)
+            if t.is_empty() || t.len() > 60 || t == name { continue }
+            let found = d.nearest(t, name, press)
+            if found.len() == 1 && found[0] == at { return .Some(move t) }
+        }
+        if up == 0 { return .None }
+        up = d.nodes[up.to_u64()].parent
+    }
+}
+
+/// Is `at` inside `n`, or `n` itself?
+fn inside(d: Dom, at: u32, n: u32) -> bool { n == 0 || d.within(at, n) }
+
+/// Open whatever closed thing `at` is in, as the person must have done.
+fn Watched.reach<S>(mut x: Watched<S>, at: u32) {
+    let ways: Vec<u32> = []
+    let up = at
+    while up != 0 {
+        if x.dom.is_shut(up) { ways.push(up) }
+        up = x.dom.nodes[up.to_u64()].parent
+    }
+    for i in 0..ways.len() {
+        let shut = ways[ways.len() - 1 - i]
+        if x.dom.has(shut, "popover") {
+            let id = x.dom.get(shut, "id") ?? ""
+            for n in x.dom.under(0) {
+                if (x.dom.get(n, "popovertarget") ?? "") != id || !x.dom.usable(n, true) { continue }
+                let name = x.dom.name_of(n)
+                if x.dom.find(name, true).len() != 1 { continue }
+                x.bug.act(n, "p.press(${blood_text(name)})", [])
+                break
+            }
+            x.dom.popped = [shut]
+            continue
+        }
+        let details = x.dom.nodes[shut.to_u64()].parent
+        for n in x.dom.nodes[details.to_u64()].children.clone() {
+            if x.dom.nodes[n.to_u64()].text != "summary" { continue }
+            let name = x.dom.name_of(n)
+            if x.dom.find(name, true).len() == 1 { x.bug.act(n, "p.press(${blood_text(name)})", []) }
+        }
+        dom_set(mut x.dom.nodes[details.to_u64()].attrs, "open", "")
+    }
+}
+
+/// What a browser does when `at` is pressed, after `event` and in that order.
+fn after_press(d: Dom, at: u32, event: str) -> Vec<str> {
+    let all: Vec<str> = ["pointerdown", "focusin", "pointerup", "click", "input", "change"]
+    if d.role(at) == "button" && (d.get(at, "type") ?? "submit") == "submit" { all.push("submit") }
+    let .Some(i) = all.find_index({ e => e == event }) else { return [] }
+    [e.clone() for e in all.slice(i + 1, all.len())]
+}
+
+/// `press` or `press_in`, or nothing if no name leads there. `event` is how the app heard of it.
+fn Watched.press_line<S>(mut x: Watched<S>, at: u32, event: str) -> bool {
+    x.reach(at)
+    let name = x.dom.name_of(at)
+    let same = x.dom.find(name, true)
+    if !same.contains(at) || name.is_empty() { return false }
+    let line = ""
+    if same.len() == 1 { line = "p.press(${blood_text(name)})" }
+    else if telling(x.dom, at, name, true) is .Some(near) { line = "p.press_in(${blood_text(near)}, ${blood_text(name)})" }
+    else { return false }
+    let more = after_press(x.dom, at, event)
+    x.bug.act(at, move line, move more)
+    true
+}
+
+fn Watched.fill_line<S>(mut x: Watched<S>, at: u32, event: str, text: str) -> bool {
+    x.reach(at)
+    let name = x.dom.name_of(at)
+    let same = x.dom.find(name, false)
+    if !same.contains(at) || name.is_empty() { return false }
+    let line = ""
+    if x.dom.nodes[at.to_u64()].text == "select" {
+        let options = [o for o in x.dom.under(at) if x.dom.nodes[o.to_u64()].text == "option" && dom_option_value(x.dom.nodes, o.to_u64()) == text]
+        if same.len() != 1 || options.is_empty() { return false }
+        line = "p.choose(${blood_text(name)}, ${blood_text(clean(dom_text_of(x.dom.nodes, options[0])))})"
+    }
+    else if same.len() == 1 { line = "p.fill(${blood_text(name)}, ${blood_text(text)})" }
+    else if telling(x.dom, at, name, false) is .Some(near) { line = "p.fill_in(${blood_text(near)}, ${blood_text(name)}, ${blood_text(text)})" }
+    else { return false }
+    let choice = x.dom.nodes[at.to_u64()].text == "select"
+    x.bug.act(at, move line, if choice && event == "input" { ["change"] } else { [] })
+    x.bug.typed = text.clone()
+    true
+}
+
+/// Write down the event that is about to be done again, or that has failed.
+fn Watched.write<S>(mut x: Watched<S>, at: u32, scope: u32, slot: u32, status: u32, input: str) {
+    let .Some(s) = x.step else { return }
+    let step = s.clone()
+    match step.event {
+        "address" => {
+            let all = input.split("\n")
+            let to = if all.len() > 1 && all[1].len() > 0 { "${all[0]}?${all[1]}" } else { all[0].clone() }
+            if x.bug.from.is_none() && x.bug.lines.is_empty() { x.bug.from = .Some(to.clone()) }
+            else if to != x.bug.at { x.bug.say("p.visit(${blood_text(to)})") }
+            x.bug.at = move to
+        }
+        "answer" => x.write_answer(step.tag, status, input),
+        _ => {
+            if !x.bug.brought(at, step.event) { x.write_event(step, at, input) }
+        }
+    }
+}
+
+fn Watched.write_answer<S>(mut x: Watched<S>, tag: str, status: u32, input: str) {
+    if tag == "!" { return x.bug.say("p.crash()") }
+    if tag.starts_with(TOLD) { return x.bug.say("p.server_says(${blood_text(tag[TOLD.len()..])}, ${blood_text(input)})") }
+    if tag.starts_with("saved ") {
+        let key = tag[6..].clone()
+        if x.bug.keys.contains(key) {
+            return x.bug.say(if status == 0 { "p.forget_elsewhere(${blood_text(key)})" } else { "p.save_elsewhere(${blood_text(key)}, ${blood_text(input)})" })
+        }
+        if status != 0 { x.bug.saved.push((key.clone(), input.clone())) }
+        x.bug.keys.push(move key)
+        return
+    }
+    let body = if tag.ends_with(":*") { input[std.num.min((input.find("\n") ?? input.len()) + 1, input.len())..].clone() } else { input.clone() }
+    let .Some(i) = x.waits(tag, status, input) else {
+        // The test's own clipboard answers by itself. What else comes unasked, no line can say.
+        return
+    }
+    let line = match x.pending[i].ask {
+        .Fetch { method, url, .. } => "p.answer(${blood_text("$method $url")}, $status, ${blood_text(body)})",
+        .Timer { ms, .. } => "p.wait($ms)",
+        .Listen { url, .. } => if status == 0 { "" } else { "p.push_event(${blood_text(url)}, ${blood_text(body)})" },
+        .Browser { op, all } => if op != OP_SOCKET { "" }
+            else if status == 101 { "p.accept(${blood_text(all[1])})" }
+            else if status == 0 { "p.disconnect(${blood_text(all[1])})" }
+            else { "p.message(${blood_text(all[1])}, ${blood_text(body)})" },
+        _ => "",
+    }
+    if line.is_empty() { x.bug.cannot("what became of ${x.pending[i].asked.split("\n")[0]}") } else { x.bug.say(move line) }
+}
+
+fn Watched.write_event<S>(mut x: Watched<S>, step: Step, at: u32, input: str) {
+    let event = step.event.clone()
+    let role = x.dom.role(at)
+    let ticks = role == "checkbox" || role == "radio"
+    let types = role == "textbox" || role == "combobox"
+    if event.starts_with("+keys ") { return x.bug.say("p.shortcut(${blood_text(event[6..])})") }
+    if event.starts_with("+media ") { return x.bug.say("p.set_media(${blood_text(event[7..])}, $input)") }
+    if event.starts_with("+tabs ") { return x.bug.say("p.broadcast(${blood_text(event[6..])}, ${blood_text(input)})") }
+    if event == "+told" { return x.bug.say("p.tell(${blood_text(input)})") }
+    if event == "+frame" {
+        let n = x.bug.lines.len()
+        let was = if n > 0 && x.bug.lines[n - 1].starts_with("p.frames(") { std.num.parse_u64(x.bug.lines[n - 1][9..x.bug.lines[n - 1].len() - 1]) ?? 0 } else { 0 }
+        if was == 0 { return x.bug.say("p.frames(20)") }
+        x.bug.lines[n - 1] = "p.frames(${was + 20})"
+        return
+    }
+    if event == "+screen" {
+        let all = input.split(" ")
+        if all.len() >= 2 {
+            let on = if all.len() > 2 { all[2].clone() } else { "" }
+            return x.bug.say("p.set_screen(platelix.ScreenView { width: ${all[0]}, height: ${all[1]}, dark: ${on.contains("d")}, still: ${on.contains("s")}, touch: ${on.contains("t")}, hidden: ${on.contains("h")} })")
+        }
+    }
+    if event == "viewport" { return x.bug.say("p.scroll(${input.split(" ")[0]})") }
+    if event == "cancel" { return x.bug.say("p.key(\"Escape\")") }
+    if event == "focusin" {
+        if x.bug.cursor == at { return }
+        let name = x.dom.name_of(at)
+        if x.dom.find(name, false).len() == 1 { return x.bug.act(at, "p.focus(${blood_text(name)})", []) }
+    }
+    if event == "change" || event == "focusout" {
+        if types && (x.bug.cursor != at || x.bug.typed != input) && !x.fill_line(at, event, input) { return x.bug.cannot(x.names(step, at)) }
+        if types || (event == "focusout" && x.bug.cursor != 0) {
+            x.bug.left = true
+            return
+        }
+    }
+    if types && event == "input" {
+        if !x.fill_line(at, event, input) { x.bug.cannot(x.names(step, at)) }
+        return
+    }
+    // "+key" says which others are held, too, and `Page.key` holds none.
+    let key = if event == "keydown" { input.clone() } else if event == "+key" && input.starts_with("- ") { std.text.join(input.split(" ").slice(3, input.split(" ").len()), " ") } else { "" }
+    if !key.is_empty() {
+        if !inside(x.dom, x.bug.cursor, at) || x.bug.cursor == 0 {
+            let first = [n for n in x.dom.under(at) if x.dom.usable(n, false)]
+            let to = if x.dom.usable(at, false) { at } else if first.is_empty() { 0 } else { first[0] }
+            let name = x.dom.name_of(to)
+            if to != 0 && x.dom.find(name, false).len() == 1 { x.bug.act(to, "p.focus(${blood_text(name)})", []) }
+            else if at != 0 { return x.bug.cannot(x.names(step, at)) }
+        }
+        let had = x.bug.cursor
+        x.bug.say("p.key(${blood_text(key)})")
+        x.bug.last = had
+        // Pressing Enter does more by itself.
+        x.bug.brings = if key == "Enter" || key == " " { ["+key", "click", "submit"] } else { ["+key"] }
+        return
+    }
+    if event == "submit" {
+        // By the button that was pressed, or by Enter in a field.
+        if x.bug.last != 0 && inside(x.dom, x.bug.last, at) && x.bug.brings.contains("submit") {
+            x.bug.brings.clear()
+            return
+        }
+        for n in x.dom.under(at) {
+            if x.dom.role(n) != "button" || (x.dom.get(n, "type") ?? "submit") != "submit" || x.dom.has(n, "disabled") { continue }
+            if x.press_line(n, "submit") { return }
+        }
+        for n in x.dom.under(at) {
+            let name = x.dom.name_of(n)
+            if x.dom.role(n) != "textbox" || x.dom.find(name, false).len() != 1 { continue }
+            x.bug.act(n, "p.focus(${blood_text(name)})", [])
+            return x.bug.say("p.key(\"Enter\")")
+        }
+        return x.bug.cannot(x.names(step, at))
+    }
+    if event == "click" || ((event == "input" || event == "change") && ticks) {
+        // The same press, heard further out.
+        if x.bug.last != 0 && x.bug.last != at && inside(x.dom, x.bug.last, at) && !x.bug.outer.contains(at) {
+            x.bug.outer.push(at)
+            return
+        }
+        if x.dom.usable(at, true) {
+            if !x.press_line(at, event) { x.bug.cannot(x.names(step, at)) }
+            return
+        }
+        let one = [n for n in x.dom.under(at) if x.dom.usable(n, true) && x.dom.data_value(n) == input]
+        if one.len() == 1 && x.press_line(one[0], "click") { return }
+    }
+    x.bug.cannot(x.names(step, at))
+}
+
+fn Watched.names<S>(x: Watched<S>, step: Step, at: u32) -> str {
+    let name = short(x.dom.name_of(at), 40)
+    let words = match step.event { "click" => "a press on", "input" => "typing in", "change" => "a change in", _ => "\"${step.event}\" on" }
+    "$words <${x.dom.nodes[at.to_u64()].text}>${if name.is_empty() { "" } else { " \"$name\"" }}"
+}
+
+/// The past, and at its end what has just failed. Nothing is changed by asking.
+fn Watched.with_failed<S>(mut x: Watched<S>, status: u32, input: str) -> str {
+    let .Some(s) = std.mem.replace(mut x.step, .None) else { return "" }
+    let step = s.clone()
+    step.status = status
+    step.input = input.clone()
+    if step.event == "answer" { if x.waits(step.tag, status, input) is .Some(i) { step.asked = x.pending[i].asked.clone() } }
+    let all = Past { data: x.past.data.clone(), steps: x.past.steps.clone(), broken: x.past.broken.clone(), loose: true, mode: "", later: [] }
+    all.steps.push(move step)
+    std.json.encode(all)
+}
+
+/// The test that does what was done again, and then the event `last`, a [[Step]] as JSON.
+fn Watched.bug_after<S>(mut x: Watched<S>, last: str) -> str {
+    let parts = BugParts { ok: false, open: "", lines: [], unsaid: [] }
+    let .Some(s) = (try std.json.decode<Step>(last)).ok() else { return std.json.encode(parts) }
+    let to = match match_step(x.v, x.dom, s, true) {
+        .Same { at } | .Renamed { at } => at.clone(),
+        .Lost { .. } => return std.json.encode(parts),
+    }
+    x.begin(to.scope, to.slot)
+    x.write(to.at, to.scope, to.slot, s.status, s.input)
+    x.step = .None
+    if x.bug.left { x.bug.lines.push("p.leave()") }
+    let address = blood_text(x.bug.from ?? "/")
+    parts.ok = true
+    parts.open = if x.bug.saved.len() > 0 {
+        let all: Vec<str> = ["(${blood_text(k)}, ${blood_text(t)})" for (k, t) in x.bug.saved]
+        if x.bug.data.len() > 0 { x.bug.cannot("the data that came with the page, together with what the browser had saved") }
+        "platelix.Page.open_saved(init, [${std.text.join(all, ", ")}], app, $address)"
+    } else if x.bug.data.len() > 0 { "platelix.Page.open_with(init, ${blood_text(x.bug.data)}, app, $address)" }
+    else { "platelix.Page.open(init, app, $address)" }
+    parts.lines = x.bug.lines.clone()
+    parts.unsaid = x.bug.unsaid.clone()
+    std.json.encode(parts)
+}

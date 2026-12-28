@@ -1001,6 +1001,10 @@ The page an app shows, used by the names a person sees.
   The same for one of several with that name: the one nearest to the text `near`, such as the "Delete" in the row that says "Milk".
 - `p.fill(label: str, text: str)`  
   Replace what is in the field labelled `label`. Its `on_input` runs once, with all of `text`.
+- `p.fill_in(near: str, label: str, text: str)`  
+  The same for one of several fields with that label: the one nearest to the text `near`.
+- `p.focus(name: str)`  
+  Put the cursor on the field, button or link called `name`, without typing or pressing.
 - `p.choose(label: str, option: str)`  
   Pick `option` in the drop-down labelled `label`.
 - `p.choose_file(label: str, name: str, size: u64, kind: str)`  

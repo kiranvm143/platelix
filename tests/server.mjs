@@ -15,11 +15,11 @@ const list = join(mkdtempSync(join(tmpdir(), "platelix-")), "products.json");
 writeFileSync(list, JSON.stringify(products));
 
 let spoil = (html) => html, release;
-let held = Promise.resolve();
+let held = Promise.resolve(), kind = "application/wasm";
 const server = http.createServer(async (q, r) => {
   const path = decodeURIComponent(q.url);
   if (path === "/platelix.js") return r.writeHead(200, { "content-type": "text/javascript" }).end(readFileSync(at("js/platelix.js")));
-  if (path === "/shop.wasm") { await held; return r.writeHead(200, { "content-type": "application/wasm" }).end(readFileSync(at("dist/shop.wasm"))); }
+  if (path === "/shop.wasm") { await held; return r.writeHead(200, { "content-type": kind }).end(readFileSync(at("dist/shop.wasm"))); }
   if (path.includes(".")) return r.writeHead(404).end();
   const html = spoil(execFileSync(at("dist/shop_server"), [path, list], { encoding: "utf8" }));
   r.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(`<!doctype html><title>Shop</title>${html}
@@ -64,7 +64,30 @@ try {
   assert.equal(await search.inputValue(), "steel");
   assert.deepEqual(await page.locator("li a").allTextContents(), ["Steel tumbler"]);
   assert(await search.evaluate((n) => n === document.activeElement));
+
+  // Presses, too: each is done once, when the app can.
+  held = new Promise((ok) => { release = ok; });
+  await page.goto(base + "/item/2", { waitUntil: "commit" });
+  const buy = page.getByRole("button", { name: "Add to cart" });
+  await page.waitForFunction("performance.getEntriesByType('resource').some((r) => r.name.endsWith('/platelix.js'))");
+  await page.waitForTimeout(100);
+  await buy.click();
+  await buy.click();
+  release();
+  await page.getByText("2 in cart").waitFor();
+  await buy.click();
+  await page.getByText("3 in cart").waitFor();
+
+  // A server that does not say what the file is only makes it slower.
   held = Promise.resolve();
+  const ways = () => page.evaluate(() => window.ways);
+  await page.addInitScript(() => { window.ways = []; for (const k of ["instantiate", "instantiateStreaming"]) { const real = WebAssembly[k]; WebAssembly[k] = (...a) => { ways.push(k); return real.apply(WebAssembly, a); }; } });
+  await open("/item/2");
+  assert.deepEqual(await ways(), ["instantiateStreaming"]);
+  kind = "application/octet-stream";
+  await open("/item/2");
+  assert.deepEqual(await ways(), ["instantiate"]);
+  kind = "application/wasm";
 
   // HTML that does not match is replaced, with a warning, and works.
   assert.deepEqual(logs, []);

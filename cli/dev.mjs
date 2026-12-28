@@ -5,7 +5,9 @@ import { existsSync, watch } from "node:fs";
 import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { PAGE_SCRIPT, inspected, notebook, openRuntime, watchable } from "./inspect.mjs";
+import { tryBug } from "./bug.mjs";
+import { PAGE_SCRIPT, inspected, notebook, openRuntime, places, takeBug, watchable } from "./inspect.mjs";
+import { placeOf } from "./places.mjs";
 import { moved, placed } from "./host.mjs";
 import { remover } from "./offline.mjs";
 import { BROWSER, PARTS, check, compile, findApp, findServer, folders, offlineRuntime, pages, runtime, sheet } from "./project.mjs";
@@ -127,9 +129,24 @@ export async function dev(root, port, log = console.log, { base = "" } = {}) {
     const res = await half.fetch(request);
     if (!/^text\/html/.test(res.headers.get("content-type") ?? "")) return res;
     const html = whole(await res.text()), headers = new Headers(res.headers), policy = headers.get("content-security-policy");
-    if (policy) headers.set("content-security-policy", policy.replace(/script-src/, `script-src 'sha256-${createHash("sha256").update(script()).digest("base64")}'`));
+    if (policy) headers.set("content-security-policy", policy.replace(/script-src/, `script-src 'sha256-${createHash("sha256").update(script()).digest("base64")}'`).replace(/(frame-ancestors)[^;]*/, "$1 'self'"));
+    // The inspector shows the page as it was, in a frame of the page itself.
+    if (headers.has("x-frame-options")) headers.set("x-frame-options", "SAMEORIGIN");
     headers.delete("content-length");
     return new Response(request.method === "HEAD" ? null : html, { status: res.status, headers });
+  }
+
+  // One at a time, and not while the app is built: both use the same copy of the project.
+  let trying = Promise.resolve();
+  function failed(report) {
+    const mine = trying.then(async () => {
+      while (running) await running;
+      const got = await tryBug(root, report);
+      log(`\nThe app failed: ${got.why}.${got.where ? ` In ${got.where}${got.detail ? `: ${got.detail}` : ""}.` : ""}\nplatelix bug shows a test for it.`);
+      return got;
+    });
+    trying = mine.catch(() => {});
+    return mine;
   }
 
   const script = () => `(${client})(${JSON.stringify(`${boot}-${version}`)})`;
@@ -155,6 +172,7 @@ export async function dev(root, port, log = console.log, { base = "" } = {}) {
       // Another site can point its own name at this machine; only answer to the local ones.
       if (!LOCAL.has((req.headers.host ?? "").replace(/:\d+$/, ""))) return send(403, "text/plain", "Open this server as localhost.");
       if (req.method === "POST" && req.url === "/__platelix/why") return book.take(req, res, server.address().port);
+      if (req.method === "POST" && req.url === "/__platelix/bug") return takeBug(req, res, server.address().port, key, failed);
       if (base && !req.url.startsWith("/__platelix/")) {
         const [, path, query] = /^([^?#]*)([^]*)$/.exec(req.url);
         if (path === "/" || path === base) return res.writeHead(302, { location: `${base}/${query}` }).end();
@@ -171,6 +189,13 @@ export async function dev(root, port, log = console.log, { base = "" } = {}) {
         return;
       }
       if (!path.startsWith("/") || path.includes("\0") || path.includes("\\") || path.split("/").includes("..")) return send(400, "text/plain", "Bad path.");
+      if (path === "/__platelix/place") {
+        if (req.headers["x-platelix-key"] !== key) return send(403, "text/plain", "Only the page itself can ask.");
+        const q = new URL(req.url, "http://x").searchParams;
+        let words = [];
+        try { words = JSON.parse(q.get("words")).map(String); } catch {}
+        return send(200, TYPES[".json"], JSON.stringify(await placeOf(root, q.get("at"), q.get("inside") === "1", words, places.get(root) ?? new Set()).catch(() => null)));
+      }
       if (path === "/__platelix/why") return send(200, TYPES[".json"], book.give());
       if (path === "/platelix.js") return send(200, TYPES[".js"], placed(await openRuntime(root), "platelix.js", base));
       if ([...BROWSER.slice(1), ...PARTS].includes(path.slice(1))) return send(200, TYPES[".js"], placed(await readFile(runtime(root, path.slice(1)), "utf8"), path.slice(1), base).replaceAll(`"/app.wasm"`, `"${base}/app.wasm"`));
