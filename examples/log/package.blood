@@ -1,0 +1,10 @@
+/// A hundred thousand rows, of which only those near the visible part exist.
+Package {
+    name: "log"
+    src: "."
+    entry: "log.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

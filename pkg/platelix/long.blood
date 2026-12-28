@@ -1,0 +1,281 @@
+namespace platelix
+
+// Long lists. Only the rows near the part that can be seen exist. The browser says what can be
+// seen and how tall rows turned out (`watch` in js/platelix.js); everything else is worked out here.
+
+/// Sizes are kept in sixteenths of a pixel, so that rounding does not add up.
+const FINE: u64 = 16
+
+/// Before the browser has said anything, and on a server: about one screen.
+const FIRST_SCREEN: u64 = 800
+
+/// The state of a [[View.long_list]] or [[View.long_rows]].
+pub struct LongList {
+    priv ids: Vec<u64>
+    /// The usual height of a row, for those that have not been seen.
+    priv usual: u64
+    /// How tall rows turned out, by key.
+    priv tall: Map<u64, u64>
+    /// A Fenwick tree of the heights, so that finding a place takes a handful of steps.
+    priv tree: Vec<u64>
+    priv top: u64
+    priv seen: u64
+    /// The row with the cursor in it, or 0. It is kept even when it is out of sight.
+    priv held: u64
+    priv go: str
+    /// Changes with any of the above, for [[Cx.fit]] to follow.
+    priv moved: Signal<u64>
+    priv shown: Signal<LongView>
+}
+
+/// The rows of a long list that exist now.
+@derive(Eq)
+pub struct LongView {
+    /// Their keys, in order.
+    pub keys: Vec<u64>
+    /// The place of each in the whole list, from 1.
+    pub places: Vec<u64>
+    /// Room for the rows before and after them, in pixels.
+    pub before: str
+    pub after: str
+    /// How many there are in all.
+    pub total: u64
+    /// A row that is out of sight and kept for its cursor, or 0, and where it belongs.
+    pub held: u64
+    pub held_top: str
+    pub go: str
+}
+
+fn LongView.none() -> LongView {
+    LongView { keys: [], places: [], before: "0", after: "0", total: 0, held: 0, held_top: "", go: "" }
+}
+
+/// For a long list whose rows are usually `height` pixels tall. They may differ: each is measured
+/// when it is first seen.
+pub fn Cx.long_list(mut cx: Cx, height: u64) -> LongList {
+    let usual = if height == 0 { FINE } else { height * FINE }
+    LongList {
+        ids: [], usual: usual, tall: Map.new(), tree: [], top: 0, seen: FIRST_SCREEN, held: 0, go: ""
+        moved: cx.signal(0), shown: cx.signal(LongView.none())
+    }
+}
+
+/// What `v.long_list` needs to know. `total` in it is the number of rows in all.
+pub fn Reader.long_list(mut r: Reader, l: LongList) -> LongView { r.get(l.shown) }
+
+/// Work out which rows to show. Call it in a `derive`, with the signal that holds all the keys:
+///
+/// `v.derive { s, r, cx => cx.fit(mut s.log, mut r, s.ids) }`
+pub fn Cx.fit(mut cx: Cx, mut l: LongList, mut r: Reader, ids: Signal<Vec<u64>>) {
+    r.track(ids.id.to_u64())
+    r.track(l.moved.id.to_u64())
+    if l.ids != ids.value { l.lay_out(ids.value) }
+    let n = l.ids.len()
+    let all = l.offset(n)
+    let seen = l.seen * FINE
+    let top = if l.top * FINE < all { l.top * FINE } else { all }
+    // One screen more on each side, so that scrolling does not run ahead of the rows.
+    let from = l.row_at(if top > seen { top - seen } else { 0 })
+    let last = l.row_at(top + seen * 2)
+    let to = if last < n { last + 1 } else { n }
+
+    let view = LongView.none()
+    for i in from..to {
+        view.keys.push(l.ids[i])
+        view.places.push(i + 1)
+    }
+    view.before = pixels(l.offset(from))
+    view.after = pixels(all - l.offset(to))
+    view.total = n
+    view.go = l.go.clone()
+    if l.held != 0 && !view.keys.contains(l.held) && place_of(l.ids, l.held) is .Some(i) {
+        view.held = l.held
+        view.held_top = pixels(l.offset(i))
+        let at = if i < from { 0 } else { view.keys.len() }
+        try view.keys.insert(at, l.held)
+        try view.places.insert(at, i + 1)
+    }
+    cx.set(mut l.shown, move view)
+}
+
+/// The handler of a [[View.long_list]] or [[View.long_rows]].
+pub fn Cx.scrolled(mut cx: Cx, mut l: LongList) {
+    let lines = cx.input.split("\n")
+    let now = lines[0].split(" ")
+    if now.len() != 3 { return }
+    l.top = std.num.parse_u64(now[0]) ?? 0
+    l.seen = std.num.parse_u64(now[1]) ?? FIRST_SCREEN
+    l.held = std.num.parse_u64(now[2]) ?? 0
+    for i in 1..lines.len() {
+        let parts = lines[i].split(" ")
+        if parts.len() != 2 { continue }
+        l.measure(std.num.parse_u64(parts[0]) ?? 0, std.num.parse_u64(parts[1]) ?? 0, cx.peek(l.shown))
+    }
+    cx.update(mut l.moved) { m => m += 1 }
+}
+
+/// Scroll so that the row with this key is in the middle. Nothing happens if there is none.
+pub fn Cx.go_to_row(mut cx: Cx, mut l: LongList, key: u64) {
+    let .Some(i) = place_of(l.ids, key) else { return }
+    let to = l.offset(i) / FINE
+    l.top = if to > l.seen / 2 { to - l.seen / 2 } else { 0 }
+    // A number that changes, so that going to the same row twice works.
+    l.go = "$key ${cx.peek(l.moved)}"
+    cx.update(mut l.moved) { m => m += 1 }
+}
+
+priv fn place_of(ids: Vec<u64>, key: u64) -> Option<u64> {
+    for i in 0..ids.len() { if ids[i] == key { return .Some(i) } }
+    .None
+}
+
+priv fn pixels(fine: u64) -> str {
+    let part = (fine % FINE) * 10000 / FINE
+    if part == 0 { "${fine / FINE}" } else { "${fine / FINE}.${part / 1000}${part / 100 % 10}${part / 10 % 10}${part % 10}" }
+}
+
+/// Take a new list of keys. Heights already known stay with their keys.
+priv fn LongList.lay_out(mut l: LongList, ids: Vec<u64>) {
+    l.ids = ids.clone()
+    let n = ids.len()
+    let tree = Vec.filled<u64>(n + 1, 0)
+    let known = l.tall.len() > 0
+    for i in 1..n + 1 {
+        tree[i] += if known { l.tall.lookup(ids[i - 1]) ?? l.usual } else { l.usual }
+        let up = i + low_bit(i)
+        if up <= n { tree[up] += tree[i] }
+    }
+    l.tree = move tree
+    // Heights of rows that are long gone.
+    if l.tall.len() > 1000 + n * 2 { l.tall = Map.new() }
+}
+
+priv fn LongList.measure(mut l: LongList, key: u64, tall: u64, view: LongView) {
+    if key == 0 { return }
+    let old = l.tall.lookup(key) ?? l.usual
+    if old == tall { return }
+    l.tall.insert(key, tall)
+    for k in 0..view.keys.len() {
+        if view.keys[k] != key { continue }
+        let i = view.places[k]
+        while i < l.tree.len() {
+            l.tree[i] = l.tree[i] + tall - old
+            i += low_bit(i)
+        }
+        return
+    }
+}
+
+priv fn low_bit(i: u64) -> u64 { i & (std.u64.MAX - i + 1) }
+
+/// How far down the row at place `i` starts, from 0.
+priv fn LongList.offset(l: LongList, i: u64) -> u64 {
+    let sum: u64 = 0
+    let at = i
+    while at > 0 {
+        sum += l.tree[at]
+        at -= low_bit(at)
+    }
+    sum
+}
+
+/// Which row is this far down.
+priv fn LongList.row_at(l: LongList, down: u64) -> u64 {
+    let n = l.ids.len()
+    let step: u64 = 1
+    while step * 2 <= n { step *= 2 }
+    let at: u64 = 0
+    let left = down
+    while step > 0 {
+        if at + step <= n && l.tree[at + step] <= left {
+            at += step
+            left -= l.tree[at]
+        }
+        step /= 2
+    }
+    at
+}
+
+/// A part of the page that scrolls by itself, called `label`. `kit.css` makes it at most 70% of
+/// the window tall.
+pub fn View.scroll_area<S>(mut v: View<S>, label: str, body: (mut View<S>) -> ()) {
+    v.el("div") { v =>
+        v.attr("class", "scroll-area")
+        v.attr("role", "region")
+        v.attr("aria-label", label)
+        // So that the arrow keys can scroll it.
+        v.attr("tabindex", "0")
+        body(mut v)
+    }
+}
+
+/// A list of any length, of which only the rows near the visible part exist. The body fills one
+/// `<li>`. It scrolls with whatever it is in: a [[View.scroll_area]], or the page.
+///
+/// `v.long_list({ s, r => r.long_list(s.log) }, { s, cx => cx.scrolled(mut s.log) }) { v, id => ... }`
+///
+/// It needs [[Cx.fit]] in a `derive`, and `kit.css`.
+pub fn View.long_list<S>(mut v: View<S>, read: (S, mut Reader) -> LongView, act: (mut S, mut Cx) -> (), row: (mut View<S>, u64) -> ()) {
+    let outer = v.open_el("ul")
+    v.attr("class", "long-list")
+    v.attr("role", "list")
+    v.long_parts("li", read, act, row)
+    v.close_el(outer)
+}
+
+/// The same for a table: a `<tbody>`, where the body fills one `<tr>`. Give the `<table>`
+/// `v.bind("aria-rowcount") { s, r => "${r.long_list(s.log).total + 1}" }`, and `table-layout: fixed`
+/// in CSS, so that columns keep their width as rows come and go.
+pub fn View.long_rows<S>(mut v: View<S>, read: (S, mut Reader) -> LongView, act: (mut S, mut Cx) -> (), row: (mut View<S>, u64) -> ()) {
+    let outer = v.open_el("tbody")
+    v.long_parts("tr", read, act, row)
+    v.close_el(outer)
+}
+
+priv fn View.long_parts<S>(mut v: View<S>, tag: str, read: (S, mut Reader) -> LongView, act: (mut S, mut Cx) -> (), row: (mut View<S>, u64) -> ()) {
+    v.bind("data-space") { s, r =>
+        let l = read(s, mut r)
+        "${l.before} ${l.after}"
+    }
+    v.on("viewport", act)
+    v.want_long(read)
+    v.rows({ v, key => v.long_row(tag, key, row) })
+    // After the rows, so that the one to go to is there.
+    v.bind("data-go") { s, r => read(s, mut r).go }
+}
+
+/// Where this row is in the whole list, for screen readers, and where a row that is only kept for
+/// its cursor belongs. Follows whatever the list itself follows.
+priv fn View.bind_place<S>(mut v: View<S>, tag: str, key: u64) {
+    let place = place_of(v.long.keys, key) ?? 0
+    let at = if place < v.long.places.len() { v.long.places[place] } else { 0 }
+    let deps = v.long_deps.clone()
+    if tag == "tr" {
+        // The heading is the first row.
+        let text = "${at + 1}"
+        v.bind("aria-rowindex") { _, r => follow(mut r, deps, text) }
+    } else {
+        let text = "$at"
+        v.bind("aria-posinset") { _, r => follow(mut r, deps, text) }
+        let all = "${v.long.total}"
+        v.bind("aria-setsize") { _, r => follow(mut r, deps, all) }
+    }
+    let top: Option<str> = if v.long.held == key { .Some(v.long.held_top.clone()) } else { .None }
+    v.bind_opt("data-top") { _, r =>
+        let _ = follow(mut r, deps, "")
+        top.clone()
+    }
+}
+
+priv fn follow(mut r: Reader, deps: Vec<u64>, text: str) -> str {
+    for d in deps { r.track(d) }
+    text.clone()
+}
+
+priv fn View.long_row<S>(mut v: View<S>, tag: str, key: u64, row: (mut View<S>, u64) -> ()) {
+    let outer = v.open_el(tag)
+    v.attr("data-key", "$key")
+    v.bind_place(tag, key)
+    row(mut v, key)
+    v.close_el(outer)
+}

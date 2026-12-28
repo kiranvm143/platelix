@@ -74,6 +74,9 @@ pub struct View<S> {
     /// From [[View.want]] to [[View.rows]].
     priv wanted: Vec<u64>
     priv wanted_deps: Vec<u64>
+    /// The [[View.long_list]] whose rows are being visited.
+    priv long: LongView
+    priv long_deps: Vec<u64>
     /// Id of the element being built, or one of the two markers above.
     priv element: u32
     /// How many elements are open in this scope.
@@ -94,7 +97,7 @@ pub fn View.with_data<S>(init: (mut Cx) -> S, data: str) -> View<S> {
         now: Map.new(), fresh: Map.new(), round: 0, derives: false, mode: .Build,
         scopes: [empty_scope(0)], free_scopes: [], path: [],
         next_node: ROOT + 1, free_nodes: [],
-        scope: 0, cursor: 0, wanted: [], wanted_deps: [], element: ROOT, depth: 0,
+        scope: 0, cursor: 0, wanted: [], wanted_deps: [], long: LongView.none(), long_deps: [], element: ROOT, depth: 0,
     }
 }
 
@@ -592,6 +595,16 @@ fn View.want<S>(mut v: View<S>, keys: (S, mut Reader) -> Vec<u64>) {
     if !(v.mode is .Build) && !v.stale(v.cursor) { return }
     let r = Reader { deps: [] }
     v.wanted = unique(keys(v.state, mut r))
+    v.wanted_deps = move r.deps
+}
+
+/// The first half for a long list, which also needs to know where its rows are.
+fn View.want_long<S>(mut v: View<S>, read: (S, mut Reader) -> LongView) {
+    if !(v.mode is .Build) && !v.stale(v.cursor) { return }
+    let r = Reader { deps: [] }
+    v.long = read(v.state, mut r)
+    v.wanted = v.long.keys.clone()
+    v.long_deps = r.deps.clone()
     v.wanted_deps = move r.deps
 }
 

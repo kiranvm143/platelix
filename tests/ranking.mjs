@@ -41,6 +41,7 @@ try {
     await page.waitForTimeout(500);
     assert.equal(await zoya.textContent(), stopped);
     await page.reload();
+    await page.locator("tbody tr").first().waitFor();
     assert.equal((await names()).length, 4);
     assert.deepEqual(errors, []);
     await page.close();

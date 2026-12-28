@@ -1,0 +1,54 @@
+namespace log
+
+test "only the rows near the visible part exist" {
+    let p = platelix.Page.open(init, app, "/")
+    p.expect("100000 entries")
+    assert p.items().len() < 40
+    assert p.has("Star entry 1") && !p.has("Star entry 1001")
+    p.scroll(90_000)
+    assert p.items().len() < 40
+    assert p.has("Star entry 1001") && !p.has("Star entry 1")
+    assert p.html().contains("aria-posinset=\"1001\"") && p.html().contains("aria-setsize=\"100000\"")
+    p.press("Star entry 1001")
+    p.scroll(0)
+    p.scroll(90_000)
+    assert p.ticked("Star entry 1001")
+    p.scroll(99_999_999)
+    assert p.has("Star entry 100000")
+}
+
+test "a field keeps its cursor and its text when it goes out of sight" {
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("Note on entry 2", "call back")
+    p.scroll(4_000_000)
+    assert p.focused() == "Note on entry 2"
+    assert p.html().contains("data-top=\"90\"")
+    p.scroll(0)
+    assert p.focused() == "Note on entry 2" && p.value("Note on entry 2") == "call back"
+    assert !p.html().contains("data-top")
+    p.fill("Note on entry 2", "")
+    p.leave()
+    p.scroll(4_000_000)
+    assert !p.has("Note on entry 2")
+}
+
+test "going to a row, and rows added above" {
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("Entry", "50000")
+    p.press("Go")
+    assert p.has("Star entry 50000")
+    p.fill("Entry", "0")
+    p.press("Go")
+    p.expect("There is no such entry.")
+    p.scroll(0)
+    p.press("Add an entry")
+    p.expect("100001 entries")
+    assert p.items()[0].starts_with("Entry 100001.")
+}
+
+test "a table does the same" {
+    let p = platelix.Page.open(init, app, "/table")
+    assert p.rows()[0] == "No. 1 | 37 g" && p.rows().len() < 60
+    p.scroll(44_000)
+    assert p.html().contains("aria-rowindex=\"1002\"")
+}

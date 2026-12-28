@@ -77,6 +77,18 @@ v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toa
 cx.toast(mut s.toasts, "Saved")                                                              // in any handler
 ```
 
+- **Long lists.** With more than a few hundred rows, let only the visible ones exist. Rows may differ in height:
+
+```blood
+// in State: ids: platelix.Signal<Vec<u64>>, log: platelix.LongList      in init: cx.long_list(40), the usual height in pixels
+v.derive { s, r, cx => cx.fit(mut s.log, mut r, s.ids) }
+v.scroll_area("Log") { v =>                                              // leave this out to scroll with the page
+    v.long_list({ s, r => r.long_list(s.log) }, { s, cx => cx.scrolled(mut s.log) }) { v, id => ... }   // the inside of one <li>
+}
+cx.go_to_row(mut s.log, id)                                              // in a handler
+```
+
+  In a table, use `v.long_rows` in place of `v.tbody`. In a test, `p.scroll(5000)` scrolls down 5,000 pixels.
 - **In a test**, `p.press` works on menu items, suggestions and tabs, and `p.fill("City", "pu")` types in a combobox.
 - **Whole-app parts** (`on_route`, `on_data`, `on_reply` and `derive`) go at the top of `v.main`, outside every page.
 

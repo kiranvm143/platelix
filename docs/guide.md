@@ -309,6 +309,32 @@ v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
 
 `examples/kit` uses all of them.
 
+## Long lists
+
+`v.each` makes every row. For thousands of rows use `v.long_list`, where only those near the visible part exist: about three screens of them, however long the list.
+
+```blood
+pub struct State { pub ids: platelix.Signal<Vec<u64>>, pub log: platelix.LongList }   // cx.long_list(40) in init
+
+v.derive { s, r, cx => cx.fit(mut s.log, mut r, s.ids) }
+v.scroll_area("Log") { v =>
+    v.long_list({ s, r => r.long_list(s.log) }, { s, cx => cx.scrolled(mut s.log) }) { v, id =>
+        v.p { v => ... }
+    }
+}
+```
+
+- **Height.** `cx.long_list` takes the usual height of a row in pixels. Rows may differ, as each is measured when it is first seen. A close guess makes the scroll bar truer.
+- **What scrolls.** The list follows whatever scrolls around it: a `v.scroll_area`, an element of your own, or the page.
+- **Changes above** what is being read do not push it, and `cx.go_to_row(mut s.log, id)` brings a row to the middle.
+- **The cursor.** A row that holds it is kept when it scrolls out of sight, so nothing typed is lost. Other rows are made afresh when they come back, so keep what matters in state, not in the page.
+- **Screen readers** are told each row's place and how many there are.
+- **Tables.** Use `v.long_rows` in place of `v.tbody`, with `table-layout: fixed`. Its comment in [the function list](PLATELIX-API.md) says what the `<table>` needs.
+
+What it cannot do: the browser's own Find and printing see only the rows that exist, so give a long list a search field. Browsers limit how tall a page can be, which comes to roughly 400,000 rows of 40 pixels. Do not put one long list inside another. It needs the last rules of `kit.css`.
+
+`examples/log` has 100,000 rows of differing height, in a list and in a table.
+
 ## Accessibility
 
 Some of it needs nothing from you:

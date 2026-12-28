@@ -16,6 +16,8 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Toasts`: Short messages that show over the page for a while.
 - `Toast`:  Fields: `id: u64`, `text: str`, `action: str`.
 - `ToastsView`: What a `View.toasts` shows. Fields: `id: str`, `all: Vec<Toast>`.
+- `LongList`: The state of a `View.long_list` or `View.long_rows`.
+- `LongView`:  Fields: `keys: Vec<u64>`, `places: Vec<u64>`, `before: str`, `after: str`, `total: u64`, `held: u64`, `held_top: str`, `go: str`.
 - `Request`: A request that is waiting for `Page.answer`. Fields: `tag: str`, `method: str`, `url: str`, `body: str`.
 - `Route`: Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a search box that lives in the address does not touch parts that only follow the path.
 - `Signal`: A value the page can depend on. Fields are private, so every write goes through `Cx` and every tracked read goes through `Reader`; a change cannot be missed.
@@ -67,6 +69,12 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A `<th>` with a button that sorts by its column. Tells screen readers which way it is sorted.  `v.sort_heading("Price", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }`  `cx.input()` is the label, for a handler that keeps the order somewhere else.
 - `v.toasts(read: (S, mut Reader) -> ToastsView, act: (mut S, mut Cx) -> ())`  
   Where the messages show. Put one in the app, last in `v.main`.  `v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => if cx.toasted(mut s.toasts) is .Some(id) { ... } }`  They wait while the pointer or the cursor is on them.
+- `v.scroll_area(label: str, body: (mut View<S>) -> ())`  
+  A part of the page that scrolls by itself, called `label`. `kit.css` makes it at most 70% of the window tall.
+- `v.long_list(read: (S, mut Reader) -> LongView, act: (mut S, mut Cx) -> (), row: (mut View<S>, u64) -> ())`  
+  A list of any length, of which only the rows near the visible part exist. The body fills one `<li>`. It scrolls with whatever it is in: a `View.scroll_area`, or the page.  `v.long_list({ s, r => r.long_list(s.log) }, { s, cx => cx.scrolled(mut s.log) }) { v, id => ... }`  It needs `Cx.fit` in a `derive`, and `kit.css`.
+- `v.long_rows(read: (S, mut Reader) -> LongView, act: (mut S, mut Cx) -> (), row: (mut View<S>, u64) -> ())`  
+  The same for a table: a `<tbody>`, where the body fills one `<tr>`. Give the `<table>` `v.bind("aria-rowcount") { s, r => "${r.long_list(s.log).total + 1}" }`, and `table-layout: fixed` in CSS, so that columns keep their width as rows come and go.
 - `v.page(read: (S, mut Reader) -> Option<str>, body: (mut View<S>) -> ())`  
   Part of the page that is there while `read` answers something, usually `Reader.at`. A different answer is a different page and is built afresh. Pages may hold pages: a frame at `/settings/*` stays put while the page inside it changes.
 - `v.title(read: (S, mut Reader) -> str)`  
@@ -132,6 +140,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The order now, for `View.sort_heading` and for the `derive` that sorts.
 - `r.toasts(t: Toasts) -> ToastsView`  
   What `v.toasts` needs to know.
+- `r.long_list(l: LongList) -> LongView`  
+  What `v.long_list` needs to know. `total` in it is the number of rows in all.
 - `r.at(to: Route, pattern: str) -> Option<str>`  
   For `View.page`: does the path match `pattern`? `:name` matches one part, and a final `*` matches whatever is left. Pages under the same pattern with other values are other pages.
 - `r.param(to: Route, pattern: str, name: str) -> str`  
@@ -233,6 +243,14 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Show `text` with a button called `action`, such as "Undo", until the person presses it or closes the message. Answers the message's number, which `Cx.toasted` gives back.
 - `cx.toasted(mut t: Toasts) -> Option<u64>`  
   The handler of a `View.toasts`. `.Some` with the number of a message whose button was pressed.
+- `cx.long_list(height: u64) -> LongList`  
+  For a long list whose rows are usually `height` pixels tall. They may differ: each is measured when it is first seen.
+- `cx.fit(mut l: LongList, mut r: Reader, ids: Signal<Vec<u64>>)`  
+  Work out which rows to show. Call it in a `derive`, with the signal that holds all the keys:  `v.derive { s, r, cx => cx.fit(mut s.log, mut r, s.ids) }`
+- `cx.scrolled(mut l: LongList)`  
+  The handler of a `View.long_list` or `View.long_rows`.
+- `cx.go_to_row(mut l: LongList, key: u64)`  
+  Scroll so that the row with this key is in the middle. Nothing happens if there is none.
 - `cx.route(address: str) -> Route`  
   Start at `address`, which may have a query. On a server, pass the address that was asked for.
 - `cx.arrive(mut to: Route)`  
@@ -322,6 +340,8 @@ The page an app shows, used by the names a person sees.
   Choose a file in the file input labelled `label`.
 - `p.key(name: str)`  
   Press a key where the cursor is. "Enter" submits a form or presses a button, and "Escape" dismisses a dialog, unless the app has taken the key for itself.
+- `p.scroll(down: u64)`  
+  Scroll the long lists on the page so that this many pixels are above what can be seen. The window is 800 pixels tall, and every row as tall as `cx.long_list` was told.
 - `p.leave()`  
   Leave the field that has the cursor, as the Tab key does.
 - `p.visit(address: str)`  

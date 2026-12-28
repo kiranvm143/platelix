@@ -156,6 +156,25 @@ pub fn Page.key<S: std.Storable>(mut p: Page<S>, name: str) needs { std.test.Ass
     p.settle()
 }
 
+/// Scroll the long lists on the page so that this many pixels are above what can be seen. The
+/// window is 800 pixels tall, and every row as tall as `cx.long_list` was told.
+pub fn Page.scroll<S: std.Storable>(mut p: Page<S>, down: u64) needs { std.test.Asserts } {
+    let held = "0"
+    let up = p.cursor ?? 0
+    while up != 0 {
+        if p.dom.get(up, "data-key") is .Some(k) { held = move k }
+        up = p.dom.nodes[up.to_u64()].parent
+    }
+    let any = false
+    for at in p.under(0) {
+        if !p.dom.nodes[at.to_u64()].hooks.any({ h => h.name == "viewport" }) { continue }
+        any = true
+        p.fire(at, "viewport", "$down 800 $held")
+    }
+    if !any { p.fail("There is no long list on the page to scroll.") }
+    p.settle()
+}
+
 /// Leave the field that has the cursor, as the Tab key does.
 pub fn Page.leave<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } {
     p.move_to(0)

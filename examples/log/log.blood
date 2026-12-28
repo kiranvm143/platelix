@@ -1,0 +1,111 @@
+namespace log
+
+pub struct State {
+    pub route: platelix.Route
+    pub ids: platelix.Signal<Vec<u64>>
+    pub list: platelix.LongList
+    pub table: platelix.LongList
+    pub starred: platelix.Signal<Map<u64, bool>>
+    pub notes: Map<u64, str>
+    pub noted: platelix.Signal<u64>
+    pub target: platelix.Field
+}
+
+const HOW_MANY: u64 = 100_000
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State {
+        route: cx.route("/")
+        ids: cx.signal([i + 1 for i in 0..HOW_MANY])
+        list: cx.long_list(90), table: cx.long_list(44)
+        starred: cx.signal(Map.new()), notes: Map.new(), noted: cx.signal(0), target: cx.field("")
+    }
+}
+
+/// Some lines are long, so rows differ in height.
+fn line(id: u64) -> str {
+    let words = "Checked the order, packed it and handed it to the courier. "
+    let all = "Entry $id. "
+    for _ in 0..(id * 7 % 5) { all.push(words) }
+    all
+}
+
+/// The newest goes first.
+fn add(mut s: State, mut cx: platelix.Cx) {
+    let id = cx.peek(s.ids).len() + 1
+    let all: Vec<u64> = Vec.with_capacity(id)
+    all.push(id)
+    for old in cx.peek(s.ids) { all.push(old) }
+    cx.set(mut s.ids, move all)
+}
+
+fn jump(mut s: State, mut cx: platelix.Cx) {
+    let to = std.num.parse_u64(cx.text(s.target).trim()) ?? 0
+    if to == 0 || to > cx.peek(s.ids).len() {
+        cx.fault(mut s.target, "There is no such entry.")
+        return
+    }
+    cx.go_to_row(mut s.list, to)
+    cx.go_to_row(mut s.table, to)
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx => cx.arrive(mut s.route) }
+        v.derive { s, r, cx => cx.fit(mut s.list, mut r, s.ids) }
+        v.derive { s, r, cx => cx.fit(mut s.table, mut r, s.ids) }
+        v.h1 { v => v.show { s, r => "${r.long_list(s.list).total} entries" } }
+        v.nav { v =>
+            v.link("/") { v => v.bind("aria-current") { s, r => r.current(s.route, "/") }; v.text("List") }
+            v.link("/table") { v => v.bind("aria-current") { s, r => r.current(s.route, "/table") }; v.text("Table") }
+            v.button { v => v.on_click { s, cx => add(mut s, mut cx) }; v.text("Add an entry") }
+        }
+        v.form { v =>
+            v.on_submit { s, cx => jump(mut s, mut cx) }
+            v.field("Entry", { s, r => r.field(s.target) }, { s, cx => cx.enter(mut s.target) }) { v => v.attr("inputmode", "numeric") }
+            v.button { v => v.text("Go") }
+        }
+        v.page({ s, r => r.at(s.route, "/") }) { v =>
+            v.scroll_area("Entries") { v =>
+                v.long_list({ s, r => r.long_list(s.list) }, { s, cx => cx.scrolled(mut s.list) }) { v, id => entry(mut v, id) }
+            }
+        }
+        // The table scrolls with the page.
+        v.page({ s, r => r.at(s.route, "/table") }) { v =>
+            v.table { v =>
+                v.bind("aria-rowcount") { s, r => "${r.long_list(s.table).total + 1}" }
+                v.thead { v => v.tr { v =>
+                    v.th { v => v.attr("scope", "col"); v.text("Number") }
+                    v.th { v => v.attr("scope", "col"); v.text("Weight") }
+                } }
+                v.long_rows({ s, r => r.long_list(s.table) }, { s, cx => cx.scrolled(mut s.table) }) { v, id =>
+                    v.td { v => v.text("No. $id") }
+                    v.td { v => v.text("${id * 37 % 1000} g") }
+                }
+            }
+        }
+    }
+}
+
+fn entry(mut v: platelix.View<State>, id: u64) {
+    v.p { v => v.text(line(id)) }
+    v.button { v =>
+        v.attr("aria-label", "Star entry $id")
+        v.bind("aria-pressed") { s, r => if r.with(s.starred, { all => all.contains(id) }) { "true" } else { "false" } }
+        v.on_click { s, cx =>
+            cx.update(mut s.starred) { all => if all.contains(id) { let _ = all.remove(id) } else { let _ = all.insert(id, true) } }
+        }
+        v.text("Star")
+    }
+    v.input { v =>
+        v.attr("aria-label", "Note on entry $id")
+        v.value { s, r =>
+            let _ = r.get(s.noted)
+            s.notes.lookup(id) ?? ""
+        }
+        v.on_input { s, cx =>
+            let _ = s.notes.insert(id, cx.input())
+            cx.update(mut s.noted) { n => n += 1 }
+        }
+    }
+}

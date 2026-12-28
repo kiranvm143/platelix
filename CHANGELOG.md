@@ -1,5 +1,22 @@
 # Release notes
 
+## 0.9.0
+
+Long lists. Only the rows near the visible part exist, so 100,000 rows open and scroll like fifty.
+
+- **`v.long_list` and `v.long_rows`**, for a list and for a table. Rows may differ in height, and the list may scroll by itself or with the page.
+- **Nothing jumps.** Rows added above, or guessed too tall or too short, do not move what is being read.
+- **The cursor stays.** A field that scrolls out of sight keeps the cursor and what is typed.
+- `cx.go_to_row` brings a row into view, `v.scroll_area` is a part of the page that scrolls by itself, and `p.scroll` scrolls in tests.
+
+Measured in headless Chromium at 120 and 400 pixels a frame, with rows of five different heights: no gaps in 1,200 frames. With the processor slowed six times, at most 2 frames in 200 were late. That is scripted scrolling on a desktop engine. We have not tried real phones, Safari or Firefox.
+
+The browser's own Find and printing see only the rows that exist. The [guide](docs/guide.md#long-lists) lists the limits.
+
+The browser half grew by 0.6 KB for every app, and the benchmark app is now 37.2 KB. The rest is only in apps that have a long list.
+
+`kit.css` has new rules that long lists need. In an existing project, copy it again.
+
 ## 0.8.0
 
 A component kit. Each part has the roles and keys of the ARIA Authoring Practices, works in tests without a browser, and is audited with axe-core in light and dark. An app that does not use the kit does not carry it.

@@ -79,6 +79,13 @@ try {
   await page.getByRole("tab", { name: "About" }).click();
   await audit("kit, the other tab");
 
+  await open("log");
+  await page.getByLabel("Star entry 1", { exact: true }).waitFor();
+  await audit("long list");
+  await page.getByRole("link", { name: "Table" }).click();
+  await page.getByRole("cell", { name: "No. 1", exact: true }).waitFor();
+  await audit("long table");
+
   // A new page is read from its heading; the first page leaves the cursor alone.
   await open("pages");
   const at = () => page.evaluate(() => document.activeElement.textContent);

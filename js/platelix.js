@@ -62,6 +62,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   if (!stopped) x.blood_free(start, given.length || 1);
   if (!handle) throw new Error("Platelix: the app failed to start");
 
+  const lists = new Set();
   function draw() {
     let n = x.platelix_frame(handle, out, cap) >>> 0;
     if (n > cap) {
@@ -70,7 +71,10 @@ export async function mount(root, source, { data = document.getElementById("plat
       out = alloc(cap);
       n = x.platelix_frame(handle, out, cap) >>> 0;
     }
-    if (n) apply(new DataView(x.memory.buffer, out, n));
+    if (!n) return;
+    const holds = [...lists].map((hold) => hold());
+    apply(new DataView(x.memory.buffer, out, n));
+    for (const back of holds) back?.();
   }
 
   // Changing the page can itself fire events (removing a focused field blurs it), so
@@ -327,6 +331,14 @@ export async function mount(root, source, { data = document.getElementById("plat
   const name = () => { const n = u32(); return n ? names[n] : str(); };
 
   function setAttr(node, key, value) {
+    // A long list's sizes. Set from here, as a strict content policy forbids `style` attributes.
+    if (key === "data-space") {
+      const [before, after] = value.split(" ");
+      node.style.setProperty("--before", before + "px");
+      node.style.setProperty("--after", after + "px");
+    }
+    if (key === "data-top") node.style.top = value + "px";
+    if (key === "data-go" && value) queueMicrotask(() => node.querySelector(`:scope > [data-key="${value.split(" ")[0]}"]`)?.scrollIntoView({ block: "center" }));
     if (spot && node.getAttribute(key) === value) return;
     if (key === "class" && node.namespaceURI === HTML) { node.className = value; return; }
     const k = key.toLowerCase();
@@ -357,9 +369,50 @@ export async function mount(root, source, { data = document.getElementById("plat
       : n.type === "checkbox" ? String(n.checked) : String(n.value ?? e.target.closest?.("[data-value]")?.dataset.value ?? "");
     send(n.$id, n.$scope, slot, text);
   }
+  // Tell a long list what part of it can be seen, how tall its rows turned out, and which of them
+  // has the cursor. At most once a frame, and before that frame is painted.
+  function watch(node, id, scope, slot) {
+    let due = 0, told = "", area;
+    const top = (n) => n.getBoundingClientRect().top;
+    const where = () => {
+      area = node.parentElement;
+      while (area && !/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+      area ??= document.scrollingElement;
+      return area === document.scrollingElement ? 0 : top(area);
+    };
+    // Rows above may have been guessed too tall or too short, or be new. What is being read stays
+    // put, unless that is the very top.
+    const hold = () => {
+      if (!node.isConnected) return;
+      const from = where();
+      const mark = area.scrollTop > 0 && [...node.children].find((n) => !n.dataset.top && n.getBoundingClientRect().bottom > from);
+      if (!mark) return;
+      const was = top(mark);
+      return () => { if (mark.isConnected && !mark.dataset.top && Math.abs(top(mark) - was) >= 1) area.scrollTop += top(mark) - was; };
+    };
+    lists.add(hold);
+    const look = () => {
+      due = 0;
+      if (nodes[id] !== node) { removeEventListener("scroll", soon, true); sizes.disconnect(); lists.delete(hold); return; }
+      const from = where(), page = area === document.scrollingElement;
+      let text = `${Math.max(0, Math.round(from - top(node)))} ${page ? innerHeight : area.clientHeight} ${document.activeElement.closest("[data-key]")?.dataset.key ?? 0}`;
+      for (const row of node.children) {
+        const tall = Math.round(row.getBoundingClientRect().height * 16);
+        if (tall !== row.$tall) { row.$tall = tall; text += `\n${row.dataset.key} ${tall}`; }
+      }
+      if (text === told) return;
+      told = text;
+      send(id, scope, slot, text);
+    };
+    const soon = () => { due ||= requestAnimationFrame(look); };
+    const sizes = new ResizeObserver(soon);
+    sizes.observe(node);
+    addEventListener("scroll", soon, { capture: true, passive: true });
+  }
   function listen(node, id, scope, slot, type) {
     node.$id = id;
     node.$scope = scope;
+    if (type === "viewport") { watch(node, id, scope, slot); return; }
     if (BUBBLES.has(type)) {
       // A second handler for the same event on one element gets a listener of its own.
       if (node["$" + type] === undefined) {
