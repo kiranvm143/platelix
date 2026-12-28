@@ -1,0 +1,107 @@
+namespace todo
+
+pub struct Item {
+    pub title: str
+    pub done: platelets.Signal<bool>
+}
+
+pub struct State {
+    pub draft: platelets.Signal<str>
+    pub order: platelets.Signal<Vec<u64>>
+    /// Kept by id, outside a signal: a title never changes, and `done` is its own signal.
+    pub items: Map<u64, Item>
+    pub left: platelets.Signal<u64>
+    pub next: u64
+}
+
+pub fn init(mut cx: platelets.Cx) -> State {
+    State {
+        draft: cx.signal(""),
+        order: cx.signal([]),
+        items: Map.new(),
+        left: cx.signal(0),
+        next: 1,
+    }
+}
+
+pub fn add(mut s: State, mut cx: platelets.Cx) {
+    let title = cx.peek(s.draft).trim()
+    if title.is_empty() { return }
+    let id = s.next
+    s.next += 1
+    s.items.insert(id, Item { title: title, done: cx.signal(false) })
+    cx.update(mut s.order) { ids => ids.push(id) }
+    cx.update(mut s.left) { n => n += 1 }
+    cx.set(mut s.draft, "")
+}
+
+pub fn toggle(mut s: State, mut cx: platelets.Cx, id: u64) {
+    let .Some(item) = s.items.remove(id) else { return }
+    let was = cx.peek(item.done)
+    cx.set(mut item.done, !was)
+    s.items.insert(id, move item)
+    cx.update(mut s.left) { n => if was { n += 1 } else { n -= 1 } }
+}
+
+pub fn remove(mut s: State, mut cx: platelets.Cx, id: u64) {
+    let .Some(item) = s.items.remove(id) else { return }
+    if !cx.peek(item.done) { cx.update(mut s.left) { n => n -= 1 } }
+    cx.update(mut s.order) { ids =>
+        let kept = ids.filter { x => x != id }
+        ids = move kept
+    }
+}
+
+fn is_done(s: State, mut r: platelets.Reader, id: u64) -> bool {
+    match s.items.get_view(id) { .Some(i) => r.get(i.done), .None => false }
+}
+
+pub fn app(mut v: platelets.View<State>) {
+    v.section { v =>
+        v.class("todo")
+        v.h1 { v => v.text("To do") }
+        v.form { v =>
+            v.on_submit { s, cx => add(mut s, mut cx) }
+            v.input { v =>
+                v.attr("aria-label", "New task")
+                v.attr("placeholder", "What needs doing?")
+                v.value { s, r => r.get(s.draft) }
+                v.on_input { s, cx => cx.set(mut s.draft, cx.input()) }
+            }
+            v.button { v =>
+                v.attr("type", "submit")
+                v.flag("disabled") { s, r => r.get(s.draft).trim().is_empty() }
+                v.text("Add")
+            }
+        }
+        v.ul { v =>
+            v.each({ s, r => r.get(s.order) }) { v, id =>
+                v.li { v =>
+                    v.bind("class") { s, r => if is_done(s, mut r, id) { "done" } else { "" } }
+                    v.label { v =>
+                        v.input { v =>
+                            v.attr("type", "checkbox")
+                            v.flag("checked") { s, r => is_done(s, mut r, id) }
+                            v.on_change { s, cx => toggle(mut s, mut cx, id) }
+                        }
+                        v.span { v =>
+                            v.show { s, _ => match s.items.get_view(id) { .Some(i) => i.title.clone(), .None => "" } }
+                        }
+                    }
+                    v.button { v =>
+                        v.attr("type", "button")
+                        v.class("remove")
+                        v.on_click { s, cx => remove(mut s, mut cx, id) }
+                        v.text("Remove")
+                    }
+                }
+            }
+        }
+        v.when({ s, r => r.with(s.order, { ids => ids.len() > 0 }) }) { v =>
+            v.p { v =>
+                v.attr("role", "status")
+                v.show { s, r => "${r.get(s.left)} left" }
+            }
+        }
+    }
+}

@@ -1,0 +1,507 @@
+namespace platelets
+
+/// The id of the page element the app is mounted in.
+const ROOT: u32 = 0
+
+@derive(Copy, Eq)
+enum Mode {
+    /// Creating nodes for a scope that is new.
+    Build
+    /// Replaying the view to refresh bindings whose signals changed.
+    Update
+    /// Replaying the view to find and run one event handler.
+    Dispatch { scope: u32, slot: u32 }
+}
+
+/// What one binding, handler or list remembered from the last pass.
+struct Slot {
+    node: u32
+    deps: Vec<u32>
+    last: str
+    rows: Vec<Row>
+}
+
+@derive(Copy)
+struct Row {
+    key: u64
+    scope: u32
+}
+
+/// One instance of a repeated part of the page: the app itself, a list row, or an open `when`.
+struct Scope {
+    parent: u32
+    slots: Vec<Slot>
+    roots: Vec<u32>
+}
+
+/// A running app. The view function describes a fixed shape and is replayed, never diffed:
+/// a cursor walks the slots in order, and a binding none of whose signals changed is skipped
+/// without calling its closure. Nothing the view passes in is stored, so closures may capture.
+pub struct View<S> {
+    priv state: S
+    priv cx: Cx
+    priv ops: Ops
+    priv mode: Mode
+    priv scopes: Vec<Scope>
+    priv free: Vec<u32>
+    priv path: Vec<u32>
+    priv next_node: u32
+    priv scope: u32
+    priv cursor: u64
+    priv parent: u32
+}
+
+/// `init` creates the state and its signals.
+pub fn View.new<S>(init: (mut Cx) -> S) -> View<S> {
+    let cx = Cx.new()
+    let state = init(mut cx)
+    View<S> {
+        state: move state, cx: move cx, ops: Ops.new(), mode: .Build,
+        scopes: [Scope { parent: 0, slots: [], roots: [] }],
+        free: [], path: [], next_node: 1, scope: 0, cursor: 0, parent: ROOT,
+    }
+}
+
+/// First render. Call once.
+pub fn View.mount<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
+    v.pass(.Build, view)
+    v.cx.dirty.clear()
+    v.send_commands()
+}
+
+/// Run the handler at `scope`/`slot`, then refresh only what depends on what it changed.
+/// An event for a row that is already gone does nothing.
+pub fn View.event<S>(mut v: View<S>, scope: u32, slot: u32, status: u32, input: str, view: (mut View<S>) -> ()) {
+    v.ops.bytes.clear()
+    if scope.to_u64() >= v.scopes.len() { return }
+    if slot.to_u64() >= v.scopes[scope.to_u64()].slots.len() { return }
+    v.path.clear()
+    let at = scope
+    while at != 0 {
+        v.path.push(at)
+        at = v.scopes[at.to_u64()].parent
+    }
+    v.cx.input = input.clone()
+    v.cx.status = status
+    v.pass(.Dispatch { scope: scope, slot: slot }, view)
+    if v.cx.dirty.len() > 0 { v.pass(.Update, view) }
+    v.cx.dirty.clear()
+    v.send_commands()
+}
+
+/// The changes made by the last `mount` or `event`.
+pub fn View.frame<S>(v: View<S>) -> view std.bytes.Bytes { v.ops.bytes }
+
+/// Read-only access for tests and for exports.
+pub fn View.state<S>(v: View<S>) -> view S { v.state }
+
+priv fn View.send_commands<S>(mut v: View<S>) {
+    let all = std.mem.take(mut v.cx.commands)
+    for c in all {
+        match c {
+            .Fetch { tag, method, url, body } => {
+                v.ops.text(OP_FETCH, 0, tag)
+                v.ops.str(method)
+                v.ops.str(url)
+                v.ops.str(body)
+            }
+            .Go { path } => v.ops.text(OP_GO, 0, path),
+            .After { tag, ms } => v.ops.text(OP_TIMER, ms, tag),
+        }
+    }
+}
+
+priv fn View.pass<S>(mut v: View<S>, mode: Mode, view: (mut View<S>) -> ()) {
+    v.mode = mode
+    v.scope = 0
+    v.cursor = 0
+    v.parent = ROOT
+    view(mut v)
+}
+
+priv fn View.node<S>(mut v: View<S>) -> u32 {
+    let id = v.next_node
+    v.next_node += 1
+    id
+}
+
+/// Put a new node under the current parent. A row's own top-level nodes wait in `roots`
+/// until the list knows where the row goes.
+priv fn View.place<S>(mut v: View<S>, node: u32) {
+    if v.parent == std.u32.MAX {
+        v.scopes[v.scope.to_u64()].roots.push(node)
+    } else {
+        v.ops.pair(OP_APPEND, v.parent, node)
+    }
+}
+
+/// Claim the next slot. In a build it is created for `node`.
+priv fn View.slot<S>(mut v: View<S>, node: u32) -> u64 {
+    let at = v.cursor
+    v.cursor += 1
+    if v.mode is .Build {
+        v.scopes[v.scope.to_u64()].slots.push(Slot { node: node, deps: [], last: "", rows: [] })
+    }
+    at
+}
+
+/// Any element. The named helpers in `html.blood` all come here.
+pub fn View.el<S>(mut v: View<S>, tag: str, body: (mut View<S>) -> ()) {
+    if !(v.mode is .Build) {
+        body(mut v)
+        return
+    }
+    let node = v.node()
+    v.ops.text(OP_ELEMENT, node, tag)
+    let outer = v.parent
+    v.parent = node
+    body(mut v)
+    v.parent = outer
+    v.place(node)
+}
+
+/// Text that never changes.
+pub fn View.text<S>(mut v: View<S>, s: str) {
+    if !(v.mode is .Build) { return }
+    let node = v.node()
+    v.ops.text(OP_TEXT, node, s)
+    v.place(node)
+}
+
+/// An attribute that never changes. Belongs inside an element's body.
+pub fn View.attr<S>(mut v: View<S>, name: str, value: str) {
+    if !(v.mode is .Build) { return }
+    v.ops.text(OP_ATTR, v.parent, name)
+    v.ops.str(value)
+}
+
+/// Text that follows signals: `v.show { s, r => "${r.get(s.count)}" }`.
+pub fn View.show<S>(mut v: View<S>, read: (S, mut Reader) -> str) {
+    let node: u32 = 0
+    if v.mode is .Build {
+        node = v.node()
+        v.ops.text(OP_TEXT, node, "")
+        v.place(node)
+    }
+    let at = v.slot(node)
+    if v.refresh(at, read) { v.emit(at, OP_SET_TEXT, "") }
+}
+
+/// An attribute that follows signals.
+pub fn View.bind<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str) {
+    let at = v.slot(v.parent)
+    if v.refresh(at, read) { v.emit(at, OP_ATTR, name) }
+}
+
+/// A field's current value. The browser's live value is overwritten only when it differs.
+pub fn View.value<S>(mut v: View<S>, read: (S, mut Reader) -> str) {
+    let at = v.slot(v.parent)
+    // The user has edited the field since the last pass, so an unchanged string still matters.
+    if v.refresh(at, read) || v.stale(at) { v.emit(at, OP_VALUE, "") }
+}
+
+/// A boolean property such as `checked` or `disabled`.
+pub fn View.flag<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> bool) {
+    let at = v.slot(v.parent)
+    if v.refresh(at, { s, r => if read(s, mut r) { "1" } else { "" } }) || v.stale(at) {
+        v.emit(at, OP_FLAG, name)
+    }
+}
+
+/// Listen for a DOM event. The handler is the only place state can change.
+pub fn View.on<S>(mut v: View<S>, event: str, run: (mut S, mut Cx) -> ()) {
+    v.listen(OP_LISTEN, event, run)
+}
+
+/// Runs with the current path at start and after every navigation; read it with `cx.input()`.
+pub fn View.on_route<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) {
+    v.listen(OP_ROUTE, "", run)
+}
+
+/// Runs when the request or timer called `tag` finishes. `cx.input()` is the body.
+pub fn View.on_reply<S>(mut v: View<S>, tag: str, run: (mut S, mut Cx) -> ()) {
+    v.listen(OP_REPLY, tag, run)
+}
+
+/// A link inside the app: no page load, but it opens in a new tab like any other link.
+pub fn View.link<S>(mut v: View<S>, path: str, body: (mut View<S>) -> ()) {
+    v.el("a") { v =>
+        v.attr("href", path)
+        v.attr("data-platelets-link", "")
+        body(mut v)
+    }
+}
+
+priv fn View.listen<S>(mut v: View<S>, op: u8, name: str, run: (mut S, mut Cx) -> ()) {
+    let at = v.slot(v.parent)
+    match v.mode {
+        .Build => {
+            v.ops.pair(op, v.parent, v.scope)
+            v.ops.bytes.push_u32_le(at.to_u32())
+            if op != OP_ROUTE { v.ops.str(name) }
+        }
+        .Update => {}
+        .Dispatch { scope, slot } => {
+            if scope == v.scope && slot.to_u64() == at { run(mut v.state, mut v.cx) }
+        }
+    }
+}
+
+priv fn View.stale<S>(v: View<S>, at: u64) -> bool {
+    if !(v.mode is .Update) { return false }
+    v.scopes[v.scope.to_u64()].slots[at].deps.any({ d => v.cx.dirty.contains(d) })
+}
+
+/// Re-read a binding if it is new or a signal it used last time changed. True when the text differs.
+priv fn View.refresh<S>(mut v: View<S>, at: u64, read: (S, mut Reader) -> str) -> bool {
+    if v.mode is .Dispatch { .. } { return false }
+    let fresh = v.mode is .Build
+    if !fresh && !v.stale(at) { return false }
+    let r = Reader { deps: [] }
+    let next = read(v.state, mut r)
+    let here = v.scope.to_u64()
+    v.scopes[here].slots[at].deps = move r.deps
+    if !fresh && v.scopes[here].slots[at].last == next { return false }
+    v.scopes[here].slots[at].last = move next
+    true
+}
+
+priv fn View.emit<S>(mut v: View<S>, at: u64, op: u8, name: str) {
+    let here = v.scope.to_u64()
+    v.ops.id(op, v.scopes[here].slots[at].node)
+    if name.len() > 0 { v.ops.str(name) }
+    v.ops.str(v.scopes[here].slots[at].last)
+}
+
+/// Show `body` only while `cond` holds. Closing it discards its nodes; opening builds them afresh.
+pub fn View.when<S>(mut v: View<S>, cond: (S, mut Reader) -> bool, body: (mut View<S>) -> ()) {
+    v.each({ s, r => if cond(s, mut r) { [1] } else { [] } }, { v, _ => body(mut v) })
+}
+
+/// A keyed list. Rows keep their nodes while their key stays, and only rows out of order move.
+/// Keys must be unique; a repeated key is dropped.
+pub fn View.each<S>(mut v: View<S>, keys: (S, mut Reader) -> Vec<u64>, row: (mut View<S>, u64) -> ()) {
+    let anchor: u32 = 0
+    if v.mode is .Build {
+        anchor = v.node()
+        v.ops.id(OP_ANCHOR, anchor)
+        v.place(anchor)
+    }
+    let at = v.slot(anchor)
+    match v.mode {
+        .Dispatch { .. } => v.each_dispatch(at, row),
+        .Build => v.each_sync(at, keys, row),
+        .Update => {
+            if v.stale(at) { v.each_sync(at, keys, row) } else { v.each_replay(at, row) }
+        }
+    }
+}
+
+/// Follow only the branch that leads to the target scope.
+priv fn View.each_dispatch<S>(mut v: View<S>, at: u64, row: (mut View<S>, u64) -> ()) {
+    if v.path.is_empty() { return }
+    let here = v.scope.to_u64()
+    let want = v.path[v.path.len() - 1]
+    let hit: Option<Row> = .None
+    for r in v.scopes[here].slots[at].rows {
+        if r.scope == want { hit = .Some(r) }
+    }
+    let .Some(r) = hit else { return }
+    let _ = v.path.pop() ?? 0
+    v.enter(r, row)
+}
+
+priv fn View.each_replay<S>(mut v: View<S>, at: u64, row: (mut View<S>, u64) -> ()) {
+    let here = v.scope.to_u64()
+    let n = v.scopes[here].slots[at].rows.len()
+    for i in 0..n {
+        let r = v.scopes[here].slots[at].rows[i]
+        v.enter(r, row)
+    }
+}
+
+priv fn View.each_sync<S>(mut v: View<S>, at: u64, keys: (S, mut Reader) -> Vec<u64>, row: (mut View<S>, u64) -> ()) {
+    let here = v.scope.to_u64()
+    let r = Reader { deps: [] }
+    let raw = keys(v.state, mut r)
+    v.scopes[here].slots[at].deps = move r.deps
+    let anchor = v.scopes[here].slots[at].node
+    let old = std.mem.take(mut v.scopes[here].slots[at].rows)
+
+    let seen: Set<u64> = Set.with_capacity(raw.len())
+    let want: Vec<u64> = Vec.with_capacity(raw.len())
+    for k in raw {
+        if seen.insert(k) { want.push(k) }
+    }
+
+    // Drop rows whose key is gone, before any surviving row reads state.
+    let place: Map<u64, u64> = Map.new()
+    for i in 0..old.len() {
+        let o = old[i]
+        if seen.contains(o.key) { place.insert(o.key, i) } else { v.drop_scope(o.scope, true) }
+    }
+
+    let rows: Vec<Row> = Vec.with_capacity(want.len())
+    let from: Vec<u64> = Vec.with_capacity(want.len())
+    let mode = v.mode
+    for k in want {
+        match place.lookup(k) {
+            .Some(i) => {
+                v.enter(old[i], row)
+                rows.push(old[i])
+                from.push(i)
+            }
+            .None => {
+                let fresh = Row { key: k, scope: v.new_scope() }
+                v.mode = .Build
+                v.enter(fresh, row)
+                v.mode = mode
+                rows.push(fresh)
+                from.push(std.u64.MAX)
+            }
+        }
+    }
+
+    // Walk backwards so each row's successor is already in place.
+    let keep = in_order(from)
+    // In a row that is itself still being built the anchor has no parent yet; the outer
+    // list places these nodes along with the rest of that row.
+    let loose = mode is .Build && v.parent == std.u32.MAX
+    let next = anchor
+    let nodes: Vec<u32> = []
+    for back in 0..rows.len() {
+        if loose { break }
+        let i = rows.len() - 1 - back
+        nodes.clear()
+        v.top_nodes(rows[i].scope, mut nodes)
+        if !keep[i] {
+            for node in nodes { v.ops.pair(OP_BEFORE, next, node) }
+        }
+        if nodes.len() > 0 { next = nodes[0] }
+    }
+    v.scopes[here].slots[at].rows = move rows
+}
+
+/// Run `row` inside its own scope and come back.
+priv fn View.enter<S>(mut v: View<S>, r: Row, row: (mut View<S>, u64) -> ()) {
+    let (scope, cursor, parent) = (v.scope, v.cursor, v.parent)
+    v.scope = r.scope
+    v.cursor = 0
+    v.parent = std.u32.MAX
+    row(mut v, r.key)
+    v.scope = scope
+    v.cursor = cursor
+    v.parent = parent
+}
+
+priv fn View.new_scope<S>(mut v: View<S>) -> u32 {
+    let fresh = Scope { parent: v.scope, slots: [], roots: [] }
+    if v.free.is_empty() {
+        v.scopes.push(move fresh)
+        return (v.scopes.len() - 1).to_u32()
+    }
+    let id = v.free.pop() ?? 0
+    v.scopes[id.to_u64()] = move fresh
+    id
+}
+
+/// A scope's top-level nodes in page order, including those of lists at its top level.
+priv fn View.top_nodes<S>(v: View<S>, scope: u32, mut out: Vec<u32>) {
+    let sc = scope.to_u64()
+    for i in 0..v.scopes[sc].roots.len() {
+        let node = v.scopes[sc].roots[i]
+        for j in 0..v.scopes[sc].slots.len() {
+            if v.scopes[sc].slots[j].node != node { continue }
+            for k in 0..v.scopes[sc].slots[j].rows.len() {
+                v.top_nodes(v.scopes[sc].slots[j].rows[k].scope, mut out)
+            }
+        }
+        out.push(node)
+    }
+}
+
+/// Free a scope and everything nested in it. Only the outermost one touches the page.
+priv fn View.drop_scope<S>(mut v: View<S>, id: u32, outer: bool) {
+    if outer {
+        let nodes: Vec<u32> = []
+        v.top_nodes(id, mut nodes)
+        for node in nodes { v.ops.id(OP_REMOVE, node) }
+    }
+    let dead = std.mem.replace(mut v.scopes[id.to_u64()], Scope { parent: 0, slots: [], roots: [] })
+    for s in dead.slots {
+        for r in s.rows { v.drop_scope(r.scope, false) }
+    }
+    v.free.push(id)
+}
+
+/// Marks a longest increasing run of old positions: the rows that need not move.
+/// New rows (`u64.MAX`) are never kept.
+fn in_order(from: Vec<u64>) -> Vec<bool> {
+    let n = from.len()
+    let keep = Vec.filled<bool>(n, false)
+    let tails: Vec<u64> = []
+    let prev = Vec.filled<u64>(n, std.u64.MAX)
+    for i in 0..n {
+        if from[i] == std.u64.MAX { continue }
+        let lo: u64 = 0
+        let hi = tails.len()
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if from[tails[mid]] < from[i] { lo = mid + 1 } else { hi = mid }
+        }
+        if lo > 0 { prev[i] = tails[lo - 1] }
+        if lo == tails.len() { tails.push(i) } else { tails[lo] = i }
+    }
+    if tails.is_empty() { return keep }
+    let at = tails[tails.len() - 1]
+    while at != std.u64.MAX {
+        keep[at] = true
+        at = prev[at]
+    }
+    keep
+}
+
+/// One frame of page changes: an opcode byte, then little-endian u32 ids and
+/// length-prefixed UTF-8. `js/platelets.js` is the only reader; change both together.
+pub struct Ops {
+    priv bytes: std.bytes.Bytes
+}
+
+const OP_ELEMENT: u8 = 1
+const OP_TEXT: u8 = 2
+const OP_ANCHOR: u8 = 3
+const OP_APPEND: u8 = 4
+const OP_BEFORE: u8 = 5
+const OP_SET_TEXT: u8 = 6
+const OP_ATTR: u8 = 7
+const OP_REMOVE: u8 = 8
+const OP_LISTEN: u8 = 9
+const OP_VALUE: u8 = 10
+const OP_FLAG: u8 = 11
+const OP_ROUTE: u8 = 12
+const OP_REPLY: u8 = 13
+const OP_FETCH: u8 = 14
+const OP_GO: u8 = 15
+const OP_TIMER: u8 = 16
+
+priv fn Ops.new() -> Ops { Ops { bytes: std.bytes.Bytes.new() } }
+
+priv fn Ops.id(mut o: Ops, op: u8, node: u32) {
+    o.bytes.push_byte(op)
+    o.bytes.push_u32_le(node)
+}
+
+priv fn Ops.pair(mut o: Ops, op: u8, a: u32, b: u32) {
+    o.id(op, a)
+    o.bytes.push_u32_le(b)
+}
+
+priv fn Ops.text(mut o: Ops, op: u8, node: u32, s: str) {
+    o.id(op, node)
+    o.str(s)
+}
+
+priv fn Ops.str(mut o: Ops, s: str) {
+    o.bytes.push_u32_le(s.len().to_u32())
+    o.bytes.push_str(s)
+}

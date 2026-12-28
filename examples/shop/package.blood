@@ -1,0 +1,10 @@
+/// Example with pages, links and data loaded from a server.
+Package {
+    name: "shop"
+    src: "."
+    entry: "shop.root"
+    deps: [Dep { name: "platelets", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelets_*"] }
+}

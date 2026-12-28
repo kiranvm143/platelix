@@ -1,0 +1,128 @@
+namespace platelets
+
+struct Demo {
+    a: Signal<u64>
+    b: Signal<u64>
+    ids: Signal<Vec<u64>>
+}
+
+fn demo(mut cx: Cx) -> Demo {
+    Demo { a: cx.signal(0), b: cx.signal(0), ids: cx.signal([1, 2, 3, 4, 5]) }
+}
+
+fn page(mut v: View<Demo>) {
+    v.button { v =>
+        v.on_click { s, cx => cx.update(mut s.a) { n => n += 1 } }
+        v.show { s, r => "a=${r.get(s.a)}" }
+    }
+    v.p { v => v.show { s, r => "b=${r.get(s.b)}" } }
+    v.button { v => v.on_click { s, cx => cx.set(mut s.a, 0) } }
+    v.button { v => v.on_input { s, cx =>
+        let ids: Vec<u64> = [for_id(p) for p in cx.input().split(",")]
+        cx.set(mut s.ids, move ids)
+    } }
+    v.each({ s, r => r.get(s.ids) }) { v, id =>
+        v.li { v => v.on_click { s, cx => cx.set(mut s.b, id) } }
+    }
+}
+
+fn for_id(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
+
+fn count(v: View<Demo>, op: u8) -> u64 {
+    // Every op these frames hold is id-only or a pair, except text; walk them properly.
+    let b = v.frame()
+    let at: u64 = 0
+    let n: u64 = 0
+    while at < b.len() {
+        let this = b.byte(at)
+        if this == op { n += 1 }
+        at += 5
+        if this == OP_APPEND || this == OP_BEFORE { at += 4 }
+        if this == OP_LISTEN { at += 8 }
+        let strings: u64 = if this == OP_ATTR || this == OP_FLAG { 2 }
+            else if this == OP_ANCHOR || this == OP_APPEND || this == OP_BEFORE || this == OP_REMOVE { 0 }
+            else { 1 }
+        for _ in 0..strings { at += 4 + b.byte(at).to_u64() }
+    }
+    n
+}
+
+test "one changed signal writes one text node" {
+    let v = View.new(demo)
+    v.mount(page)
+    v.event(0, 0, 0, "", page)
+    assert count(v, OP_SET_TEXT) == 1
+    assert v.frame().len() == 12
+}
+
+test "setting an equal value changes nothing" {
+    let v = View.new(demo)
+    v.mount(page)
+    v.event(0, 3, 0, "", page)
+    assert v.frame().len() == 0
+}
+
+test "a row handler sees its own key" {
+    let v = View.new(demo)
+    v.mount(page)
+    v.event(3, 0, 0, "", page)
+    assert v.state().b.value == 3
+}
+
+test "swapping two rows moves two rows" {
+    let v = View.new(demo)
+    v.mount(page)
+    v.event(0, 4, 0, "1,4,3,2,5", page)
+    assert count(v, OP_BEFORE) == 2
+    assert count(v, OP_ELEMENT) == 0
+}
+
+test "removing and adding touches only those rows" {
+    let v = View.new(demo)
+    v.mount(page)
+    v.event(0, 4, 0, "1,2,4,5,9", page)
+    assert count(v, OP_REMOVE) == 1
+    assert count(v, OP_ELEMENT) == 1
+    assert count(v, OP_BEFORE) == 1
+}
+
+test "an event for a removed row does nothing" {
+    let v = View.new(demo)
+    v.mount(page)
+    v.event(0, 4, 0, "1", page)
+    v.event(5, 0, 0, "", page)
+    assert v.frame().len() == 0
+    assert v.state().b.value == 0
+}
+
+test "a repeated key is shown once" {
+    let v = View.new(demo)
+    v.mount(page)
+    v.event(0, 4, 0, "7,7,7", page)
+    assert count(v, OP_ELEMENT) == 1
+}
+
+struct Page { path: Signal<str>, body: Signal<str> }
+
+fn web_page(mut v: View<Page>) {
+    v.div { v =>
+        v.on_route { s, cx =>
+            cx.set(mut s.path, cx.input())
+            cx.fetch("data", "/api")
+        }
+        v.on_reply("data") { s, cx => if cx.ok() { cx.set(mut s.body, cx.input()) } }
+        v.show { s, r => r.get(s.body) }
+    }
+}
+
+test "a route change asks for data and only a good answer is shown" {
+    let v = View.new({ cx => Page { path: cx.signal(""), body: cx.signal("") } })
+    v.mount(web_page)
+    v.event(0, 0, 0, "/home", web_page)
+    assert v.state().path.value == "/home"
+    assert v.frame().byte(0) == OP_FETCH
+    v.event(0, 1, 500, "broken", web_page)
+    assert v.state().body.value == ""
+    v.event(0, 1, 200, "hello", web_page)
+    assert v.state().body.value == "hello"
+}

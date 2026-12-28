@@ -1,0 +1,4 @@
+Workspace {
+    members: ["pkg/platelets", "examples/todo", "examples/shop"]
+    default: ["pkg/platelets", "examples/todo", "examples/shop"]
+}

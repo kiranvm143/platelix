@@ -1,0 +1,5 @@
+[
+  {"id": 1, "name": "Filter coffee", "price": 240, "about": "Dark roast, ground for a steel filter."},
+  {"id": 2, "name": "Jaggery", "price": 90, "about": "Half a kilo, from Kolhapur."},
+  {"id": 3, "name": "Steel tumbler", "price": 150, "about": "Holds 200 ml."}
+]

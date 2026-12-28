@@ -1,0 +1,34 @@
+namespace platelets
+
+struct Nest { ids: Signal<Vec<u64>>, open: Signal<bool> }
+
+fn nest(mut cx: Cx) -> Nest { Nest { ids: cx.signal([1, 2]), open: cx.signal(true) } }
+
+/// Rows whose top level is a `when` followed by plain text.
+fn nest_page(mut v: View<Nest>) {
+    v.each({ s, r => r.get(s.ids) }) { v, id =>
+        v.when({ s, r => r.get(s.open) }) { v => v.span { v => v.text("on$id") } }
+        v.text("t$id")
+    }
+    v.button { v => v.on_click { s, cx => cx.set(mut s.ids, [2, 1]) } }
+    v.button { v => v.on_click { s, cx => cx.set(mut s.ids, []) } }
+}
+
+test "a when at the top of a row is rendered in order" {
+    assert render_html(nest, nest_page).starts_with("<span>on1</span>t1<span>on2</span>t2")
+}
+
+test "moving a row moves the nodes its nested lists put at its top level" {
+    let v = View.new(nest)
+    v.mount(nest_page)
+    v.event(0, 1, 0, "", nest_page)
+    // span, when-anchor and text of one row, each a 9-byte op.
+    assert v.frame().len() == 27
+}
+
+test "removing rows removes the nodes of their nested lists" {
+    let v = View.new(nest)
+    v.mount(nest_page)
+    v.event(0, 2, 0, "", nest_page)
+    assert v.frame().len() == 30
+}

@@ -1,0 +1,89 @@
+namespace web_table
+
+pub struct Item { pub id: u64, pub label: str, pub rev: u64 }
+
+pub struct State { pub items: Vec<Item>, pub selected: u64, pub next: u64 }
+
+@derive(Copy, Eq)
+pub enum Msg {
+    Create(u64)
+    Update
+    Swap
+    Select(u64)
+    Drop(u64)
+}
+
+pub fn on(mut s: State, move msg: Msg, _ev: web.Event, mut _cmds: web.Cmds<Msg>) -> bool {
+    match msg {
+        .Create(n) => {
+            s.items.clear()
+            s.selected = 0
+            for _ in 0..n {
+                let id = s.next
+                s.next += 1
+                s.items.push(Item { id: id, label: "Row $id", rev: 1 })
+            }
+        }
+        .Update => {
+            for i in 0..s.items.len() {
+                if i % 10 == 0 {
+                    s.items[i].label.push(" !")
+                    s.items[i].rev += 1
+                }
+            }
+        }
+        .Swap => { if s.items.len() > 998 { s.items.swap(1, 998) } }
+        .Select(id) => { s.selected = id }
+        .Drop(id) => {
+            for i in 0..s.items.len() {
+                if s.items[i].id == id {
+                    let _ = s.items.remove(i) catch { NotFound { .. } => return false }
+                    return true
+                }
+            }
+        }
+    }
+    true
+}
+
+fn control(id: str, msg: Msg, label: str, mut v: web.View<Msg>) {
+    v.button { v =>
+        v.id(id)
+        v.on_click(msg)
+        v.text(label)
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.div { v =>
+        control("create1k", .Create(1_000), "Create 1,000", mut v)
+        control("create10k", .Create(10_000), "Create 10,000", mut v)
+        control("update", .Update, "Update", mut v)
+        control("swap", .Swap, "Swap", mut v)
+        control("clear", .Create(0), "Clear", mut v)
+        v.el("table") { v => v.el("tbody") { v =>
+            for it in s.items {
+                let sel = it.id == s.selected
+                v.memo(it.id, it.rev * 2 + (if sel { 1 } else { 0 })) { v => draw_row(it, sel, mut v) }
+            }
+        } }
+    }
+}
+
+fn draw_row(it: Item, sel: bool, mut v: web.View<Msg>) {
+    v.el("tr") { v =>
+        v.key("${it.id}")
+        v.class(if sel { "sel" } else { "" })
+        v.el("td") { v => v.text("${it.id}") }
+        v.el("td") { v => v.button { v =>
+            v.class("pick")
+            v.on_click(.Select(it.id))
+            v.text(it.label)
+        } }
+        v.el("td") { v => v.button { v =>
+            v.class("del")
+            v.on_click(.Drop(it.id))
+            v.text("x")
+        } }
+    }
+}

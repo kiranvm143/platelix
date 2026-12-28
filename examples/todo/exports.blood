@@ -1,0 +1,35 @@
+namespace todo
+
+// The three functions `js/platelets.js` calls. Every Platelets app has this file; only the names
+// `State`, `init` and `app` matter to it.
+
+@export("platelets_open")
+pub fn platelets_open() -> u64 {
+    let v = platelets.View.new(init)
+    v.mount(app)
+    std.hot.box_new<platelets.View<State>>(move v)
+}
+
+@export("platelets_event")
+pub fn platelets_event(handle: u64, scope: u32, slot: u32, status: u32, input: [u8]) -> u32 {
+    let .Some(v) = std.hot.try_box_take<platelets.View<State>>(handle) else { return 0 }
+    v.event(scope, slot, status, std.text.from_utf8_lossy(input), app)
+    let n = v.frame().len().to_u32()
+    let _ = std.hot.try_box_put<platelets.View<State>>(handle, move v)
+    n
+}
+
+/// Copy the last frame out. Answers its full length, so a short buffer can be grown and retried.
+@export("platelets_frame")
+pub fn platelets_frame(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(v) = std.hot.try_box_take<platelets.View<State>>(handle) else { return 0 }
+    let n = v.frame().len()
+    if n <= out.len() {
+        for i in 0..n { out[i] = v.frame().byte(i) }
+    }
+    let _ = std.hot.try_box_put<platelets.View<State>>(handle, move v)
+    n.to_u32()
+}
+
+@export("platelets_root")
+pub fn root() -> u32 { 1 }

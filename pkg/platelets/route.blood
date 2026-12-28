@@ -1,0 +1,22 @@
+namespace platelets
+
+/// Match a path against a pattern such as `/users/:id`. Answers the `:` parts in order.
+/// A trailing slash is ignored.
+pub fn match_path(pattern: str, path: str) -> Option<Vec<str>> {
+    let want = segments(pattern)
+    let have = segments(path)
+    if want.len() != have.len() { return .None }
+    let found: Vec<str> = []
+    for i in 0..want.len() {
+        if want[i].starts_with(":") {
+            found.push(have[i].clone())
+        } else if want[i] != have[i] {
+            return .None
+        }
+    }
+    .Some(move found)
+}
+
+fn segments(path: str) -> Vec<str> {
+    path.split("/").filter { s => s.len() > 0 }
+}

@@ -1,0 +1,133 @@
+namespace shop
+
+@derive(Eq, std.Json)
+pub struct Product {
+    pub id: u64
+    pub name: str
+    pub price: u64
+    pub about: str
+}
+
+pub struct State {
+    pub path: platelets.Signal<str>
+    pub products: platelets.Signal<Vec<Product>>
+    pub search: platelets.Signal<str>
+    pub loading: platelets.Signal<bool>
+    pub error: platelets.Signal<str>
+    pub cart: platelets.Signal<Vec<u64>>
+}
+
+pub fn init(mut cx: platelets.Cx) -> State {
+    cx.fetch("products", "/examples/shop/api/products.json")
+    State {
+        path: cx.signal("/"),
+        products: cx.signal([]),
+        search: cx.signal(""),
+        loading: cx.signal(true),
+        error: cx.signal(""),
+        cart: cx.signal([]),
+    }
+}
+
+fn loaded(mut s: State, mut cx: platelets.Cx) {
+    cx.set(mut s.loading, false)
+    if !cx.ok() {
+        cx.set(mut s.error, "The shop could not be reached.")
+        return
+    }
+    match try std.json.decode<Vec<Product>>(cx.input()) {
+        .Ok(list) => {
+            cx.set(mut s.error, "")
+            cx.set(mut s.products, move list)
+        }
+        .Err(_) => cx.set(mut s.error, "The shop sent something unreadable."),
+    }
+}
+
+/// The product a `/item/:id` path names, or 0.
+fn item_id(path: str) -> u64 {
+    let parts = platelets.match_path("/item/:id", path) ?? []
+    if parts.is_empty() { 0 } else { std.num.parse_u64(parts[0]) ?? 0 }
+}
+
+fn matching(s: State, mut r: platelets.Reader) -> Vec<u64> {
+    let want = std.text.ascii_lower_str(r.get(s.search).trim())
+    r.with(s.products) { all =>
+        [p.id for p in all if std.text.ascii_lower_str(p.name).contains(want)]
+    }
+}
+
+fn field(s: State, mut r: platelets.Reader, id: u64, pick: Product -> str) -> str {
+    r.with(s.products) { all =>
+        let out = ""
+        for p in all { if p.id == id { out = pick(p) } }
+        out
+    }
+}
+
+pub fn app(mut v: platelets.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx => cx.set(mut s.path, cx.input()) }
+        v.on_reply("products") { s, cx => loaded(mut s, mut cx) }
+        v.header { v =>
+            v.link("/") { v => v.text("Corner Shop") }
+            v.span { v =>
+                v.attr("role", "status")
+                v.show { s, r => "${r.with(s.cart, { c => c.len() })} in cart" }
+            }
+        }
+        v.when({ s, r => r.get(s.loading) }) { v => v.p { v => v.text("Loading") } }
+        v.when({ s, r => r.get(s.error).len() > 0 }) { v =>
+            v.p { v =>
+                v.attr("role", "alert")
+                v.show { s, r => r.get(s.error) }
+            }
+            v.button { v =>
+                v.on_click { s, cx =>
+                    cx.set(mut s.loading, true)
+                    cx.set(mut s.error, "")
+                    cx.fetch("products", "/examples/shop/api/products.json")
+                }
+                v.text("Try again")
+            }
+        }
+        v.when({ s, r => r.get(s.path) == "/" }) { v => list_page(mut v) }
+        v.each({ s, r => page_item(r.get(s.path)) }) { v, id => item_page(mut v, id) }
+        v.when({ s, r => r.get(s.path) != "/" && item_id(r.get(s.path)) == 0 }) { v =>
+            v.p { v => v.text("There is no such page.") }
+        }
+    }
+}
+
+/// Keyed by product, so moving between products builds a fresh page.
+fn page_item(path: str) -> Vec<u64> {
+    let id = item_id(path)
+    if id == 0 { [] } else { [id] }
+}
+
+fn list_page(mut v: platelets.View<State>) {
+    v.input { v =>
+        v.attr("type", "search")
+        v.attr("aria-label", "Search products")
+        v.attr("placeholder", "Search")
+        v.value { s, r => r.get(s.search) }
+        v.on_input { s, cx => cx.set(mut s.search, cx.input()) }
+    }
+    v.ul { v =>
+        v.each({ s, r => matching(s, mut r) }) { v, id =>
+            v.li { v =>
+                v.link("/item/$id") { v => v.show { s, r => field(s, mut r, id, { p => p.name.clone() }) } }
+                v.span { v => v.show { s, r => field(s, mut r, id, { p => "₹${p.price}" }) } }
+            }
+        }
+    }
+}
+
+fn item_page(mut v: platelets.View<State>, id: u64) {
+    v.h1 { v => v.show { s, r => field(s, mut r, id, { p => p.name.clone() }) } }
+    v.p { v => v.show { s, r => field(s, mut r, id, { p => p.about.clone() }) } }
+    v.button { v =>
+        v.on_click { s, cx => cx.update(mut s.cart) { c => c.push(id) } }
+        v.text("Add to cart")
+    }
+}

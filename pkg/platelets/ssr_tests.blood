@@ -1,0 +1,138 @@
+namespace platelets
+
+struct SsrPage {
+    evil: Signal<str>
+    on: Signal<bool>
+    ids: Signal<Vec<u64>>
+}
+
+fn ssr_state(mut cx: Cx) -> SsrPage {
+    SsrPage { evil: cx.signal("<img src=x onerror=\"boom()\">&"), on: cx.signal(true), ids: cx.signal([3, 1, 2]) }
+}
+
+test "text and attributes are escaped" {
+    let html = render_html(ssr_state) { v =>
+        v.el("p") { v =>
+            v.bind("title") { s, r => r.get(s.evil) }
+            v.show { s, r => r.get(s.evil) }
+        }
+    }
+    assert html == "<p title=\"&lt;img src=x onerror=&quot;boom()&quot;&gt;&amp;\">&lt;img src=x onerror=\"boom()\"&gt;&amp;</p>"
+}
+
+test "rows come out in order and closed parts are absent" {
+    let html = render_html(ssr_state) { v =>
+        v.el("ul") { v =>
+            v.el("li") { v => v.text("first") }
+            v.each({ s, r => r.get(s.ids) }) { v, id =>
+                v.el("li") { v =>
+                    v.show { _, _ => "$id" }
+                    v.when({ _, _ => id == 1 }) { v => v.el("hr") { _ => } }
+                }
+            }
+            v.when({ s, r => !r.get(s.on) }) { v => v.text("never") }
+            v.el("li") { v => v.text("last") }
+        }
+    }
+    assert html == "<ul><li>first</li><li>3</li><li>1<hr></li><li>2</li><li>last</li></ul>"
+}
+
+test "fields carry their values" {
+    let html = render_html(ssr_state) { v =>
+        v.el("INPUT") { v =>
+            v.attr("value", "old")
+            v.value { _, _ => "a\"b" }
+            v.flag("checked") { s, r => r.get(s.on) }
+            v.flag("disabled") { s, r => !r.get(s.on) }
+            v.flag("indeterminate") { _, _ => true }
+            v.flag("innerHTML") { _, _ => true }
+            v.on("input") { _, _ => }
+        }
+        v.el("textarea") { v => v.value { _, _ => "\n</textarea><b>" } }
+        v.el("select") { v =>
+            v.value { _, _ => "b" }
+            v.el("option") { v =>
+                v.attr("value", "a")
+                v.text("A")
+            }
+            v.el("option") { v => v.text(" b ") }
+        }
+    }
+    assert html == "<input checked value=\"a&quot;b\"><textarea>\n\n&lt;/textarea&gt;&lt;b&gt;</textarea><select><option value=\"a\">A</option><option selected> b </option></select>"
+}
+
+test "unsafe attributes are refused" {
+    let html = render_html(ssr_state) { v =>
+        v.el("a") { v =>
+            v.attr("onclick", "x()")
+            v.attr("ONCLICK", "x()")
+            v.attr("srcdoc", "<script>")
+            v.attr("HREF", " jAva\tscript:x()")
+            v.attr("x onload=y", "z")
+            v.attr("a\"><script", "z")
+            v.attr("", "z")
+            v.attr("src", "data:text/html,x")
+            v.attr("action", "\nvbscript:x")
+            v.attr("class", "ok")
+        }
+        v.el("a") { v => v.attr("href", "/safe?a=1&b=2") }
+        v.el("a") { v =>
+            v.attr("href", "/first")
+            v.attr("href", "javascript:x")
+        }
+    }
+    assert html == "<a class=\"ok\"></a><a href=\"/safe?a=1&amp;b=2\"></a><a></a>"
+}
+
+test "elements with invalid names are left out" {
+    let html = render_html(ssr_state) { v =>
+        v.el("p><script") { v => v.text("x") }
+        v.el("") { v => v.text("x") }
+        v.el("plaintext") { v => v.text("x") }
+        v.el("my-card") { v => v.text("ok") }
+    }
+    assert html == "<my-card>ok</my-card>"
+}
+
+test "script and style contents cannot break out" {
+    let html = render_html(ssr_state) { v =>
+        v.el("style") { v => v.text("a > b { color: red }") }
+        v.el("style") { v => v.text("</STYLE><script>x()") }
+        // Split so that neither half is dangerous alone.
+        v.el("script") { v =>
+            v.text("let a = 1; <")
+            v.text("/script><img>")
+        }
+        v.el("script") { v => v.text("<!-- <script>") }
+    }
+    assert html == "<style>a > b { color: red }</style><style></style><script></script><script></script>"
+}
+
+test "browser requests in a frame are skipped" {
+    let b = std.bytes.Bytes.new()
+    let put = "ab"
+    b.push_byte(OP_TEXT)
+    b.push_u32_le(1)
+    b.push_u32_le(2)
+    b.push_str(put)
+    for op in 12..17 {
+        b.push_byte(op.to_u8())
+        b.push_u32_le(if op == 16 { 90000 } else { 0 })
+        if op <= 13 {
+            b.push_u32_le(7)
+            b.push_u32_le(8)
+        }
+        let strings: u64 = if op == 12 { 0 } else if op == 14 { 4 } else { 1 }
+        for _ in 0..strings {
+            b.push_u32_le(2)
+            b.push_str(put)
+        }
+    }
+    b.push_byte(OP_APPEND)
+    b.push_u32_le(0)
+    b.push_u32_le(1)
+    let tree = ssr_read(b.view_of())
+    assert tree.len() == 2
+    assert tree[0].children.len() == 1
+    assert tree[1].text == "ab"
+}

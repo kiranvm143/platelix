@@ -1,0 +1,100 @@
+namespace platelets_table
+
+pub struct Item { pub label: platelets.Signal<str> }
+
+pub struct State {
+    pub order: platelets.Signal<Vec<u64>>
+    pub selected: platelets.Signal<u64>
+    pub items: Map<u64, Item>
+    pub next: u64
+}
+
+pub fn init(mut cx: platelets.Cx) -> State {
+    State { order: cx.signal([]), selected: cx.signal(0), items: Map.new(), next: 1 }
+}
+
+fn create(mut s: State, mut cx: platelets.Cx, n: u64) {
+    s.items.clear()
+    let ids: Vec<u64> = Vec.with_capacity(n)
+    for _ in 0..n {
+        let id = s.next
+        s.next += 1
+        s.items.insert(id, Item { label: cx.signal("Row $id") })
+        ids.push(id)
+    }
+    cx.set(mut s.selected, 0)
+    cx.set(mut s.order, move ids)
+}
+
+fn update(mut s: State, mut cx: platelets.Cx) {
+    let ids = cx.peek(s.order)
+    for i in 0..ids.len() {
+        if i % 10 != 0 { continue }
+        let .Some(at) = s.items.index_of_opt(ids[i]) else { continue }
+        s.items.with_value_mut(at) { item => cx.update(mut item.label) { l => l.push(" !") } }
+    }
+}
+
+fn swap(mut s: State, mut cx: platelets.Cx) {
+    cx.update(mut s.order) { ids =>
+        if ids.len() > 998 {
+            let (a, b) = (ids[1], ids[998])
+            ids[1] = b
+            ids[998] = a
+        }
+    }
+}
+
+fn drop_row(mut s: State, mut cx: platelets.Cx, id: u64) {
+    let _ = s.items.remove(id)
+    let ids: Vec<u64> = cx.peek(s.order).filter { x => x != id }
+    cx.set(mut s.order, move ids)
+}
+
+pub fn app(mut v: platelets.View<State>) {
+    v.div { v =>
+        v.button { v =>
+            v.attr("id", "create1k")
+            v.on_click { s, cx => create(mut s, mut cx, 1_000) }
+            v.text("Create 1,000")
+        }
+        v.button { v =>
+            v.attr("id", "create10k")
+            v.on_click { s, cx => create(mut s, mut cx, 10_000) }
+            v.text("Create 10,000")
+        }
+        v.button { v =>
+            v.attr("id", "update")
+            v.on_click { s, cx => update(mut s, mut cx) }
+            v.text("Update")
+        }
+        v.button { v =>
+            v.attr("id", "swap")
+            v.on_click { s, cx => swap(mut s, mut cx) }
+            v.text("Swap")
+        }
+        v.button { v =>
+            v.attr("id", "clear")
+            v.on_click { s, cx => create(mut s, mut cx, 0) }
+            v.text("Clear")
+        }
+        v.table { v => v.tbody { v =>
+            v.each({ s, r => r.get(s.order) }) { v, id =>
+                v.tr { v =>
+                    v.bind("class") { s, r => if r.get(s.selected) == id { "sel" } else { "" } }
+                    v.td { v => v.text("$id") }
+                    v.td { v => v.button { v =>
+                        v.class("pick")
+                        v.on_click { s, cx => cx.set(mut s.selected, id) }
+                        v.show { s, r => match s.items.get_view(id) { .Some(i) => r.get(i.label), .None => "" } }
+                    } }
+                    v.td { v => v.button { v =>
+                        v.class("del")
+                        v.on_click { s, cx => drop_row(mut s, mut cx, id) }
+                        v.text("x")
+                    } }
+                }
+            }
+        } }
+    }
+}

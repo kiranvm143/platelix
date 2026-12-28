@@ -1,0 +1,10 @@
+/// The keyed-table benchmark app, written with web.
+Package {
+    name: "web_table"
+    src: "."
+    entry: "web_table.root"
+    deps: [Dep { name: "web", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["bw_*"] }
+}

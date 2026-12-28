@@ -1,0 +1,10 @@
+/// Platelets example: a to-do list compiled to WebAssembly.
+Package {
+    name: "todo"
+    src: "."
+    entry: "todo.root"
+    deps: [Dep { name: "platelets", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelets_*"] }
+}

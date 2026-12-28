@@ -1,0 +1,4 @@
+Workspace {
+    members: ["snapshot/platelets", "snapshot/web", "platelets_table", "web_table"]
+    default: ["platelets_table", "web_table"]
+}

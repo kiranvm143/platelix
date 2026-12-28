@@ -1,0 +1,7 @@
+/// Fine-grained UI for the browser: signals, no virtual DOM.
+Package {
+    name: "platelets"
+    src: "."
+    caps: []
+    test_caps: []
+}
