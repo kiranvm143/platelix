@@ -115,6 +115,7 @@ pub fn app(mut v: platelix.View<State>) {
                     v.attr("class", "cards")
                     // platelix: fixed
                     for (name, text) in [
+                        ("Good looks from the start", "Forms, buttons and lists look right without any design work, in light and dark. Pick your colour and go."),
                         ("Components", "Ready-made menus, dialogs, tabs, search boxes, date pickers and more."),
                         ("Pages", "As many pages as you like, each with its own address. The Back button just works."),
                         ("Forms", "Check what people type, show clear errors, and take file uploads."),

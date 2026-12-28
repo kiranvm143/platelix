@@ -1,6 +1,6 @@
 {
   "name": "platelix",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "The Blood UI framework agents get right the first time",
   "keywords": ["blood", "blood-lang", "ui", "framework", "web", "wasm", "webassembly", "cli"],
   "type": "module",
@@ -31,6 +31,7 @@
     "cli",
     "js",
     "css/kit.css",
+    "css/start.css",
     "pkg/platelix",
     "!pkg/platelix/*_tests.blood",
     "examples/todo/exports.blood",
