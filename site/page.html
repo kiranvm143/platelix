@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Platelix for Blood</title>
-<meta name="description" content="Home page for Platelix, an open source web UI framework for the Blood programming language, built on signals. Has a live to-do app that flashes each part of the page as it changes, a code sample, benchmark figures against Blood Web, and what is and is not ready.">
+<meta name="description" content="Home page for Platelix, an open source web UI framework for the Blood programming language. Has a live to-do app that flashes each part of the page as it changes, a code sample, benchmark figures against Blood Web, and what is and is not ready.">
 <link rel="icon" href="data:image/svg+xml;base64,@@ICON@@">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;800&display=swap" rel="stylesheet">
 <style>
@@ -54,7 +54,7 @@ footer{padding-block:32px!important}
 <div class="two">
 <div>
 <h1>Only what changed gets touched</h1>
-<p>Platelix is a web UI framework for Blood, built on signals. Change a value and only the parts of the page that read it are updated.</p>
+<p>Platelix is a web UI framework for Blood. Change a value and only the parts of the page that read it are updated.</p>
 <p>This list is a Platelix app running in your browser. Tick something and watch what flashes.</p>
 </div>
 <div><div class="demo" id="app"></div><p class="count" id="count" aria-live="polite">Waiting for your first change.</p></div>
@@ -101,7 +101,7 @@ pub fn app(mut v: platelix.View&lt;State&gt;) {
 
 <section class="band soft"><div class="in two" style="align-items:start">
 <div><h2>Ready to try</h2><ul class="plain">
-<li>Signals, conditional parts and keyed lists</li><li>Lists of 100,000 rows that scroll smoothly</li><li>Rows that slide, parts that fade, pages that cross-fade</li><li>Forms, dialogs, menus, search boxes, tabs and toasts that work by keyboard</li><li>Nested pages that remember your place</li><li>Shared requests, file uploads and live updates</li><li>Server pages the browser takes over as they stand, with slow parts following</li><li>Components with their own state, and derived values</li><li>Plain CSS where a misspelt class fails the build</li><li>Several languages, right-to-left too, where a missing text fails the build</li><li>Charts, maps and other JavaScript libraries</li><li>An app that carries on when one thing fails</li><li>A dev server with an inspector, and edits that keep your place</li><li>App tests that run without a browser</li></ul></div>
+<li>Values that update the page by themselves, conditional parts and keyed lists</li><li>Lists of 100,000 rows that scroll smoothly</li><li>Rows that slide, parts that fade, pages that cross-fade</li><li>Forms, dialogs, menus, search boxes, tabs and toasts that work by keyboard</li><li>Nested pages that remember your place</li><li>Shared requests, file uploads and live updates</li><li>Server pages the browser takes over as they stand, with slow parts following</li><li>Components with their own state, and derived values</li><li>Plain CSS where a misspelt class fails the build</li><li>Several languages, right-to-left too, where a missing text fails the build</li><li>Charts, maps and other JavaScript libraries</li><li>An app that carries on when one thing fails</li><li>A dev server with an inspector, and edits that keep your place</li><li>App tests that run without a browser</li></ul></div>
 <div><h2>Not there yet</h2><ul class="plain">
 <li>Date pickers, trees and grids</li><li>A published package</li><li>Production use: Blood itself is pre-alpha</li></ul></div>
 </div></section>

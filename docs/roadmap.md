@@ -4,7 +4,7 @@ One theme for each release. The order may change with what people ask for. A rel
 
 | Release | Theme | Done when |
 | --- | --- | --- |
-| 0.1 | Signals, lists, pages, requests | Released |
+| 0.1 | Values that update the page, lists, pages, requests | Released |
 | 0.2 | Server pages taken over, component state, derived values, command-line tool | Released |
 | 0.3 | Forms: validation, errors, submit state | Released |
 | 0.4 | Routing: nested pages, query text, guards, scroll position | Released |

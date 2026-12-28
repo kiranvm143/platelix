@@ -1,7 +1,7 @@
 {
   "name": "platelix",
   "version": "0.14.0",
-  "description": "A web UI framework for Blood, built on signals",
+  "description": "A small, fast web UI framework for Blood",
   "type": "module",
   "license": "(MIT OR Apache-2.0)",
   "author": "Kiran Markad",

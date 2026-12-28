@@ -3,7 +3,7 @@
   <img src="brand/platelix-wordmark.svg" alt="Platelix" height="96">
 </picture>
 
-A web UI framework for [Blood](https://github.com/anomalyco/blood), built on signals. When a value changes, only the parts of the page that read it are updated.
+A small, fast web UI framework for [Blood](https://github.com/anomalyco/blood). When a value changes, only the parts of the page that read it are updated.
 
 [See it running](https://kiranvm143.github.io/platelix/) · [Guide](docs/guide.md) · [For coding agents](docs/PLATELIX.md) · [What comes next](docs/roadmap.md)
 
@@ -57,7 +57,7 @@ Most Platelix apps will be written by agents and reviewed by people. So a new pr
 
 ## What works
 
-- Signals, with dependencies tracked for you
+- Values that update the page by themselves, with nothing to wire up
 - Conditional parts and keyed lists that move only the rows that are out of order
 - Forms with accessible errors, server errors and no double sending
 - Nested pages, guards, search in the address, and scroll position kept on Back
@@ -116,7 +116,7 @@ Both apps show the same table, are built with `--opt z --lto full`, and are chec
 
 | | Platelix | Blood Web |
 | --- | --- | --- |
-| After an event | Re-reads the bindings whose signals changed | Builds a new view and compares it with the last one |
+| After an event | Re-reads only what uses a changed value | Builds a new view and compares it with the last one |
 | Changing state | In the event handler | Handlers send messages to one update function |
 | View code | Must keep a fixed shape | Ordinary `if` and `for` |
 | Takes over server HTML | Yes, with no markers in it | Yes, with markers |
