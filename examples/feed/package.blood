@@ -1,0 +1,10 @@
+/// A list that loads as you scroll, news that stays fresh, and pictures. Needs a server: see tests/fresh.mjs.
+Package {
+    name: "feed"
+    src: "."
+    entry: "feed.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

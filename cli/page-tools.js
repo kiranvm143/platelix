@@ -154,6 +154,11 @@ globalThis.__platelixTools ??= (() => {
       if (w > 4 && h > 2) add(`"${short(a.text)}" lies over "${short(b.text)}".`, b.el);
     }
     for (const el of reach()) if (usable(el, false) && role(el) !== "gridcell" && !name(el)) add(`Something to ${["textbox", "combobox"].includes(role(el)) ? "fill in" : "press"} has no name: <${el.localName}>.`, el);
+    for (const el of document.images) {
+      const shown = el.getBoundingClientRect().width, size = performance.getEntriesByName(el.currentSrc)[0]?.encodedBodySize ?? 0;
+      // Twice as wide is for sharp screens.
+      if (shown > 4 && el.naturalWidth > shown * 3 && size > 100_000) add(`A picture is ${el.naturalWidth} pixels wide and shown at ${Math.round(shown)}, so ${Math.round(size / 1000)} KB are loaded for little. Make the file smaller, or use .smaller(...) of platelix.Photo.`, el);
+    }
     if (!texts.length && !all.some((el) => { const r = el.getBoundingClientRect(); return r.width > 4 && r.height > 4 && (["img", "svg", "canvas", "video", "input", "progress", "meter"].includes(el.localName) || getComputedStyle(el).animationName !== "none"); })) add("The page is blank.");
     return out;
   }

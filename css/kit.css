@@ -158,3 +158,11 @@
 @media (forced-colors: active) {
   .combobox [role=option][aria-selected=true], .menu [role=menuitem]:focus, .calendar [aria-selected=true] button, .tree [aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* As tall as its width asks for, when there is less room than it has pixels. */
+:where(img[width][height]) { max-width: 100%; height: auto; }
+
+.load-more { padding: 1rem 0; text-align: center; }
+.load-more p { margin: 0 0 .5rem; min-height: 1.5em; }
+.load-more button[hidden] { display: none; }
+.load-more button[aria-disabled=true] { opacity: .6; }

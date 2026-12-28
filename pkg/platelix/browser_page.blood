@@ -185,6 +185,25 @@ pub fn Page.set_media<S: std.Storable>(mut p: Page<S>, query: str, matches: bool
 /// Something is sent to this island with `cx.tell`. What it sends itself is in [[Page.did]].
 pub fn Page.tell<S: std.Storable>(mut p: Page<S>, text: str) needs { std.test.Asserts } { p.everywhere("+told", text, "v.on_told") }
 
+/// Scroll to the end of the list, so that [[View.load_more]] asks for the next page.
+pub fn Page.scroll_to_end<S: std.Storable>(mut p: Page<S>) needs { std.test.Asserts } { p.everywhere("+near", "near", "v.load_more") }
+
+/// Let `seconds` pass while the person looks at the page, for [[View.keep_fresh]].
+pub fn Page.pass_time<S: std.Storable>(mut p: Page<S>, seconds: u32) needs { std.test.Asserts } {
+    let all: Vec<str> = []
+    for at in p.dom.under(0) {
+        for h in p.dom.nodes[at.to_u64()].hooks { if h.name.starts_with("+fresh ") && !all.contains(h.name) { all.push(h.name.clone()) } }
+    }
+    if all.is_empty() { p.fail("There is no v.keep_fresh on the page.") }
+    for name in all {
+        let passed = seconds * 2 / (std.num.parse_u32(name[7..]) ?? 1)
+        if passed > 0 { p.everywhere(name, "$passed", "v.keep_fresh") }
+    }
+}
+
+/// The connection was lost and is back, for [[View.keep_fresh]] with these `seconds`.
+pub fn Page.reconnect<S: std.Storable>(mut p: Page<S>, seconds: u32) needs { std.test.Asserts } { p.everywhere("+fresh $seconds", "back", "v.keep_fresh($seconds)") }
+
 /// Another tab of the app calls `cx.broadcast`.
 pub fn Page.broadcast<S: std.Storable>(mut p: Page<S>, topic: str, text: str) needs { std.test.Asserts } {
     p.everywhere("+tabs $topic", text, "v.on_broadcast(\"$topic\")")

@@ -1,0 +1,45 @@
+namespace platelix
+
+// Answers that do not get old. The app has no clock: the browser says how much time has passed, while
+// the person looks at the page.
+
+/// Keep the answers in a [[Cx.cache]] up to date: none that the page shows gets much older than
+/// `seconds`. They are asked for again after that time, when the person comes back to the tab, and
+/// when the connection is back. What is shown stays until the new answer is here. Nothing is asked
+/// while the tab is out of sight. Put it on an element that is always there, with a line for each cache:
+///
+/// `v.keep_fresh(60) { s, cx => cx.freshen(mut s.items) }`
+pub fn View.keep_fresh<S>(mut v: View<S>, seconds: u32, run: (mut S, mut Cx) -> ()) {
+    assert seconds > 0
+    // What the page shows now is what some part of it follows. A closure that holds a caller's
+    // handler cannot hold this too, so it goes in the context, as in `on_part`.
+    if v.mode is .Dispatch { scope, slot } && scope == v.scope && slot.to_u64() == v.cursor {
+        v.cx.items = []
+        for s in v.scopes { for at in s.slots { for d in at.deps { v.cx.items.push("$d") } } }
+    }
+    v.on("+fresh $seconds", run)
+}
+
+/// In [[View.keep_fresh]]: ask again for what the page shows and is too old. An old answer that is not
+/// shown is asked for when it is next wanted, and is let go after ten times as long.
+pub fn Cx.freshen<T>(mut cx: Cx, mut c: Cache<T>) {
+    // How many halves of the time went by, or nothing when the connection is back.
+    let passed = std.num.parse_u64(cx.input) ?? 2
+    let i: u64 = 0
+    while i < c.all.len() {
+        c.all[i].age += passed
+        let quiet = !c.all[i].busy.value && c.all[i].tries.value.is_empty()
+        if c.all[i].age < 2 || !quiet { i += 1; continue }
+        c.all[i].again = true
+        if cx.items.contains("${c.all[i].value.id}") || cx.items.contains("${c.all[i].failed.id}") {
+            c.all[i].age = 0
+            cx.ask_again(mut c, i)
+        } else if c.all[i].age >= 20 {
+            let _ = try c.all.remove(i)
+            continue
+        }
+        i += 1
+    }
+    c.places = Map.new()
+    for k in 0..c.all.len() { c.places.insert(c.all[k].url.clone(), k) }
+}

@@ -47,8 +47,12 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Live`: One visitor's app, running on the server. `js/platelix-server.js` keeps one for each, in an instance of WebAssembly of its own, through the three functions of `exports.blood`; a server written in Blood can keep them itself.  Whatever comes from a browser can be made up. `Live.event` runs only handlers that are on the page at that moment, but their input is whatever was sent.
 - `LongList`: The state of a `View.long_list` or `View.long_rows`.
 - `LongView`: The rows of a long list that exist now. Fields: `keys: Vec<u64>`, `places: Vec<u64>`, `before: str`, `after: str`, `total: u64`, `held: u64`, `held_top: str`, `go: str`.
+- `More`: Where a list that loads as the person scrolls has got to. Made with `Cx.more`.
+- `MoreView`: What `View.load_more` shows. Fields: `next: str`, `busy: bool`, `failed: bool`.
+- `MoreWords`: The texts of `View.load_more`, for an app in another language. Fields: `more: str`, `loading: str`, `failed: str`, `again: str`, `end: str`.
 - `Names`: The names of signals. A signal knows only its number, so its name is the way to it from the app's state, such as `books[3].read`.
 - `Outbox`: Whether there is a connection, and how many changes wait for one. Made with `Cx.outbox`.
+- `Photo`: A picture for `View.photo`.
 - `Route`: Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a search box that lives in the address does not touch parts that only follow the path.
 - `Gpu`: What draws in a `View.scene`: `g` in its closures. What `make` makes has a name, and `draw` uses it by that name.
 - `Matrix`: Sixteen numbers, column by column, that move and turn points in space. In `Matrix.perspective(...).translate(...).rotate_y(...)` a point is first turned, then moved, then seen.
@@ -157,6 +161,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A drop-down with its label. `options` are the values, which are also what is shown.  `v.select_field("Sort by", ["Name", "Date"], { s, r => r.get(s.sort) }) { s, cx => cx.set(mut s.sort, cx.input()) }`
 - `v.radio_field(legend: str, options: Vec<str>, read: (S, mut Reader) -> str, locked: (S, mut Reader) -> bool, pick: (mut S, mut Cx) -> ())`  
   A group of radio buttons called `legend`. `locked` stops them from changing.  `v.radio_field("Size", ["S", "M"], { s, r => r.get(s.size) }, { _, _ => false }) { s, cx => cx.set(mut s.size, cx.input()) }`
+- `v.keep_fresh(seconds: u32, run: (mut S, mut Cx) -> ())`  
+  Keep the answers in a `Cx.cache` up to date: none that the page shows gets much older than `seconds`. They are asked for again after that time, when the person comes back to the tab, and when the connection is back. What is shown stays until the new answer is here. Nothing is asked while the tab is out of sight. Put it on an element that is always there, with a line for each cache:  `v.keep_fresh(60) { s, cx => cx.freshen(mut s.items) }`
 - `v.grid(label: str, columns: Vec<str>, read: (S, mut Reader) -> GridView, act: (mut S, mut Cx) -> (), body: (mut View<S>) -> ())`  
   A `<table>` in which the arrow keys go from cell to cell, and Enter, F2 or a second press changes one. `columns` are the names of the columns, which the headings show too.  ``` v.grid("Stock", ["Item", "Price"], { s, r => r.grid(s.stock) }, { s, cx => stock_step(mut s, mut cx) }) { v =>     v.thead { v => ... }     v.tbody { v => v.each({ s, r => r.get(s.ids) }) { v, id =>         v.tr { v =>             v.grid_cell(id, 1) { s, r => name(s, mut r, id) }             v.grid_cell(id, 2) { s, r => price(s, mut r, id) }         }     } } } ```  It needs `Cx.grid_rows` in a `derive`. The headings can be `View.sort_heading`, and the body `View.long_rows`, and then the handler also calls `Cx.grid_follow`.
 - `v.grid_cell(row: u64, column: u64, text: (S, mut Reader) -> str)`  
@@ -203,8 +209,12 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A list of any length, of which only the rows near the visible part exist. The body fills one `<li>`. It scrolls with whatever it is in: a `View.scroll_area`, or the page.  `v.long_list({ s, r => r.long_list(s.log) }, { s, cx => cx.scrolled(mut s.log) }) { v, id => ... }`  It needs `Cx.fit` in a `derive`, and `kit.css`.
 - `v.long_rows(read: (S, mut Reader) -> LongView, act: (mut S, mut Cx) -> (), row: (mut View<S>, u64) -> ())`  
   The same for a table: a `<tbody>`, where the body fills one `<tr>`. Give the `<table>` `v.bind("aria-rowcount") { s, r => "${r.long_list(s.log).total + 1}" }`, and `table-layout: fixed` in CSS, so that columns keep their width as rows come and go.
+- `v.load_more(read: (S, mut Reader) -> MoreView, act: (mut S, mut Cx) -> ())`  
+  Put this after a list, in whatever it scrolls with. It asks for the next page when the person gets near the end, and has a button that does the same. It says when a page is on its way, when it failed, and when that was all.  `v.load_more({ s, r => r.more(s.more) }, { s, cx => cx.load_more(mut s.more) })`
 - `v.on_outbox(run: (mut S, mut Cx) -> ())`  
   Runs at the start, and when the connection, the changes that wait or the version of the app change. Put it on an element that is always there, with a line for each `Cx.offline_cache`:  `v.on_outbox { s, cx => cx.outbox_news(mut s.out); cx.resume(mut s.items, changed) }`
+- `v.photo(p: Photo, body: (mut View<S>) -> ())`  
+  A picture that keeps its room and loads when the person gets near it. The body is for more attributes, such as a class:  `v.photo(platelix.Photo.new("/tea.jpg", "A cup of tea", 1200, 800)) { _ => {} }`
 - `v.guard(label: str, read: (S, mut Reader) -> str, again: (mut S, mut Cx) -> (), body: (mut View<S>) -> ())`  
   A part of the page that can fail by itself. While `read` answers "" the part is there. While it answers a message, that is shown in its place, with a button called `label` that runs `again`: clear the message there, or ask the server again. The part is then built afresh.  This is for failures the app knows of: an answer it cannot read, a request that failed. For those it does not know of, see `View.on_crash`.  `v.guard("Try again", { s, r => r.get(s.trouble) }, { s, cx => cx.set(mut s.trouble, "") }) { v => ... }`
 - `v.on_crash(run: (mut S, mut Cx) -> ())`  
@@ -306,6 +316,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   What `v.toasts` needs to know.
 - `r.long_list(l: LongList) -> LongView`  
   What `v.long_list` needs to know. `total` in it is the number of rows in all.
+- `r.more(m: More) -> MoreView`  
+  What `View.load_more` needs to know.
 - `r.online(o: Outbox) -> bool`  
   Is there a connection, as far as the browser can tell? It finds out by asking, so it can be a moment late.
 - `r.unsent(o: Outbox) -> u64`  
@@ -485,6 +497,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Send the form, unless it is already on its way, so a double click cannot send it twice.
 - `cx.finish(mut f: Form, problem: str)`  
   The answer is in. `problem` is shown for the form as a whole; "" for none.
+- `cx.freshen(mut c: Cache<T>)`  
+  In `View.keep_fresh`: ask again for what the page shows and is too old. An old answer that is not shown is asked for when it is next wanted, and is let go after ten times as long.
 - `cx.grid() -> Grid`  
   A grid with no rows yet. `Cx.grid_rows` says which there are.
 - `cx.grid_rows(mut g: Grid, rows: Vec<u64>)`  
@@ -535,6 +549,18 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The handler of a `View.long_list` or `View.long_rows`.
 - `cx.go_to_row(mut l: LongList, key: u64)`  
   Scroll so that the row with this key is in the middle. Nothing happens if there is none.
+- `cx.more(tag: str, address: str) -> More`  
+  For `init`. `address` is where the first page is. It is asked for once `View.load_more` comes near. `tag` ties it to its `on_reply`, so give each list its own.
+- `cx.more_words(mut m: More, move words: MoreWords)`  
+  Say it in other words, in `init` or when the language changes.
+- `cx.load_more(mut m: More)`  
+  The handler of `View.load_more`: ask for the next page, unless one is on its way. After a failure only the button asks again.
+- `cx.loaded(mut m: More, decode: (move str) -> Option<T>) -> Option<T>`  
+  In `on_reply`: the page that came, or `.None` if it failed, which `View.load_more` then says. This was the last page unless `Cx.next_page` follows.
+- `cx.next_page(mut m: More, address: str)`  
+  There is more, at `address`. It is asked for when the person gets there.
+- `cx.start_over(mut m: More, address: str)`  
+  Begin again from `address`, such as after a search. Empty your own list first.
 - `cx.outbox() -> Outbox`  
   For `init`. Needs `View.on_outbox`, and `mount` needs the option `offline`.
 - `cx.offline_cache(name: str) -> Cache<T>`  
@@ -943,6 +969,12 @@ The page an app shows, used by the names a person sees.
   The answer to the media query of a `v.on_media`.
 - `p.tell(text: str)`  
   Something is sent to this island with `cx.tell`. What it sends itself is in `Page.did`.
+- `p.scroll_to_end()`  
+  Scroll to the end of the list, so that `View.load_more` asks for the next page.
+- `p.pass_time(seconds: u32)`  
+  Let `seconds` pass while the person looks at the page, for `View.keep_fresh`.
+- `p.reconnect(seconds: u32)`  
+  The connection was lost and is back, for `View.keep_fresh` with these `seconds`.
 - `p.broadcast(topic: str, text: str)`  
   Another tab of the app calls `cx.broadcast`.
 - `p.drop_file(name: str, file: str, size: u64, kind: str)`  

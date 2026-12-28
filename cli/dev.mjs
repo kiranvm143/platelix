@@ -7,6 +7,7 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tryBug } from "./bug.mjs";
 import { PAGE_SCRIPT, inspected, notebook, openRuntime, places, takeBug, watchable } from "./inspect.mjs";
+import { original } from "./pictures.mjs";
 import { placeOf } from "./places.mjs";
 import { door } from "./agent.mjs";
 import { moved, placed } from "./host.mjs";
@@ -109,6 +110,8 @@ export async function dev(root, port, log = console.log, { base = "", extra = nu
     // A link may not lead out of public/ either.
     const real = await realpath(file).catch(() => null);
     if (real && real.startsWith(pub + sep) && (await stat(real)).isFile()) return real;
+    // `build` makes the smaller copies of a photo. Here the photo itself will do.
+    if (!real && original(path) !== path) return find(original(path));
     return real === pub || !extname(path) ? join(pub, "index.html") : null;
   }
 

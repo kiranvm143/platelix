@@ -6,6 +6,7 @@ import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/pro
 import { homedir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { copies, fonts, photos } from "./pictures.mjs";
 import { links } from "./links.mjs";
 import { lint, shown, signatures } from "./lint.mjs";
 import { allowed, headers, placed, settle, sizes } from "./host.mjs";
@@ -53,15 +54,20 @@ function bloodPath() {
   throw new Stop("Blood is not installed, or not on your PATH. See https://github.com/anomalyco/blood");
 }
 
-/** Run Blood in `cwd`. Arguments go straight to it, never through a shell. Of two that work on the same project it stops the older one, as when `platelix test`
- *  runs beside `platelix dev`. That says nothing of the code, so the one that was stopped tries again. */
+/** Run Blood in `cwd`. Arguments go straight to it, never through a shell. Of two that work on the
+ *  same project it stops the older one, as when `platelix test` runs beside `platelix dev`. That says
+ *  nothing of the code, so the one that was stopped waits for the other to end and tries again. */
 export async function blood(args, cwd) {
-  for (let left = 8; ; left--) {
-    const r = await once(args, cwd);
-    if (r.ok || !left || !/^blood: error: source was superseded by a newer owner/m.test(r.out)) return r;
-    await new Promise((ok) => setTimeout(ok, 300 + Math.random() * 900));
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  for (const end = Date.now() + 120_000; ;) {
+    const r = await once(args, cwd), other = Number(/^(?:blood: )?error: source was superseded by a newer owner \(pid (\d+)/m.exec(r.out)?.[1]);
+    if (r.ok || !other || Date.now() > end) return r;
+    // Starting at once would stop that one, which would then stop this one, and so on.
+    do await pause(100); while (Date.now() < end && alive(other));
   }
 }
+
+function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } }
 
 function once(args, cwd) {
   const file = bloodPath();
@@ -108,7 +114,7 @@ export async function findings(root) {
   const vendor = join(root, "vendor", "platelix"), from = existsSync(vendor) ? vendor : join(home, "pkg", "platelix");
   const framework = await Promise.all((await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).map((f) => readFile(join(from, f), "utf8")));
   const own = files.filter((f) => !/^\s*namespace platelix\b/m.test(f.text));
-  return [...worded, ...mixed(root), ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...links(root, own.filter((f) => !f.path.endsWith("_tests.blood")), (to) => existsSync(join(root, "public", to))), ...styles(root, { bloods: own, sheets, pages, framework })];
+  return [...worded, ...mixed(root), ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...photos(root, own.filter((f) => !f.path.endsWith("_tests.blood")), shown), ...links(root, own.filter((f) => !f.path.endsWith("_tests.blood")), (to) => existsSync(join(root, "public", to))), ...styles(root, { bloods: own, sheets, pages, framework })];
 }
 
 /** Blood's report, one finding for each error. What cannot be read is passed on whole. */
@@ -299,6 +305,7 @@ export async function build(root, log = () => {}, { base = "", hashed = true, mo
   if (site) log([`${site.files.size - (site.files.has("sitemap.xml") ? 1 : 0)} pages as HTML`, ...site.notes].join("\n"));
   let size, half;
   try {
+    for (const note of [...await copies(next, await Promise.all((await sources(root)).map((f) => readFile(f, "utf8")))), ...await fonts(next)]) log(note);
     if (apart) await installable(next, await readFile(offlineRuntime(root), "utf8"), entry.split(".")[0], base);
     const now = await settle(next, { base, hashed });
     // It lists every file there is.

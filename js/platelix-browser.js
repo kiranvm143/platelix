@@ -131,6 +131,15 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
       });
       eye.observe(n);
     },
+    // Half a screen before the element, also in a part that scrolls by itself. Each new `data-near` looks again.
+    "+near"(n, tell, live) {
+      let root = n.parentElement;
+      while (root && !/auto|scroll/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+      const eye = new IntersectionObserver((all) => { if (!live()) eye.disconnect(); else if (all.at(-1).isIntersecting && n.dataset.near) tell("near"); },
+        { root: root && root !== document.scrollingElement && root !== document.body ? root : null, rootMargin: "50% 0px" });
+      eye.observe(n);
+      new MutationObserver(() => { eye.unobserve(n); eye.observe(n); }).observe(n, { attributeFilter: ["data-near"] });
+    },
     "+size"(n, tell, live) {
       const ruler = new ResizeObserver(() => { if (live()) tell(place(n)); else ruler.disconnect(); });
       ruler.observe(n);
@@ -156,6 +165,19 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
       const m = media(query);
       whileLive(live, m, "change", () => tell(String(m.matches)));
       tell(String(m.matches));
+    },
+    // How many halves of the time have passed, told only while someone looks; and "back" with the connection.
+    "+fresh"(n, tell, live, seconds) {
+      let since = Date.now();
+      const half = seconds * 500, look = () => {
+        const passed = Math.floor((Date.now() - since) / half + 0.05);
+        if (document.hidden || !navigator.onLine || passed < 1) return;
+        since = Date.now();
+        tell(String(passed));
+      };
+      const clock = setInterval(() => { if (live()) look(); else clearInterval(clock); }, half);
+      whileLive(live, document, "visibilitychange", look);
+      whileLive(live, window, "online", () => { since = Date.now(); tell("back"); });
     },
     "+tabs"(n, tell, live, topic) {
       whileLive(live, channel(topic), "message", (e) => { if (typeof e.data === "string") tell(e.data); });

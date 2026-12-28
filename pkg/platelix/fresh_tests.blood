@@ -1,0 +1,100 @@
+namespace platelix
+
+struct Shelf { items: Cache<str>, pick: Signal<u64> }
+
+fn shelf(mut cx: Cx) -> Shelf { Shelf { items: cx.cache("items"), pick: cx.signal(1) } }
+
+fn shelf_page(mut v: View<Shelf>) {
+    v.main { v =>
+        v.on_data("items") { s, cx => cx.received(mut s.items) { move t => .Some(move t) } }
+        v.keep_fresh(60) { s, cx => cx.freshen(mut s.items) }
+        v.derive { s, r, cx => cx.want(mut s.items, item(r.get(s.pick))) }
+        v.p { v => v.show { s, r => r.data(s.items, item(r.get(s.pick)), "Loading", { t => t.clone() }) } }
+        v.p { v => v.show { s, r => if r.failed(s.items, item(r.get(s.pick))) { "Did not work" } else { "" } } }
+        for n in [1u64, 2] { v.button { v =>
+            v.on_click { s, cx => cx.set(mut s.pick, n) }
+            v.text("Show $n")
+        } }
+    }
+}
+
+fn asked(p: Page<Shelf>) -> str {
+    let out = ""
+    for r in p.waiting() { out = "$out${r.url}" }
+    out
+}
+
+test "an answer that is shown is asked for again when it is old, and stays until then" {
+    let p = Page.open(shelf, shelf_page, "/")
+    p.answer("/i/1", 200, "one")
+    p.pass_time(30)
+    assert asked(p) == ""
+    p.pass_time(30)
+    assert asked(p) == "/i/1"
+    p.expect("one")
+    // One request at a time, however long it takes.
+    p.pass_time(120)
+    assert asked(p) == "/i/1"
+    p.answer("/i/1", 500, "")
+    p.expect("one")
+    p.expect("Did not work")
+    p.pass_time(60)
+    p.expect("Did not work")
+    p.answer("/i/1", 200, "newer")
+    p.expect("newer")
+    p.expect_gone("Did not work")
+    p.reconnect(60)
+    assert asked(p) == "/i/1"
+}
+
+test "an old answer that is not shown waits until it is wanted, and is let go in the end" {
+    let p = Page.open(shelf, shelf_page, "/")
+    p.answer("/i/1", 200, "one")
+    p.press("Show 2")
+    p.answer("/i/2", 200, "two")
+    p.pass_time(90)
+    assert asked(p) == "/i/2"
+    p.answer("/i/2", 200, "two")
+    p.press("Show 1")
+    p.expect("one")
+    assert asked(p) == "/i/1"
+    p.answer("/i/1", 200, "one again")
+    p.expect("one again")
+    assert p.state().items.all.len() == 2
+    p.pass_time(700)
+    p.answer("/i/1", 200, "one")
+    assert p.state().items.all.len() == 1
+    p.press("Show 2")
+    p.expect("Loading")
+    p.answer("/i/2", 200, "two")
+    p.expect("two")
+}
+
+test "a photo keeps its room, waits its turn, and offers smaller copies" {
+    let p = Page.open({ cx => cx.signal(0u64) }, { v => v.main { v =>
+        v.photo(Photo.new("/a.b/tea.jpg", "Tea", 1200, 800).smaller([480, 960], "50vw")) { v => v.class("big") }
+        v.photo(Photo.new("/top.png", "", 60, 40).at_once()) { _ => {} }
+    } }, "/")
+    let html = p.html()
+    assert html.contains("sizes=\"50vw\" srcset=\"/a.b/tea-480.jpg 480w, /a.b/tea-960.jpg 960w, /a.b/tea.jpg 1200w\"")
+    assert html.contains("width=\"1200\" height=\"800\" loading=\"lazy\"")
+    assert html.contains("class=\"big\"")
+    assert html.contains("alt=\"\" width=\"60\" height=\"40\" fetchpriority=\"high\"")
+}
+
+test "loading more in another language" {
+    let p = Page.open({ cx =>
+        let m = cx.more("a", "/a")
+        cx.more_words(mut m, MoreWords { more: "Mehr laden", loading: "Lädt", failed: "Das ging nicht.", again: "Noch einmal", end: "Das ist alles." })
+        m
+    }, { v => v.main { v =>
+        v.on_reply("a") { s, cx => let _ = cx.loaded(mut s) { move t => .Some(move t) } }
+        v.load_more({ s, r => r.more(s) }, { s, cx => cx.load_more(mut s) })
+    } }, "/")
+    p.press("Mehr laden")
+    p.expect("Lädt")
+    p.answer("/a", 0, "")
+    p.press("Noch einmal")
+    p.answer("/a", 200, "x")
+    p.expect("Das ist alles.")
+}

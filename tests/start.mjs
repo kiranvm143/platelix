@@ -22,13 +22,13 @@ try {
   writeFileSync(join(root, "app/water_tests.blood"), test);
   run(root, "check");
   assert.match(run(root, "test"), /passed=1 failed=0/);
-  // Side by side, as when a person tests while `platelix dev` runs. Blood stops one of the two, which tries again.
-  const both = await Promise.all([["check"], ["test"], ["check"]].map((args) => new Promise((ok) => {
+  // Side by side, as when a person tests while `platelix dev` runs. Blood stops all but the last, and those wait and try again.
+  const both = await Promise.all([["check"], ["test"], ["check"], ["test"], ["check"], ["test"]].map((args) => new Promise((ok) => {
     const c = spawn(process.execPath, [cli, ...args], { cwd: root });
     let out = ""; for (const s of [c.stdout, c.stderr]) s.on("data", (d) => { out += d; });
     c.on("close", (code) => ok([code, out]));
   })));
-  assert.deepEqual(both.map(([code]) => code), [0, 0, 0], both.map(([, out]) => out).join("\n"));
+  assert.deepEqual(both.map(([code]) => code), [0, 0, 0, 0, 0, 0], both.map(([, out]) => out).join("\n"));
   assert.match(run(root, "build"), /Wrote dist\//);
 } finally { rmSync(tmp, { recursive: true, force: true }); }
 console.log("ok: the first lesson works as it is written");

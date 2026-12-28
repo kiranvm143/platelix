@@ -22,8 +22,10 @@ struct Entry<T> {
     /// Changes the server has not agreed to yet, and what the answer is without them.
     tries: Signal<Vec<Try>>
     base: Option<T>
-    /// Ask again once there are none.
+    /// Ask again once there are none, and someone wants it.
     again: bool
+    /// How old the answer is, in halves of the time in [[View.keep_fresh]].
+    age: u64
 }
 
 /// `name` ties the cache to its [[View.on_data]]. Give each cache its own.
@@ -36,7 +38,11 @@ pub fn Cx.cache<T>(mut cx: Cx, name: str) -> Cache<T> {
 /// Say that `url` is needed. Asks for it unless it is here or on its way. Call it from a
 /// `derive`, so a change of address asks for the new one.
 pub fn Cx.want<T>(mut cx: Cx, mut c: Cache<T>, url: str) {
-    if c.places.contains(url) { return }
+    if c.places.lookup(url) is .Some(at) {
+        // It is here, but too old: show it, and ask.
+        cx.ask_again(mut c, at)
+        return
+    }
     cx.entry(mut c, url, .None, true)
     cx.ask(c, url)
 }
@@ -54,6 +60,7 @@ pub fn Cx.put<T: std.Clone>(mut cx: Cx, mut c: Cache<T>, url: str, move value: T
 
 fn Cx.fill<T>(mut cx: Cx, mut e: Entry<T>, move value: T) {
     e.value.value = .Some(move value)
+    e.age = 0
     cx.dirty.insert(e.value.id.to_u64(), 0)
     cx.set(mut e.failed, false)
     cx.set(mut e.busy, false)
@@ -168,7 +175,7 @@ fn Cx.entry<T>(mut cx: Cx, mut c: Cache<T>, url: str, move value: Option<T>, bus
     // A line break would end the address early in the answer.
     assert !url.contains("\n")
     c.places.insert(url.clone(), c.all.len())
-    c.all.push(Entry<T> { url: url.clone(), value: cx.signal(move value), failed: cx.signal(false), busy: cx.signal(busy), tries: cx.signal([]), base: .None, again: false })
+    c.all.push(Entry<T> { url: url.clone(), value: cx.signal(move value), failed: cx.signal(false), busy: cx.signal(busy), tries: cx.signal([]), base: .None, again: false, age: 0 })
     cx.update(mut c.known) { n => n += 1 }
 }
 

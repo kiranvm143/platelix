@@ -27,6 +27,7 @@
   a { color: var(--accent); text-underline-offset: .2em; }
   small { color: var(--quiet); }
   img, video, canvas { max-width: 100%; }
+  img { height: auto; }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
   nav { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin-bottom: 2rem; }

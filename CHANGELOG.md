@@ -1,5 +1,20 @@
 # Release notes
 
+## 0.22.0
+
+Data that stays fresh, lists that load as you scroll, and pictures that load quickly.
+
+- **Data that stays fresh.** `v.keep_fresh(60)` asks again for what the page shows when it is older than a minute, when the person comes back to the tab, and when the connection returns. What is on the page stays until the new answer is there. Nothing is asked while nobody looks, and answers that are no longer needed are let go.
+- **Lists that load as you scroll.** `v.load_more` asks for the next page when the person gets near the end, by page number or by a marker from the server. It has a button for the keyboard, says when a page failed and tries again, and says when that was all. It works with long lists too.
+- **Pictures that do not make the page jump.** `v.photo` keeps their room and loads them when they are needed. With `.smaller([480, 960], "100vw")`, `platelix build` makes smaller copies for phones, if ImageMagick is there or on a Mac.
+- **Fonts load sooner.** The build has pages ask at once for the fonts in `public/style.css`, and reminds you of `font-display: swap`.
+- `platelix look` tells you when a picture is far larger than it is shown.
+- For tests: `p.pass_time(60)`, `p.reconnect(60)` and `p.scroll_to_end()`. New example: `feed`.
+
+**Put right**: `platelix test` beside `platelix dev` could still stop with "superseded by a newer owner". The command now waits for the other one and tries again.
+
+Nothing changes in an app until it uses these. Tested in Chromium. Making copies was tried with ImageMagick on Linux, not on a Mac or Windows.
+
 ## 0.21.0
 
 Apps look good from the start, and start with one command.
