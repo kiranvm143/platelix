@@ -1,0 +1,93 @@
+namespace platelix
+
+struct Card { hits: Signal<u64> }
+
+struct Shop {
+    prices: Signal<Vec<u64>>
+    total: Signal<u64>
+    label: Signal<str>
+    cards: Parts<Card>
+    runs: u64
+}
+
+fn shop(mut cx: Cx) -> Shop {
+    Shop { prices: cx.signal([1, 2]), total: cx.signal(0), label: cx.signal(""), cards: Parts.new(), runs: 0 }
+}
+
+fn shop_page(mut v: View<Shop>) {
+    // The page shows the last link of the chain first.
+    v.p { v => v.show { s, r => r.get(s.label) } }
+    v.derive { s, r, cx => cx.set(mut s.label, "total ${r.get(s.total)}") }
+    v.derive { s, r, cx =>
+        s.runs += 1
+        let sum: u64 = 0
+        for p in r.get(s.prices) { sum += p }
+        cx.set(mut s.total, sum)
+    }
+    v.button { v => v.on_input { s, cx =>
+        let next: Vec<u64> = []
+        for p in cx.input().split(",") { if p.len() > 0 { next.push(std.num.parse_u64(p) ?? 0) } }
+        cx.set(mut s.prices, move next)
+    } }
+    v.each({ s, r => r.get(s.prices) }) { v, price => card(mut v, price) }
+}
+
+fn card(mut v: View<Shop>, price: u64) {
+    v.component({ s, cx, part => s.cards.open(part, Card { hits: cx.signal(price * 10) }) }) { v, part =>
+        v.b { v =>
+            v.on_click { s, cx => s.cards.edit(part) { c => cx.update(mut c.hits) { n => n += 1 } } }
+            v.show { s, r => "${r.get(s.cards.at(part).hits)}" }
+        }
+    }
+}
+
+fn View.b<S>(mut v: View<S>, body: (mut View<S>) -> ()) { v.el("b", body) }
+
+test "derived values are ready on the first page" {
+    assert render_html(shop, shop_page).starts_with("<p>total 3</p>")
+}
+
+test "a chain of derived values settles before one write to the page" {
+    let v = View.new(shop)
+    v.mount(shop_page)
+    let runs = v.state().runs
+    v.event(0, 3, 0, "2,1", shop_page)
+    assert v.state().runs == runs + 1
+    assert tally(v.frame().view_of(), OP_SET_TEXT) == 0
+    v.event(0, 3, 0, "2,1,5", shop_page)
+    assert v.state().total.value == 8
+    assert tally(v.frame().view_of(), OP_SET_TEXT) == 1
+}
+
+test "each copy of a component has its own state" {
+    let v = View.new(shop)
+    v.mount(shop_page)
+    // Scope 1 is the first row and 2 the component in it; 4 is the second row's.
+    v.event(4, 0, 0, "", shop_page)
+    assert tally(v.frame().view_of(), OP_SET_TEXT) == 1
+    assert v.state().cards.at(Part { id: 2 }).hits.value == 10
+    assert v.state().cards.at(Part { id: 4 }).hits.value == 21
+}
+
+test "a component that comes back starts afresh" {
+    let v = View.new(shop)
+    v.mount(shop_page)
+    v.event(2, 0, 0, "", shop_page)
+    v.event(0, 3, 0, "2", shop_page)
+    v.event(0, 3, 0, "2,1", shop_page)
+    let fresh = false
+    for i in 0..20 {
+        let .Some(c) = v.state().cards.all.get_view(i.to_u32()) else { continue }
+        if c.hits.value == 11 { assert false }
+        if c.hits.value == 10 { fresh = true }
+    }
+    assert fresh
+}
+
+test "server data reaches init and cannot end its script" {
+    let html = render_with({ cx => cx.signal(cx.input()) }, "[\"</script>\"]") { v =>
+        v.p { v => v.show { s, r => r.get(s) } }
+    }
+    assert html == "<p>[\"&lt;/script&gt;\"]</p>"
+    assert !data_script("[\"</script>\"]").contains("</script>\"")
+}

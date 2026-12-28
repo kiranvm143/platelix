@@ -1,6 +1,11 @@
 namespace stress
 
+pub struct Tally { pub hits: platelix.Signal<u64> }
+
 pub struct State {
+    pub tallies: platelix.Parts<Tally>
+    pub sum: platelix.Signal<u64>
+    pub twice: platelix.Signal<u64>
     pub outer: platelix.Signal<Vec<u64>>
     pub inner: platelix.Signal<Vec<u64>>
     pub open: platelix.Signal<bool>
@@ -8,7 +13,7 @@ pub struct State {
 }
 
 pub fn init(mut cx: platelix.Cx) -> State {
-    State { outer: cx.signal([]), inner: cx.signal([]), open: cx.signal(false), picked: cx.signal(0) }
+    State { tallies: platelix.Parts.new(), sum: cx.signal(0), twice: cx.signal(0), outer: cx.signal([]), inner: cx.signal([]), open: cx.signal(false), picked: cx.signal(0) }
 }
 
 fn numbers(s: str) -> Vec<u64> {
@@ -32,6 +37,13 @@ pub fn app(mut v: platelix.View<State>) {
     v.textarea { v => v.on_input { s, cx => apply(mut s, mut cx) } }
     v.div { v =>
         v.attr("id", "out")
+        v.show { s, r => "${r.get(s.twice)}" }
+        v.derive { s, r, cx => cx.set(mut s.twice, r.get(s.sum) * 2) }
+        v.derive { s, r, cx =>
+            let sum: u64 = 0
+            for a in r.get(s.outer) { sum += a }
+            cx.set(mut s.sum, sum + r.get(s.picked))
+        }
         v.text("[")
         v.each({ s, r => r.get(s.outer) }) { v, a =>
             // A row whose top level starts and ends with lists.
@@ -41,6 +53,12 @@ pub fn app(mut v: platelix.View<State>) {
                     v.bind("class") { s, r => if r.get(s.picked) == a * 100 + b { "on" } else { "" } }
                     v.text("$a.$b")
                     v.on_click { s, cx => cx.set(mut s.picked, a * 100 + b) }
+                }
+            }
+            v.component({ s, cx, me => s.tallies.open(me, Tally { hits: cx.signal(a) }) }) { v, me =>
+                v.el("u") { v =>
+                    v.on_click { s, cx => s.tallies.edit(me) { t => cx.update(mut t.hits) { n => n += 1 } } }
+                    v.show { s, r => "${r.get(s.tallies.at(me).hits)}" }
                 }
             }
             v.show { s, r => if r.get(s.picked) / 100 == a { "*" } else { "-" } }

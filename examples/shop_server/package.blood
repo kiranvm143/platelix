@@ -1,0 +1,9 @@
+/// Prints a page of the shop as HTML: `shop_server PATH PRODUCTS.json`.
+Package {
+    name: "shop_server"
+    src: "."
+    entry: "shop_server.main"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "shop", caps: [], allow_ffi: true }]
+    caps: [.Stdio, .Env, .Fs]
+    test_caps: []
+}

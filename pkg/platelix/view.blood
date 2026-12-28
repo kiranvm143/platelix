@@ -13,6 +13,8 @@ enum Mode {
     Build
     /// Replaying the view to refresh bindings whose signals changed.
     Update
+    /// Replaying the view to run only the `derive`s whose signals changed.
+    Settle
     /// Replaying the view to find and run one event handler.
     Dispatch { scope: u32, slot: u32 }
 }
@@ -23,6 +25,8 @@ struct Slot {
     deps: Vec<u64>
     last: str
     rows: Vec<Row>
+    /// For a `derive`: the round it last ran in.
+    round: u32
 }
 
 @derive(Copy)
@@ -54,6 +58,11 @@ pub struct View<S> {
     priv state: S
     priv cx: Cx
     priv ops: Ops
+    /// Signals changed in this round, and those changed since the last settling pass.
+    priv now: Set<u64>
+    priv fresh: Set<u64>
+    priv round: u32
+    priv derives: bool
     priv mode: Mode
     priv scopes: Vec<Scope>
     priv free_scopes: Vec<u32>
@@ -69,11 +78,17 @@ pub struct View<S> {
 }
 
 /// `init` creates the state and its signals.
-pub fn View.new<S>(init: (mut Cx) -> S) -> View<S> {
+pub fn View.new<S>(init: (mut Cx) -> S) -> View<S> { View.with_data(init, "") }
+
+/// `init` can read `data` with `cx.input()`. Give the server and the browser the same data and
+/// they build the same page.
+pub fn View.with_data<S>(init: (mut Cx) -> S, data: str) -> View<S> {
     let cx = Cx.new()
+    cx.input = data.clone()
     let state = init(mut cx)
     View<S> {
-        state: move state, cx: move cx, ops: Ops.new(), mode: .Build,
+        state: move state, cx: move cx, ops: Ops.new(),
+        now: Set.new(), fresh: Set.new(), round: 0, derives: false, mode: .Build,
         scopes: [empty_scope(0)], free_scopes: [], path: [],
         next_node: ROOT + 1, free_nodes: [],
         scope: 0, cursor: 0, element: ROOT, depth: 0,
@@ -82,8 +97,26 @@ pub fn View.new<S>(init: (mut Cx) -> S) -> View<S> {
 
 /// First render. Call once.
 pub fn View.mount<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
-    v.pass(.Build, view)
+    // Nothing has read what `init` set, so none of it is a change.
     v.cx.dirty.clear()
+    let kept = std.mem.take(mut v.cx.commands)
+    v.pass(.Build, view)
+    // A `derive` changed something already built. Build again from the settled state, so the first
+    // frame is the finished page: a server can print it and a browser can match it.
+    for _ in 0..8 {
+        if v.cx.dirty.len() == 0 { break }
+        v.cx.dirty.clear()
+        v.cx.commands.clear()
+        v.ops = Ops.new()
+        v.scopes = [empty_scope(0)]
+        v.free_scopes.clear()
+        v.free_nodes.clear()
+        v.next_node = ROOT + 1
+        v.pass(.Build, view)
+    }
+    v.settle(view)
+    for c in std.mem.take(mut v.cx.commands) { kept.push(c.clone()) }
+    v.cx.commands = move kept
     v.send_commands()
 }
 
@@ -102,9 +135,28 @@ pub fn View.event<S>(mut v: View<S>, scope: u32, slot: u32, status: u32, input: 
     v.cx.input = input.clone()
     v.cx.status = status
     v.pass(.Dispatch { scope: scope, slot: slot }, view)
-    if v.cx.dirty.len() > 0 { v.pass(.Update, view) }
-    v.cx.dirty.clear()
+    v.settle(view)
     v.send_commands()
+}
+
+/// Bring the page up to date with every changed signal. Derived values are worked out first, so
+/// nothing on the page is written twice.
+priv fn View.settle<S>(mut v: View<S>, view: (mut View<S>) -> ()) {
+    let steps: u32 = 0
+    while v.cx.dirty.len() > 0 {
+        v.round += 1
+        v.now.clear()
+        loop {
+            // A `derive` keeps changing something it reads, directly or through another.
+            steps += 1
+            assert steps < 100
+            v.fresh = std.mem.replace(mut v.cx.dirty, Set.new())
+            for d in v.fresh.items_view() { let _ = v.now.insert(d) }
+            if v.derives { v.pass(.Settle, view) }
+            if v.cx.dirty.len() == 0 { break }
+        }
+        v.pass(.Update, view)
+    }
 }
 
 /// The changes made by the last `mount` or `event`.
@@ -184,7 +236,7 @@ priv fn View.slot<S>(mut v: View<S>, node: u32) -> u64 {
     let at = v.cursor
     v.cursor += 1
     if v.mode is .Build {
-        v.scopes[v.scope.to_u64()].slots.push(Slot { node: node, deps: [], last: "", rows: [] })
+        v.scopes[v.scope.to_u64()].slots.push(Slot { node: node, deps: [], last: "", rows: [], round: 0 })
     }
     at
 }
@@ -325,7 +377,7 @@ priv fn View.listen<S>(mut v: View<S>, op: u8, name: str, run: (mut S, mut Cx) -
             if op == OP_LISTEN { v.ops.named(n, name) }
             if op == OP_REPLY { v.ops.str(name) }
         }
-        .Update => {}
+        .Update | .Settle => {}
         .Dispatch { scope, slot } => {
             if scope == v.scope && slot.to_u64() == at { run(mut v.state, mut v.cx) }
         }
@@ -333,14 +385,17 @@ priv fn View.listen<S>(mut v: View<S>, op: u8, name: str, run: (mut S, mut Cx) -
 }
 
 priv fn View.stale<S>(v: View<S>, at: u64) -> bool {
-    if !(v.mode is .Update) { return false }
-    v.scopes[v.scope.to_u64()].slots[at].deps.any({ d => v.cx.dirty.contains(d) })
+    v.mode is .Update && v.changed_now(at)
+}
+
+priv fn View.changed_now<S>(v: View<S>, at: u64) -> bool {
+    v.scopes[v.scope.to_u64()].slots[at].deps.any({ d => v.now.contains(d) })
 }
 
 /// Re-read a binding if it is new or a signal it used last time changed. True when it is new or
 /// its text differs.
 priv fn View.refresh<S>(mut v: View<S>, at: u64, read: (S, mut Reader) -> str) -> bool {
-    if v.mode is .Dispatch { .. } { return false }
+    if v.mode is .Dispatch { .. } | .Settle { return false }
     let fresh = v.mode is .Build
     if !fresh && !v.stale(at) { return false }
     let here = v.scope.to_u64()
@@ -361,6 +416,58 @@ priv fn View.subscribe<S>(mut v: View<S>, at: u64, move r: Reader) {
     v.scopes[here].slots[at].deps = move r.deps
 }
 
+/// Keep something in step with signals: a total, a filtered list, a request to the server.
+/// Runs once at the start and again whenever a signal it read changes, before the page is updated.
+/// It must not change a signal that it reads, and should use `cx.set`, which ignores equal values.
+pub fn View.derive<S>(mut v: View<S>, run: (mut S, mut Reader, mut Cx) -> ()) {
+    let at = v.slot(0)
+    let here = v.scope.to_u64()
+    let due = match v.mode {
+        .Build => true,
+        .Settle => v.scopes[here].slots[at].deps.any({ d => v.fresh.contains(d) }),
+        .Update => v.changed_now(at) && v.scopes[here].slots[at].round != v.round,
+        .Dispatch { .. } => false,
+    }
+    if !due { return }
+    v.derives = true
+    v.scopes[here].slots[at].round = v.round
+    let r = Reader { deps: std.mem.take(mut v.scopes[here].slots[at].deps) }
+    r.deps.clear()
+    run(mut v.state, mut r, mut v.cx)
+    v.subscribe(at, move r)
+}
+
+/// A part of the page with state of its own. `open` runs once for each copy, to put its starting
+/// state in a [[Parts]]; the state goes away with the copy.
+pub fn View.component<S>(mut v: View<S>, open: (mut S, mut Cx, Part) -> (), body: (mut View<S>, Part) -> ()) {
+    // Laid out as a list of one row, so that freeing, moving and finding it need nothing new.
+    let anchor = if v.mode is .Build { v.node() } else { 0 }
+    let at = v.slot(anchor)
+    let here = v.scope.to_u64()
+    if v.mode is .Build {
+        v.scopes[here].nested = true
+        let id = v.new_scope()
+        v.scopes[here].slots[at].rows.push(Row { key: 1, scope: id })
+    }
+    let scope = v.scopes[here].slots[at].rows[0].scope
+    let visit = match v.mode {
+        .Build => true,
+        .Update | .Settle => v.touched(scope),
+        .Dispatch { .. } => v.on_path(scope),
+    }
+    if visit {
+        let part = Part { id: scope }
+        let back = v.step_in(scope)
+        if v.mode is .Build { open(mut v.state, mut v.cx, part) }
+        body(mut v, part)
+        v.step_out(back)
+    }
+    if v.mode is .Build {
+        if v.depth == 0 && v.scope != 0 { v.scopes[here].roots.push(anchor) }
+        v.ops.id(OP_ANCHOR, anchor)
+    }
+}
+
 /// Show `body` only while `cond` holds. Closing it discards its nodes; opening builds them afresh.
 pub fn View.when<S>(mut v: View<S>, cond: (S, mut Reader) -> bool, body: (mut View<S>) -> ()) {
     v.each({ s, r => if cond(s, mut r) { [1] } else { [] } }, { v, _ => body(mut v) })
@@ -374,6 +481,11 @@ pub fn View.each<S>(mut v: View<S>, keys: (S, mut Reader) -> Vec<u64>, row: (mut
         .Update => {
             let at = v.slot(0)
             if v.stale(at) { v.each_sync(at, keys, row) } else { v.each_replay(at, row) }
+        }
+        .Settle => {
+            let at = v.slot(0)
+            // Rows of a list that is about to change may be gone; the update pass sees to them.
+            if !v.changed_now(at) { v.each_replay(at, row) }
         }
         .Dispatch { .. } => {
             let at = v.slot(0)
@@ -404,17 +516,21 @@ priv fn View.each_build<S>(mut v: View<S>, keys: (S, mut Reader) -> Vec<u64>, ro
 
 /// Follow only the branch that leads to the target scope.
 priv fn View.each_dispatch<S>(mut v: View<S>, at: u64, row: (mut View<S>, u64) -> ()) {
-    if v.path.is_empty() { return }
     let here = v.scope.to_u64()
-    let want = v.path[v.path.len() - 1]
     for i in 0..v.scopes[here].slots[at].rows.len() {
         let r = v.scopes[here].slots[at].rows[i]
-        if r.scope == want {
-            let _ = v.path.pop() ?? 0
+        if v.on_path(r.scope) {
             v.enter(r, row)
             return
         }
     }
+}
+
+/// Is this the next scope on the way to the event's handler? Moves on past it if so.
+priv fn View.on_path<S>(mut v: View<S>, scope: u32) -> bool {
+    if v.path.is_empty() || v.path[v.path.len() - 1] != scope { return false }
+    let _ = v.path.pop() ?? 0
+    true
 }
 
 priv fn View.each_replay<S>(mut v: View<S>, at: u64, row: (mut View<S>, u64) -> ()) {
@@ -428,7 +544,9 @@ priv fn View.each_replay<S>(mut v: View<S>, at: u64, row: (mut View<S>, u64) -> 
 /// Could anything in this row need a refresh?
 priv fn View.touched<S>(v: View<S>, scope: u32) -> bool {
     let sc = scope.to_u64()
-    v.scopes[sc].nested || v.scopes[sc].deps.any({ d => v.cx.dirty.contains(d) })
+    if v.scopes[sc].nested { return true }
+    if v.mode is .Settle { return v.scopes[sc].deps.any({ d => v.fresh.contains(d) }) }
+    v.scopes[sc].deps.any({ d => v.now.contains(d) })
 }
 
 /// The list's keys may have changed. Rows equal at both ends are left alone, so the work below
@@ -525,17 +643,34 @@ priv fn View.each_sync<S>(mut v: View<S>, at: u64, keys: (S, mut Reader) -> Vec<
 
 /// Run `row` inside its own scope and come back.
 priv fn View.enter<S>(mut v: View<S>, r: Row, row: (mut View<S>, u64) -> ()) {
-    let (scope, cursor, element, depth) = (v.scope, v.cursor, v.element, v.depth)
-    v.scope = r.scope
+    let back = v.step_in(r.scope)
+    row(mut v, r.key)
+    v.step_out(back)
+}
+
+@derive(Copy)
+struct Place {
+    scope: u32
+    cursor: u64
+    element: u32
+    depth: u32
+}
+
+priv fn View.step_in<S>(mut v: View<S>, scope: u32) -> Place {
+    let back = Place { scope: v.scope, cursor: v.cursor, element: v.element, depth: v.depth }
+    v.scope = scope
     v.cursor = 0
     v.element = NO_ELEMENT
     v.depth = 0
-    row(mut v, r.key)
+    back
+}
+
+priv fn View.step_out<S>(mut v: View<S>, back: Place) {
     v.check_shape()
-    v.scope = scope
-    v.cursor = cursor
-    v.element = element
-    v.depth = depth
+    v.scope = back.scope
+    v.cursor = back.cursor
+    v.element = back.element
+    v.depth = back.depth
 }
 
 priv fn View.new_scope<S>(mut v: View<S>) -> u32 {
@@ -600,7 +735,8 @@ priv fn View.drop_scope<S>(mut v: View<S>, id: u32, outer: bool) {
     let nodes = move dead.roots
     for s in dead.slots {
         for r in s.rows { v.drop_scope(r.scope, false) }
-        if !nodes.contains(s.node) { nodes.push(s.node) }
+        // A `derive` has no node.
+        if s.node != 0 && !nodes.contains(s.node) { nodes.push(s.node) }
     }
     for node in nodes { v.free_node(node) }
     v.free_scopes.push(id)

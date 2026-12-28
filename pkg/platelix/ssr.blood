@@ -6,13 +6,26 @@ namespace platelix
 /// Applies the same refusals as `js/platelix.js`. An element with an invalid name is left out,
 /// contents included. Event handlers leave no trace.
 pub fn render_html<S>(init: (mut Cx) -> S, view: (mut View<S>) -> ()) -> str {
-    let v = View.new(init)
+    render_with(init, "", view)
+}
+
+/// The same, with data for `init`. Put [[data_script]] of the same data in the page, and the
+/// browser takes this HTML over as it stands.
+pub fn render_with<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ()) -> str {
+    let v = View.with_data(init, data)
     v.mount(view)
     let tree = ssr_read(v.frame().view_of())
     let out = ""
     let chosen: Option<str> = .None
     for child in tree[0].children { ssr_write(tree, child, mut chosen, mut out) }
     out
+}
+
+/// Carries JSON to the browser, where `mount` finds it and `init` reads it. JSON only: `<` is
+/// written as an escape, which JSON strings undo and other formats do not.
+pub fn data_script(json: str) -> str {
+    let safe = json.replace("<", "\\u003c")
+    "<script type=\"application/json\" id=\"platelix-data\">$safe</script>"
 }
 
 @derive(Copy, Eq)

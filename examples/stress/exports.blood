@@ -4,8 +4,8 @@ namespace stress
 // `State`, `init` and `app` matter to it.
 
 @export("platelix_open")
-pub fn platelix_open() -> u64 {
-    let v = platelix.View.new(init)
+pub fn platelix_open(data: [u8]) -> u64 {
+    let v = platelix.View.with_data(init, std.text.from_utf8_lossy(data))
     v.mount(app)
     std.hot.box_new<platelix.View<State>>(move v)
 }

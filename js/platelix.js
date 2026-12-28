@@ -8,14 +8,18 @@ const SVG = "http://www.w3.org/2000/svg";
 const BUBBLES = new Set(["click", "dblclick", "input", "change", "submit", "keydown", "keyup", "pointerdown", "pointerup", "focusin", "focusout"]);
 const unsafeUrl = (s) => /^(javascript|vbscript|data:text\/html)/i.test(s.replace(/[\u0000-\u0020]/g, ""));
 
-/** Load a Platelix app and mount it inside `root`. */
-export async function mount(root, source) {
+/**
+ * Load a Platelix app and mount it inside `root`. If `root` already holds the server's HTML for
+ * the same data, that HTML is taken over as it stands. `data` is what `init` reads; by default it
+ * comes from the page's data script.
+ */
+export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "" } = {}) {
   const code = source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer();
   const { instance } = await WebAssembly.instantiate(code, {});
   const x = instance.exports;
   x.__wasm_call_ctors?.();
 
-  const nodes = [undefined, root];
+  let nodes = [undefined, root];
   const shared = new Set();   // event types listened for on the root
   const listeners = new Map(); // tag -> { id, scope, slot }
   const requests = new Map();  // tag -> AbortController
@@ -42,7 +46,10 @@ export async function mount(root, source) {
     }
   }
 
-  const handle = run(() => x.platelix_open());
+  const given = encoder.encode(data), start = alloc(given.length || 1);
+  new Uint8Array(x.memory.buffer, start, given.length).set(given);
+  const handle = run(() => x.platelix_open(start, given.length));
+  if (!stopped) x.blood_free(start, given.length || 1);
   if (!handle) throw new Error("Platelix: the app failed to start");
 
   function draw() {
@@ -121,8 +128,8 @@ export async function mount(root, source) {
     }
   }
 
-  const names = [""];
-  const stack = [root];
+  let names = [""];
+  let stack = [root];
   let view, bytes, at = 0;
   const u32 = () => { const v = view.getUint32(at, true); at += 4; return v; };
   function str() {
@@ -142,6 +149,7 @@ export async function mount(root, source) {
   const name = () => { const n = u32(); return n ? names[n] : str(); };
 
   function setAttr(node, key, value) {
+    if (spot && node.getAttribute(key) === value) return;
     if (key === "class" && node.namespaceURI === HTML) { node.className = value; return; }
     const k = key.toLowerCase();
     if (k.startsWith("on") || k === "srcdoc" || (URL_ATTRS.has(k) && unsafeUrl(value))) {
@@ -179,6 +187,78 @@ export async function mount(root, source) {
     node.addEventListener(type, (e) => dispatch(e, node, slot));
   }
 
+  // Taking over server HTML: `spot` holds, for each open element, the next node not yet matched.
+  // The first frame builds the page in document order, so walking both together needs no markers.
+  let spot = null, edited = [];
+  const DIFFERS = Symbol();
+  function take(type) {
+    let n = spot[spot.length - 1];
+    // Whitespace around the app in the page's own source is not part of it.
+    if (spot.length === 1) while (n?.nodeType === 3 && !n.data.trim()) { const gap = n; n = n.nextSibling; gap.remove(); }
+    if (n?.nodeType !== type) throw DIFFERS;
+    spot[spot.length - 1] = n.nextSibling;
+    return n;
+  }
+  function open(tag, top) {
+    if (spot) {
+      const n = take(1);
+      if (n.localName !== tag.toLowerCase() && n.localName !== tag) throw DIFFERS;
+      spot.push(n.firstChild);
+      return n;
+    }
+    const within = top.$parent ?? top;
+    const svg = tag === "svg" || (within.namespaceURI === SVG && within.localName !== "foreignObject");
+    return svg ? document.createElementNS(SVG, tag) : document.createElement(tag);
+  }
+  function close(top) {
+    if (!spot) { stack[stack.length - 1].appendChild(top); return; }
+    // A textarea's value is written as its contents on the server.
+    if (spot.pop() && top.localName !== "textarea") throw DIFFERS;
+  }
+  function text(top, s) {
+    if (!spot || !s) return put(top, document.createTextNode(s));
+    const n = take(3);
+    if (!n.data.startsWith(s)) throw DIFFERS;
+    // The parser joins neighbouring texts into one node.
+    if (n.data.length > s.length) spot[spot.length - 1] = n.splitText(s.length);
+    return n;
+  }
+  function put(top, n) {
+    if (spot) top.insertBefore(n, spot[spot.length - 1]); else top.appendChild(n);
+    return n;
+  }
+  function first() {
+    const n = x.platelix_frame(handle, out, cap) >>> 0;
+    cap = Math.max(n, 4096);
+    out = alloc(cap);
+    x.platelix_frame(handle, out, cap);
+    const frame = () => apply(new DataView(x.memory.buffer, out, n));
+    if (![...root.childNodes].some((c) => c.nodeType === 1 || (c.nodeType === 3 && c.data.trim()))) {
+      root.replaceChildren();
+      frame();
+      return false;
+    }
+    spot = [root.firstChild];
+    try {
+      frame();
+      spot = null;
+      return true;
+    } catch (e) {
+      if (e !== DIFFERS) throw e;
+      console.warn("Platelix: the page's HTML differs from the app's first page, so it was built again.");
+    }
+    spot = null;
+    edited = [];
+    names = [""];
+    nodes = [undefined, root];
+    stack = [root];
+    routes.clear();
+    listeners.clear();
+    root.replaceChildren();
+    frame();
+    return false;
+  }
+
   function apply(v) {
     view = v;
     bytes = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
@@ -189,18 +269,13 @@ export async function mount(root, source) {
       const op = bytes[at++];
       const top = stack[stack.length - 1];
       switch (op) {
-        case 1: {
-          const tag = name(), within = top.$parent ?? top;
-          const svg = tag === "svg" || (within.namespaceURI === SVG && within.localName !== "foreignObject");
-          stack.push(svg ? document.createElementNS(SVG, tag) : document.createElement(tag));
-          break;
-        }
-        case 2: stack.pop(); stack[stack.length - 1].appendChild(top); break;
-        case 3: top.appendChild(document.createTextNode(str())); break;
+        case 1: { const n = open(name(), top); stack.push(n); break; }
+        case 2: stack.pop(); close(top); break;
+        case 3: text(top, str()); break;
         case 4: { const k = name(); setAttr(top, k, name()); break; }
         case 5: nodes[u32()] = top; break;
-        case 6: { const id = u32(); top.appendChild(nodes[id] = document.createTextNode(str())); break; }
-        case 7: top.appendChild(nodes[u32()] = document.createComment("")); break;
+        case 6: { const id = u32(); nodes[id] = text(top, str()); break; }
+        case 7: { const id = u32(); nodes[id] = put(top, document.createComment("")); break; }
         case 8: {
           const group = document.createDocumentFragment();
           group.$parent = nodes[u32()].parentNode;
@@ -215,11 +290,17 @@ export async function mount(root, source) {
         case 14: { const n = nodes[u32()], k = name(); setAttr(n, k, str()); break; }
         case 15: {
           const n = nodes[u32()], s = str();
+          // Typed into before the app was ready: keep it, and tell the app afterwards.
+          if (spot && "defaultValue" in n && n.value !== n.defaultValue) { edited.push([n, "input"]); break; }
           // A select has no options to choose from until its children are in.
           if (n.localName === "select") late.push([n, s]); else if (n.value !== s) n.value = s;
           break;
         }
-        case 16: { const n = nodes[u32()], k = name(); n[k] = bytes[at++] === 1; break; }
+        case 16: {
+          const n = nodes[u32()], k = name(), on = bytes[at++] === 1;
+          if (spot && k === "checked" && n.checked !== n.defaultChecked) edited.push([n, "change"]); else n[k] = on;
+          break;
+        }
         case 17: { const id = u32(), scope = u32(), slot = u32(); listen(nodes[id], id, scope, slot, name()); break; }
         case 18: {
           const r = { id: u32(), scope: u32(), slot: u32() };
@@ -256,7 +337,8 @@ export async function mount(root, source) {
   }
 
   busy = true;
-  draw();
+  const tookOver = first();
   busy = false;
-  return { liveNodes: () => nodes.filter(Boolean).length - 1 };
+  for (const [n, type] of edited) n.dispatchEvent(new Event(type, { bubbles: true }));
+  return { tookOver, liveNodes: () => nodes.filter(Boolean).length - 1 };
 }

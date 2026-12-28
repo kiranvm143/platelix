@@ -1,0 +1,13 @@
+namespace shop_server
+
+/// The app is the one the browser runs. The data it starts from travels in the page, so the
+/// browser builds the same thing and takes this HTML over.
+pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let products = std.json.decode<Vec<shop.Product>>(std.sys.Fs.read_text(args[1])?)?
+        let data = std.json.encode(shop.Start { path: args[0].clone(), products: move products })
+        let html = platelix.render_with(shop.init, data, shop.app)
+        std.sys.Stdio.write_out("<div id=\"app\">$html</div>\n${platelix.data_script(data)}\n")?
+    }
+}

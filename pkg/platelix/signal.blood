@@ -114,7 +114,8 @@ pub fn Cx.update<T>(mut cx: Cx, mut s: Signal<T>, f: (mut T) -> ()) {
     let _ = cx.dirty.insert(s.id.to_u64())
 }
 
-/// Text carried by the event: a field's value, a key name, or "true"/"false" for a checkbox.
+/// In `init`: the data the page was started with. In a handler: the field's value, the key's name,
+/// or "true"/"false" for a checkbox.
 pub fn Cx.input(cx: Cx) -> str {
     cx.input.clone()
 }
@@ -145,3 +146,38 @@ pub fn Cx.status(cx: Cx) -> u32 { cx.status }
 
 /// True for a 2xx answer.
 pub fn Cx.ok(cx: Cx) -> bool { cx.status >= 200 && cx.status < 300 }
+
+/// One running copy of a component. Only [[View.component]] makes them.
+@derive(Copy, Eq)
+pub struct Part {
+    priv id: u32
+}
+
+/// State owned by the running copies of a component. Keep one in the app's state per component,
+/// and fill it from [[View.component]]. A closed part's state is dropped when its place is reused.
+pub struct Parts<T> {
+    priv all: Map<u32, T>
+}
+
+pub fn Parts.new<T>() -> Parts<T> { Parts<T> { all: Map.new() } }
+
+/// Give `part` its starting state.
+pub fn Parts.open<T>(mut p: Parts<T>, part: Part, move start: T) {
+    p.all.insert(part.id, move start)
+}
+
+/// Read a part's state, in a binding or a handler. Stops the app if the part was never opened.
+pub fn Parts.at<T>(p: Parts<T>, part: Part) -> view T {
+    let .Some(x) = p.all.get_view(part.id) else {
+        assert false
+        return p.at(part)
+    }
+    x
+}
+
+/// Change a part's state, in a handler.
+pub fn Parts.edit<T>(mut p: Parts<T>, part: Part, f: (mut T) -> ()) {
+    let at = p.all.index_of_opt(part.id)
+    assert at is .Some(_)
+    p.all.with_value_mut(at ?? 0) { x => f(mut x) }
+}

@@ -1,5 +1,16 @@
 # Release notes
 
+## 0.2.0
+
+- **Server pages are taken over.** The browser keeps the server's HTML as it stands, with no markers in it, and keeps what was typed before the app was ready.
+- **Components can own state**, with `component` and `Parts`.
+- **Derived values** with `derive`. They settle before the page is written.
+- **A command-line tool**: `platelix new`, `dev` with live reload, `build` and `check`.
+- **A lint for the fixed-shape rule**, run by `check`, `dev` and `build`.
+- The first page is sent settled, so nothing flickers from its starting value.
+
+Change needed in 0.1 apps: `platelix_open` in `exports.blood` now takes `data: [u8]`. Copy the file from the to-do example.
+
 ## 0.1.0
 
 First release. Tested with Blood 0.0.25.

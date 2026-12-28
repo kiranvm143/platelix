@@ -1,4 +1,4 @@
 Workspace {
-    members: ["pkg/platelix", "examples/todo", "examples/shop", "examples/stress"]
-    default: ["pkg/platelix", "examples/todo", "examples/shop", "examples/stress"]
+    members: ["pkg/platelix", "examples/todo", "examples/shop", "examples/shop_server", "examples/stress"]
+    default: ["pkg/platelix", "examples/todo", "examples/shop", "examples/shop_server", "examples/stress"]
 }

@@ -88,6 +88,20 @@ v.on_click { s, cx => cx.choose(mut s.selected, id) }
 
 `r.choice(s.selected)` gives the chosen key, or 0 for none, so 0 cannot be a row's key here.
 
+## Values worked out from others
+
+```blood
+v.derive { s, r, cx =>
+    let sum: u64 = 0
+    for p in r.get(s.prices) { sum += p }
+    cx.set(mut s.total, sum)
+}
+```
+
+`derive` runs once at the start and again whenever a signal it read changes. All of them settle before the page is updated, in whatever order they depend on each other, so nothing on the page is written twice. Use `cx.set`, and do not change a signal that the same `derive` reads.
+
+It is also the place to react to a change: call `cx.fetch` in one that reads the search text, say.
+
 ## Parts of a page
 
 A component is a function that takes the view:
@@ -102,6 +116,26 @@ fn field(mut v: platelix.View<State>, label: str, body: (mut platelix.View<State
 ```
 
 Call it as `field(mut v, "Name") { v => ... }`. It has no state of its own; keep that in `State`.
+
+## Components with their own state
+
+Keep a `Parts` in the app's state for each kind of component, and open one for each copy:
+
+```blood
+pub struct Card { pub open: platelix.Signal<bool> }
+pub struct State { pub cards: platelix.Parts<Card> }   // Parts.new() in init
+
+fn card(mut v: platelix.View<State>) {
+    v.component({ s, cx, me => s.cards.open(me, Card { open: cx.signal(false) }) }) { v, me =>
+        v.button { v =>
+            v.on_click { s, cx => s.cards.edit(me) { c => cx.update(mut c.open) { x => x = !x } } }
+            v.show { s, r => if r.get(s.cards.at(me).open) { "Hide" } else { "Show" } }
+        }
+    }
+}
+```
+
+Each copy keeps its state while it stays on the page, even when its row moves, and starts afresh if it leaves and comes back.
 
 ## Pages
 
@@ -135,7 +169,19 @@ v.on_reply("note") { s, cx =>
 
 ## Rendering on a server
 
-`platelix.render_html(init, app)` gives the first page as HTML from a native Blood program. The browser does not yet take over that HTML; `mount` builds its own nodes. Clear the container before mounting. Requests started in `init` are not made on the server.
+A native Blood program can print the first page, and the browser then takes that HTML over without rebuilding it:
+
+```blood
+let html = platelix.render_with(shop.init, data, shop.app)
+std.sys.Stdio.write_out("<div id=\"app\">$html</div>${platelix.data_script(data)}")?
+```
+
+`data` is JSON that `init` reads with `cx.input()`. `data_script` puts the same JSON in the page, `mount` finds it, and both sides build the same thing. `examples/shop_server` is a complete one.
+
+- If the HTML does not match, Platelix builds the page again and says so in the console. `mount` answers `tookOver: false`.
+- What someone typed before the app was ready is kept, and its `on_input` or `on_change` runs.
+- Browsers add a `<tbody>` to tables that lack one, which does not match, so write it yourself.
+- Requests and timers started in `init` do not run on the server.
 
 ## Testing without a browser
 

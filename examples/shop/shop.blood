@@ -8,6 +8,13 @@ pub struct Product {
     pub about: str
 }
 
+/// What a server sends along with a page it has already rendered.
+@derive(std.Json)
+pub struct Start {
+    pub path: str
+    pub products: Vec<Product>
+}
+
 pub struct State {
     pub path: platelix.Signal<str>
     pub products: platelix.Signal<Vec<Product>>
@@ -18,12 +25,20 @@ pub struct State {
 }
 
 pub fn init(mut cx: platelix.Cx) -> State {
-    cx.fetch("products", "/examples/shop/api/products.json")
+    let start = Start { path: "/", products: [] }
+    let ready = false
+    if cx.input().len() > 0 {
+        if (try std.json.decode<Start>(cx.input())) is .Ok(given) {
+            start = Start { path: given.path.clone(), products: given.products.clone() }
+            ready = true
+        }
+    }
+    if !ready { cx.fetch("products", "/examples/shop/api/products.json") }
     State {
-        path: cx.signal("/"),
-        products: cx.signal([]),
+        path: cx.signal(start.path.clone()),
+        products: cx.signal(start.products.clone()),
         search: cx.signal(""),
-        loading: cx.signal(true),
+        loading: cx.signal(!ready),
         error: cx.signal(""),
         cart: cx.signal([]),
     }
