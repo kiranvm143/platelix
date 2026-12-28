@@ -1,0 +1,10 @@
+/// Puts whatever it is given into every place an app can put text. Driven by tests/security.mjs.
+Package {
+    name: "hostile"
+    src: "."
+    entry: "hostile.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

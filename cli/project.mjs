@@ -139,6 +139,7 @@ export async function create(name, parent = process.cwd()) {
     [`app/${name}.blood`]: APP(name),
     "app/exports.blood": exports.replace(/^namespace todo$/m, `namespace ${name}`),
     "public/index.html": PAGE(name),
+    "public/start.js": START,
     "public/style.css": STYLE,
     ".gitignore": "dist/\n.platelix/\n",
     "README.md": README(name),
@@ -202,12 +203,14 @@ const PAGE = (name) => `<!doctype html>
 </head>
 <body>
   <div id="app"></div>
-  <script type="module">
-    import { mount } from "/platelix.js";
-    await mount(document.getElementById("app"), "/app.wasm");
-  </script>
+  <script type="module" src="/start.js"></script>
 </body>
 </html>
+`;
+
+// A file of its own, so the page works under a policy that forbids inline scripts.
+const START = `import { mount } from "/platelix.js";
+await mount(document.getElementById("app"), "/app.wasm");
 `;
 
 const STYLE = `:root { color-scheme: light dark; }
@@ -221,6 +224,7 @@ const README = (name) => `# ${name}
 - \`platelix dev\` runs the app and reloads it when you save.
 - \`platelix check\` finds type errors and view calls that break the fixed-shape rule.
 - \`platelix build\` writes \`dist/\`, ready for any web server. If the app has pages, have the server answer unknown paths with \`index.html\`.
+- Have the server send this header too: \`Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'\`.
 
 The app is \`app/${name}.blood\`. Files in \`public/\` are served as they are.
 `;

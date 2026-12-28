@@ -132,11 +132,11 @@ try {
   rmSync(join(root, "public", "leak.txt"));
   assert.ok(run(root, "build").ok);
   assert.ok(run(root, "build").ok, "a second build replaces the first");
-  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.wasm", "index.html", "platelix.js", "style.css"]);
+  assert.deepEqual(readdirSync(join(root, "dist")).sort(), ["app.wasm", "index.html", "platelix.js", "start.js", "style.css"]);
   dist = http.createServer((q, r) => {
     const name = q.url === "/" ? "index.html" : q.url.slice(1), file = join(root, "dist", name);
     if (!readdirSync(join(root, "dist")).includes(name)) return r.writeHead(404).end();
-    r.writeHead(200, { "content-type": { html: "text/html", js: "text/javascript", css: "text/css", wasm: "application/wasm" }[name.split(".").pop()] }).end(readFileSync(file));
+    r.writeHead(200, { "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'", "content-type": { html: "text/html", js: "text/javascript", css: "text/css", wasm: "application/wasm" }[name.split(".").pop()] }).end(readFileSync(file));
   });
   await new Promise((r) => dist.listen(0, "127.0.0.1", r));
   await page.goto(`http://127.0.0.1:${dist.address().port}/`);

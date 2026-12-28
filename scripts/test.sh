@@ -8,5 +8,6 @@ node tests/todo.mjs
 node tests/shop.mjs
 node tests/signup.mjs
 node tests/server.mjs
+node tests/security.mjs
 node tests/cli.mjs
 for seed in 1 2 3; do SEED=$seed node tests/stress.mjs; done

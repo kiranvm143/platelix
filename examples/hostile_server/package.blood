@@ -1,0 +1,9 @@
+/// Prints the hostile page for the JSON string in a file.
+Package {
+    name: "hostile_server"
+    src: "."
+    entry: "hostile_server.main"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "hostile", caps: [], allow_ffi: true }]
+    caps: [.Stdio, .Env, .Fs]
+    test_caps: []
+}

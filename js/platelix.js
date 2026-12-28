@@ -2,11 +2,21 @@
 // The format is described in pkg/platelix/ops.blood; change both together.
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
-const URL_ATTRS = new Set(["href", "src", "action", "formaction", "xlink:href"]);
+const URL_ATTRS = new Set(["href", "src", "action", "formaction", "xlink:href", "data", "ping", "to", "from", "by", "values"]);
 const HTML = "http://www.w3.org/1999/xhtml";
 const SVG = "http://www.w3.org/2000/svg";
 const BUBBLES = new Set(["click", "dblclick", "input", "change", "submit", "keydown", "keyup", "pointerdown", "pointerup", "focusin", "focusout"]);
-const unsafeUrl = (s) => /^(javascript|vbscript|data:text\/html)/i.test(s.replace(/[\u0000-\u0020]/g, ""));
+// Text that a URL attribute could run. `values` is a list, so every item is looked at.
+const unsafeUrl = (s) => s.replace(/[\u0000-\u0020]/g, "").split(";").some((x) => /^(javascript|vbscript|data:(text\/html|application\/xhtml|text\/xml|application\/xml))/i.test(x));
+// Refused everywhere, whoever wrote it. `ssr.blood` has the same list; change both together.
+const refused = (tag, k, value) =>
+  k.startsWith("on") || k === "srcdoc" ||
+  (URL_ATTRS.has(k) && unsafeUrl(value)) ||
+  // Harmless as an <img>, but a frame runs the scripts inside.
+  (/^(iframe|embed|object)$/.test(tag) && URL_ATTRS.has(k) && /^data:image\/svg/i.test(value.replace(/[\u0000-\u0020]/g, ""))) ||
+  (tag === "base" && k === "href") ||
+  (k === "http-equiv" && /refresh/i.test(value)) ||
+  (k === "attributename" && /href/i.test(value));
 
 /**
  * Load a Platelix app and mount it inside `root`. If `root` already holds the server's HTML for
@@ -152,7 +162,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     if (spot && node.getAttribute(key) === value) return;
     if (key === "class" && node.namespaceURI === HTML) { node.className = value; return; }
     const k = key.toLowerCase();
-    if (k.startsWith("on") || k === "srcdoc" || (URL_ATTRS.has(k) && unsafeUrl(value))) {
+    if (refused(node.localName, k, value)) {
       node.removeAttribute(key);
       console.warn(`Platelix: refused unsafe attribute ${key}`);
     } else node.setAttribute(key, value);

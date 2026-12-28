@@ -5,6 +5,7 @@
 - **Forms**: `Field`, `Form` and `v.field`, with errors that wait their turn, server errors on the right field, and no double sending.
 - `cx.focus(id)` and `cx.focus_error()` move the cursor once the page is up to date.
 - New example: a sign-up form.
+- **Security**: more ways to run script from an attribute are refused (page refresh, `<base>`, SVG link animation, XML and SVG data addresses in frames). An attack test runs with the others, and SECURITY.md says what is covered.
 
 ## 0.2.0
 

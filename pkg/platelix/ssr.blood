@@ -109,7 +109,8 @@ priv fn ssr_read(b: [u8]) -> Vec<SsrNode> {
         } else if op == OP_ATTR {
             let name = ssr_name(b, mut c, names)
             let value = ssr_name(b, mut c, names)
-            ssr_attr(mut tree[top].attrs, name, move value)
+            let tag = tree[top].text.clone()
+            ssr_attr(mut tree[top].attrs, tag, name, move value)
         } else if op == OP_REF {
             ids.insert(ssr_u32(b, mut c), top)
         } else if op == OP_LIVE_TEXT {
@@ -120,7 +121,8 @@ priv fn ssr_read(b: [u8]) -> Vec<SsrNode> {
         } else if op == OP_SET_ATTR {
             let at = ids.lookup(ssr_u32(b, mut c)) ?? 0
             let name = ssr_name(b, mut c, names)
-            ssr_attr(mut tree[at].attrs, name, ssr_str(b, mut c))
+            let tag = tree[at].text.clone()
+            ssr_attr(mut tree[at].attrs, tag, name, ssr_str(b, mut c))
         } else if op == OP_VALUE {
             let at = ids.lookup(ssr_u32(b, mut c)) ?? 0
             tree[at].value = .Some(ssr_str(b, mut c))
@@ -163,9 +165,9 @@ priv fn ssr_name(b: [u8], mut c: SsrCursor, names: Vec<str>) -> str {
     if n == 0 { ssr_str(b, mut c) } else { names[n.to_u64()].clone() }
 }
 
-priv fn ssr_attr(mut attrs: Vec<SsrAttr>, name: str, move value: str) {
+priv fn ssr_attr(mut attrs: Vec<SsrAttr>, tag: str, name: str, move value: str) {
     let low = std.text.ascii_lower_str(name)
-    if ssr_safe_attr(low, value) { ssr_set(mut attrs, move low, move value) } else { ssr_unset(mut attrs, low) }
+    if ssr_safe_attr(tag, low, value) { ssr_set(mut attrs, move low, move value) } else { ssr_unset(mut attrs, low) }
 }
 
 /// Add a node under `parent` and answer its index.
@@ -288,17 +290,27 @@ priv fn ssr_escape(s: str, quoted: bool, mut out: str) {
 }
 
 /// Must refuse what `js/platelix.js` refuses, plus names HTML text cannot carry.
-priv fn ssr_safe_attr(name: str, value: str) -> bool {
+priv fn ssr_safe_attr(tag: str, name: str, value: str) -> bool {
     if !ssr_name_ok(name, true) || name.starts_with("on") || name == "srcdoc" { return false }
-    let is_url = name == "href" || name == "src" || name == "action" || name == "formaction" || name == "xlink:href"
-    if !is_url { return true }
+    if tag == "base" && name == "href" { return false }
+    let low = std.text.ascii_lower_str(value)
+    if name == "http-equiv" && low.contains("refresh") { return false }
+    if name == "attributename" && low.contains("href") { return false }
+    let urls: Vec<str> = ["href", "src", "action", "formaction", "xlink:href", "data", "ping", "to", "from", "by", "values"]
+    if !urls.contains(name) { return true }
     // Browsers ignore control characters and spaces inside a scheme.
     let dense = std.bytes.Bytes.new()
-    for i in 0..value.len() {
-        if value.byte(i) > ' ' { dense.push_byte(std.text.ascii_lower(value.byte(i))) }
+    for i in 0..low.len() {
+        if low.byte(i) > ' ' { dense.push_byte(low.byte(i)) }
     }
+    let bad: Vec<str> = ["javascript", "vbscript", "data:text/html", "data:application/xhtml", "data:text/xml", "data:application/xml"]
     let url = std.text.from_utf8_lossy(dense.view_of())
-    !(url.starts_with("javascript") || url.starts_with("vbscript") || url.starts_with("data:text/html"))
+    // Harmless as an `<img>`, but a frame runs the scripts inside.
+    if (tag == "iframe" || tag == "embed" || tag == "object") && url.starts_with("data:image/svg") { return false }
+    for part in url.split(";") {
+        for b in bad { if part.starts_with(b) { return false } }
+    }
+    true
 }
 
 /// `plaintext` never closes: everything after it would become text.

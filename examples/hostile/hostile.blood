@@ -1,0 +1,54 @@
+namespace hostile
+
+pub struct State { pub x: platelix.Signal<str> }
+
+/// The data is the hostile text itself, as a JSON string.
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { x: cx.signal((try std.json.decode<str>(cx.input())).ok() ?? "") }
+}
+
+fn hit(mut v: platelix.View<State>, tag: str, attr: str) {
+    v.el(tag) { v => v.bind(attr) { s, r => r.get(s.x) } }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.div { v =>
+        v.bind("title") { s, r => r.get(s.x) }
+        v.bind("class") { s, r => r.get(s.x) }
+        v.p { v => v.show { s, r => r.get(s.x) } }
+        v.input { v =>
+            v.attr("id", "in")
+            v.value { s, r => r.get(s.x) }
+            v.on_input { s, cx => cx.set(mut s.x, cx.input()) }
+        }
+        v.textarea { v => v.value { s, r => r.get(s.x) } }
+        v.el("style") { v => v.show { s, r => r.get(s.x) } }
+        hit(mut v, "a", "href")
+        hit(mut v, "a", "ping")
+        hit(mut v, "img", "src")
+        hit(mut v, "img", "onerror")
+        hit(mut v, "img", "ONLOAD")
+        hit(mut v, "iframe", "src")
+        hit(mut v, "iframe", "srcdoc")
+        hit(mut v, "object", "data")
+        hit(mut v, "embed", "src")
+        hit(mut v, "form", "action")
+        hit(mut v, "button", "formaction")
+        hit(mut v, "base", "href")
+        v.el("meta") { v =>
+            v.attr("http-equiv", "refresh")
+            v.bind("content") { s, r => "0;url=${r.get(s.x)}" }
+        }
+        v.el("svg") { v =>
+            v.el("a") { v =>
+                v.bind("xlink:href") { s, r => r.get(s.x) }
+                v.bind("href") { s, r => r.get(s.x) }
+                v.el("animate") { v =>
+                    v.attr("attributeName", "href")
+                    v.bind("to") { s, r => r.get(s.x) }
+                    v.bind("values") { s, r => r.get(s.x) }
+                }
+            }
+        }
+    }
+}
