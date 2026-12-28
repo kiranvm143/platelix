@@ -8,6 +8,8 @@ pub struct Field {
     /// From [[Cx.fault]], until the text changes or the form is sent again.
     priv fault: Signal<str>
     priv shown: Signal<bool>
+    /// What it was last given by the app, for [[Reader.changed]].
+    priv start: Signal<str>
 }
 
 /// What a [[View.field]] shows.
@@ -20,11 +22,15 @@ pub struct FieldView {
 
 /// A field that starts with this text.
 pub fn Cx.field(mut cx: Cx, start: str) -> Field {
-    Field { text: cx.signal(start.clone()), error: cx.signal(""), fault: cx.signal(""), shown: cx.signal(false) }
+    Field { text: cx.signal(start.clone()), error: cx.signal(""), fault: cx.signal(""), shown: cx.signal(false), start: cx.signal(start.clone()) }
 }
 
 /// The text, in a binding or a `derive`.
 pub fn Reader.text(mut r: Reader, f: Field) -> str { r.get(f.text) }
+
+/// Has the person changed it since [[Cx.field]] or [[Cx.reset]]? For [[View.unsaved]]. After a save,
+/// call `cx.reset` with the text that was saved.
+pub fn Reader.changed(mut r: Reader, f: Field) -> bool { r.get(f.text) != r.get(f.start) }
 
 /// What `v.field` needs to know.
 pub fn Reader.field(mut r: Reader, f: Field) -> FieldView {
@@ -68,6 +74,7 @@ pub fn Cx.passes(mut cx: Cx, mut f: Field) -> bool {
 /// Put `text` in the field and show no error until the person has had another go.
 pub fn Cx.reset(mut cx: Cx, mut f: Field, text: str) {
     cx.set(mut f.text, text.clone())
+    cx.set(mut f.start, text.clone())
     cx.set(mut f.fault, "")
     cx.set(mut f.shown, false)
 }

@@ -91,6 +91,24 @@ try {
   await open("motion");
   await audit("motion");
 
+  await page.route("**/api/**", (r) => r.fulfill({ status: 200, contentType: "application/json", body: `[{"id":1,"name":"Tea","done":false}]` }));
+  await open("steady");
+  await page.getByText("Tea").waitFor();
+  await audit("tasks");
+  await page.getByRole("link", { name: "Report" }).click();
+  await page.getByLabel("Numbers").fill("x");
+  await button("Work out").click();
+  await button("Try again").waitFor();
+  await audit("a part that failed");
+  await page.getByRole("link", { name: "New task" }).click();
+  await page.getByLabel("Name").fill("Bread");
+  await page.getByRole("link", { name: "Report" }).click();
+  await page.getByRole("dialog", { name: "Leave without saving?" }).waitFor();
+  await audit("unsaved work");
+  await button("Leave").click();
+  await page.getByRole("heading", { name: "Report" }).waitFor();
+  await page.unroute("**/api/**");
+
   // A new page is read from its heading; the first page leaves the cursor alone.
   await open("pages");
   const at = () => page.evaluate(() => document.activeElement.textContent);

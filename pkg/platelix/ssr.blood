@@ -18,6 +18,8 @@ pub fn render_with<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ())
 /// A page a server has rendered, and what it is still waiting for.
 pub struct ServerPage {
     pub html: str
+    /// The `<title>` and what [[View.meta]] says, for the page's `<head>`. Put no other `<title>` there.
+    pub head: str
     /// The addresses the app asks for with GET as it starts, each once. What needs them shows its
     /// waiting state in `html`.
     pub needs: Vec<str>
@@ -32,10 +34,30 @@ pub fn render_page<S>(init: (mut Cx) -> S, data: str, view: (mut View<S>) -> ())
     let dom = Dom.new()
     dom.apply(v.frame().view_of())
     let needs: Vec<str> = []
+    let title = ""
+    let metas: Vec<DomMeta> = []
     for a in dom.asks {
         if a is .Fetch { method, url, .. } && method == "GET" && !needs.contains(url) { needs.push(url.clone()) }
+        if a is .Title { text } { title = text.clone() }
+        dom_meta(mut metas, a)
     }
-    ServerPage { html: dom_html(dom), needs: move needs }
+    ServerPage { html: dom_html(dom), head: head_html(title, metas), needs: move needs }
+}
+
+priv fn head_html(title: str, metas: Vec<DomMeta>) -> str {
+    let out = ""
+    if title.len() > 0 {
+        out.push("<title>")
+        ssr_escape(title, false, mut out)
+        out.push("</title>")
+    }
+    for m in metas {
+        out.push("<${m.tag}")
+        ssr_write_attr(m.by, m.name, mut out)
+        ssr_write_attr(m.to, m.value, mut out)
+        out.push(">")
+    }
+    out
 }
 
 /// Tells the browser which answers will follow, so that it waits for them and does not ask again.

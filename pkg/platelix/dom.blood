@@ -41,11 +41,24 @@ enum DomAsk {
     Timer { tag: str, ms: u32 }
     Focus { id: str }
     Title { text: str }
+    Meta { tag: str, by: str, name: str, to: str, value: str }
     Say { text: str }
     Listen { tag: str, url: str }
     Stop { tag: str }
     Upload { file: u32, tag: str, url: str, field: str }
     Route { hook: DomHook }
+}
+
+/// One tag of the page's head, from [[View.meta]].
+struct DomMeta { tag: str, by: str, name: str, to: str, value: str }
+
+/// Take in what `ask` says of the head, if anything. "" takes a tag away.
+fn dom_meta(mut all: Vec<DomMeta>, ask: DomAsk) {
+    if ask is .Meta { tag, by, name, to, value } {
+        let kept = all.filter { m => m.name != name }
+        all = move kept
+        if value.len() > 0 { all.push(DomMeta { tag: tag.clone(), by: by.clone(), name: name.clone(), to: to.clone(), value: value.clone() }) }
+    }
 }
 
 fn dom_node(kind: DomKind, move text: str) -> DomNode {
@@ -257,6 +270,13 @@ fn Dom.apply(mut d: Dom, b: [u8]) {
             }
             OP_FOCUS => d.asks.push(.Focus(dom_str(b, mut c))),
             OP_TITLE => d.asks.push(.Title(dom_str(b, mut c))),
+            OP_META => {
+                let tag = dom_str(b, mut c)
+                let by = dom_str(b, mut c)
+                let name = dom_str(b, mut c)
+                let to = dom_str(b, mut c)
+                d.asks.push(.Meta { tag: move tag, by: move by, name: move name, to: move to, value: dom_str(b, mut c) })
+            }
             OP_SAY => d.asks.push(.Say(dom_str(b, mut c))),
             OP_STOP => d.asks.push(.Stop(dom_str(b, mut c))),
             OP_STREAM => {

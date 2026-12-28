@@ -22,12 +22,11 @@ const refused = (tag, k, value) =>
  * Load a Platelix app and mount it inside `root`. If `root` already holds the server's HTML for
  * the same data, that HTML is taken over as it stands. `data` is what `init` reads; by default it
  * comes from the page's data script. `fadePages` cross-fades from one page of the app to the next.
+ * `stopped` is what to ask in the rare case that the app cannot go on without loading again.
  */
-export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "", fadePages = false } = {}) {
+export async function mount(root, source, { data = document.getElementById("platelix-data")?.textContent ?? "", fadePages = false, stopped = "This page has stopped working. Load it again?" } = {}) {
   const code = source instanceof Uint8Array ? source : await (await fetch(source)).arrayBuffer();
-  const { instance } = await WebAssembly.instantiate(code, {});
-  const x = instance.exports;
-  x.__wasm_call_ctors?.();
+  const { instance, module } = await WebAssembly.instantiate(code, {});
 
   let nodes = [undefined, root];
   const shared = new Set();   // event types listened for on the root
@@ -44,23 +43,45 @@ export async function mount(root, source, { data = document.getElementById("plat
     return p;
   };
 
-  // A trap leaves the app's state half changed, so it stops there and says why.
-  let stopped = false;
-  function run(call) {
-    if (stopped) return 0;
-    try { return call(); } catch (e) {
-      stopped = true;
-      if (!(e instanceof WebAssembly.RuntimeError)) throw e;
-      throw new Error("Platelix: the app stopped. If a view call sits inside an if or a for, use v.when or v.each; " +
-        "if a binding sits directly in a when or a row, put it inside an element.", { cause: e });
-    }
+  // Hand `text` to the app for one call. If the call fails, the instance is not used again.
+  let x, handle;
+  function give(text, call) {
+    const raw = encoder.encode(text), size = raw.length || 1, p = alloc(size);
+    new Uint8Array(x.memory.buffer, p, size).set(raw);
+    const got = call(p, raw.length);
+    x.blood_free(p, size);
+    return got;
   }
 
-  const given = encoder.encode(data), start = alloc(given.length || 1);
-  new Uint8Array(x.memory.buffer, start, given.length).set(given);
-  const handle = run(() => x.platelix_open(start, given.length));
-  if (!stopped) x.blood_free(start, given.length || 1);
-  if (!handle) throw new Error("Platelix: the app failed to start");
+  // An app that fails (a trap) leaves its memory half changed, and nothing may run on it again. So
+  // a new instance is brought to where the old one was before the event that failed. That is exact:
+  // an app has no imports, so the same events always give the same state. `saved` is a copy of the
+  // memory, and `since` the events after it. The page was not touched, as changes come at the end.
+  let since = [], weight = 0, saved, failures = 0, over = false;
+  const tell = ([scope, slot, text, status]) => give(text, (p, n) => x.platelix_event(handle, scope, slot, status, p, n));
+  function start(instance) {
+    x = instance.exports;
+    out = cap = 0;
+    x.__wasm_call_ctors?.();
+    if (saved) {
+      x.memory.grow((saved.length - x.memory.buffer.byteLength) / 65536);
+      new Uint8Array(x.memory.buffer).set(saved);
+    } else if (!(handle = give(data, x.platelix_open))) throw 0;
+    since.forEach(tell);
+  }
+  const broken = (what, cause) => new Error(`Platelix: the app ${what}. If a view call sits inside an if or a for, use v.when or v.each; ` +
+    "if a binding sits directly in a when or a row, put it inside an element.", { cause });
+  function recover(cause) {
+    failures++;
+    try { start(new WebAssembly.Instance(module, {})); } catch { over = true; }
+    // Copy the memory before the next event: failures come in rows, and this keeps each one cheap.
+    weight = Infinity;
+    // Seen in the console and by whatever collects errors, while the page goes on.
+    reportError(broken(over ? "stopped" : "failed, and the last event was undone", cause));
+    if (over) setTimeout(() => confirm(stopped) && location.reload());
+  }
+
+  try { start(instance); } catch (e) { throw broken("failed to start", e); }
 
   // What has to look at the page both before and after a change: long lists, to hold the reading
   // place, and lists whose rows slide.
@@ -125,7 +146,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   // events wait their turn and are dropped if their element has gone by then.
   function send(id, scope, slot, text, status = 0) {
     queue.push([id, nodes[id], scope, slot, text, status]);
-    if (busy || stopped) return;
+    if (busy || over) return;
     busy = true;
     try {
       while (queue.length) {
@@ -236,13 +257,36 @@ export async function mount(root, source, { data = document.getElementById("plat
   }
 
   const here = () => location.pathname + "\n" + location.search.slice(1);
-  const routed = () => { for (const r of [...routes]) send(r.id, r.scope, r.slot, here()); };
+  // Open the address in the app. If that fails, the app is still on the page before, so go back to
+  // its address. Answers whether it went well.
+  let opened, returning, sure = false;
+  function routed(to = routes) {
+    const before = failures;
+    for (const r of [...to]) send(r.id, r.scope, r.slot, here());
+    if (before === failures) { opened = [nth, step, location.href]; return true; }
+    if (!opened) return;
+    const by = opened[0] - nth;
+    [nth, step] = opened;
+    if (by) { returning = () => {}; history.go(by); } else history.replaceState(mark(), "", opened[2]);
+  }
+
+  // Work that is not saved: `v.unsaved` is a closed dialog, marked while there is some.
+  const unsaved = () => !over && root.querySelector("dialog[data-unsaved]");
+  function leave(then) {
+    const n = unsaved();
+    if (!n) return then();
+    n.returnValue = "";
+    n.onclose = () => { if (n.returnValue) then(); };
+    n.showModal();
+  }
+  addEventListener("beforeunload", (e) => { if (unsaved()) e.preventDefault(); });
 
   // Every step in the history has a number, and the place it was scrolled to is kept by that
   // number, so Back, Forward and a reload return to it.
   const PLACES = "platelix-places";
-  let places = {}, step = 0, aiming = 0;
+  let places = {}, step = 0, nth = 0, aiming = 0; // `nth` counts steps, to know how far Back went
   try { places = JSON.parse(sessionStorage.getItem(PLACES)) ?? {}; } catch {}
+  const mark = () => ({ platelix: step, nth });
   const newStep = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
   function keepPlace() {
     if (!routes.size) return;
@@ -253,7 +297,8 @@ export async function mount(root, source, { data = document.getElementById("plat
   function followHistory() {
     if (step) return;
     step = history.state?.platelix ?? newStep();
-    history.replaceState({ ...history.state, platelix: step }, "");
+    nth = history.state?.nth ?? 0;
+    history.replaceState({ ...history.state, ...mark() }, "");
     history.scrollRestoration = "manual";
     addEventListener("pagehide", keepPlace);
   }
@@ -314,6 +359,14 @@ export async function mount(root, source, { data = document.getElementById("plat
     spoken = setTimeout(() => { speaker.textContent = ""; }, 7000);
   }
 
+  // What search engines and link previews read. The server's own is found again and changed.
+  function describe(tag, by, key, to, value) {
+    const n = [...document.head.children].find((n) => n.getAttribute(by) === key) ?? document.createElement(tag);
+    n.setAttribute(by, key);
+    n.setAttribute(to, value);
+    if (value) document.head.append(n); else n.remove();
+  }
+
   const modals = new Map(); // id -> what had the cursor before it opened
   function openModal(id) {
     const n = nodes[id];
@@ -329,26 +382,34 @@ export async function mount(root, source, { data = document.getElementById("plat
     let to;
     try { to = new URL(address, location.href); } catch { console.warn("Platelix: not an address, so ignored"); return; }
     if (to.origin !== location.origin) { console.warn("Platelix: refused to leave the site from go()"); return; }
-    const focus = turned(), path = location.pathname;
-    if (replace) {
-      if (to.href !== location.href) history.replaceState({ platelix: step }, "", to);
-      queueMicrotask(() => turn(() => { routed(); focus(); }, path));
-      return;
-    }
-    keepPlace();
-    if (to.href !== location.href) {
-      step = newStep();
-      history.pushState({ platelix: step }, "", to);
-    }
-    queueMicrotask(() => turn(() => { routed(); aim(); focus(); }, path));
+    const move = () => {
+      const focus = turned(), path = location.pathname;
+      if (!replace) keepPlace();
+      if (to.href !== location.href) {
+        if (!replace) { step = newStep(); nth++; }
+        history[replace ? "replaceState" : "pushState"](mark(), "", to);
+      }
+      queueMicrotask(() => turn(() => { if (routed()) { if (!replace) aim(); focus(); } }, path));
+    };
+    if (replace || to.pathname === location.pathname) move(); else leave(move);
   }
   addEventListener("popstate", (e) => {
     if (!routes.size) return;
+    const to = e.state?.nth ?? nth + 1, by = to - nth, then = returning;
+    if (then) { returning = null; then(); return; }
+    // The browser has already moved, so go back first and ask then.
+    if (!sure && by && location.pathname !== lastPath && unsaved()) {
+      returning = () => leave(() => { sure = true; history.go(by); });
+      history.go(-by);
+      return;
+    }
+    sure = false;
     keepPlace();
     step = e.state?.platelix ?? newStep();
-    if (!e.state?.platelix) history.replaceState({ platelix: step }, "");
+    nth = to;
+    if (!e.state?.platelix) history.replaceState(mark(), "");
     const focus = turned(), place = places[step];
-    turn(() => { routed(); aim(place); focus(); }, lastPath);
+    turn(() => { if (routed()) { aim(place); focus(); } }, lastPath);
   });
   root.addEventListener("click", (e) => {
     const a = e.target.closest?.("a[data-platelix-link]");
@@ -358,16 +419,20 @@ export async function mount(root, source, { data = document.getElementById("plat
     go(a.href);
   });
 
-  function deliver(scope, slot, text, status) {
-    const raw = encoder.encode(text);
-    const p = alloc(raw.length || 1);
-    try {
-      new Uint8Array(x.memory.buffer, p, raw.length).set(raw);
-      const n = run(() => x.platelix_event(handle, scope, slot, status, p, raw.length));
-      if (n) draw();
-    } finally {
-      if (!stopped) x.blood_free(p, raw.length || 1);
+  function deliver(...event) {
+    if (over) return;
+    // Rarely, so that neither the copying nor the list of events costs much.
+    if (weight > 1e6) { saved = new Uint8Array(x.memory.buffer.slice()); since = []; weight = 0; }
+    let n;
+    try { n = tell(event); } catch (e) {
+      recover(e);
+      // For `v.on_crash`. Status 1 marks it, so that its own failure is not reported to itself.
+      if (event[3] !== 1) reply("!", "", 1);
+      return;
     }
+    since.push(event);
+    weight += event[2].length + 5000;
+    if (n) draw();
   }
 
   let names = [""];
@@ -621,7 +686,7 @@ export async function mount(root, source, { data = document.getElementById("plat
           followHistory();
           queueMicrotask(() => {
             if (nodes[r.id] !== node) return;
-            send(r.id, r.scope, r.slot, here());
+            routed([r]);
             if (first && (places[step] || location.hash)) aim(places[step]);
           });
           break;
@@ -641,6 +706,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         case 28: { const tag = str(); clearTimeout(timers.get(tag)); timers.delete(tag); stop(tag); break; }
         case 29: upload(u32(), str(), str(), str()); break;
         case 25: document.title = str(); break;
+        case 50: describe(str(), str(), str(), str(), str()); break;
         case 22: {
           const ms = u32(), tag = str();
           clearTimeout(timers.get(tag));

@@ -8,6 +8,8 @@ pub struct Cache<T> {
     priv all: Vec<Entry<T>>
     /// Changes when an address is first asked for, for parts that read it before that.
     priv known: Signal<u64>
+    /// How many changes [[Cx.attempt]] has sent.
+    priv sent: u64
 }
 
 struct Entry<T> {
@@ -15,13 +17,18 @@ struct Entry<T> {
     value: Signal<Option<T>>
     failed: Signal<bool>
     busy: Signal<bool>
+    /// Changes the server has not agreed to yet, and what the answer is without them.
+    tries: Signal<Vec<Try>>
+    base: Option<T>
+    /// Ask again once there are none.
+    again: bool
 }
 
 /// `name` ties the cache to its [[View.on_data]]. Give each cache its own.
 pub fn Cx.cache<T>(mut cx: Cx, name: str) -> Cache<T> {
     // The name and the address share a tag, with this between them.
     assert !name.contains(":")
-    Cache<T> { name: name.clone(), places: Map.new(), all: [], known: cx.signal(0) }
+    Cache<T> { name: name.clone(), places: Map.new(), all: [], known: cx.signal(0), sent: 0 }
 }
 
 /// Say that `url` is needed. Asks for it unless it is here or on its way. Call it from a
@@ -33,11 +40,13 @@ pub fn Cx.want<T>(mut cx: Cx, mut c: Cache<T>, url: str) {
 }
 
 /// Put an answer in without asking, such as one a server sent along with the page.
-pub fn Cx.put<T>(mut cx: Cx, mut c: Cache<T>, url: str, move value: T) {
+pub fn Cx.put<T: std.Clone>(mut cx: Cx, mut c: Cache<T>, url: str, move value: T) {
     let .Some(at) = c.places.lookup(url) else {
         cx.entry(mut c, url, .Some(move value), false)
         return
     }
+    // Changes from `cx.attempt` that are still open go on top of it at the next answer to one.
+    if c.all[at].tries.value.len() > 0 { c.all[at].base = .Some(value.clone()) }
     cx.fill(mut c.all[at], move value)
 }
 
@@ -55,6 +64,8 @@ pub fn Cx.data<T, R>(_cx: Cx, c: Cache<T>, url: str, move missing: R, f: T -> R)
 }
 
 /// Change an answer that is here, such as adding what was just saved. Nothing is sent.
+/// While a change from [[Cx.attempt]] is open, `f` runs twice: on what shows, and on what is left
+/// if that change is refused.
 pub fn Cx.edit_data<T: std.Storable>(mut cx: Cx, mut c: Cache<T>, url: str, f: (mut T) -> ()) {
     let .Some(at) = c.places.lookup(url) else { return }
     let old = std.mem.replace(mut c.all[at].value.value, .None)
@@ -67,6 +78,15 @@ pub fn Cx.edit_data<T: std.Storable>(mut cx: Cx, mut c: Cache<T>, url: str, f: (
         }
         .None => {}
     }
+    let under = std.mem.replace(mut c.all[at].base, .None)
+    match move under {
+        .Some(x) => {
+            let next = move x
+            f(mut next)
+            c.all[at].base = .Some(move next)
+        }
+        .None => {}
+    }
 }
 
 /// Ask again for every address here that starts with `prefix`, after a save, say. What is
@@ -76,7 +96,8 @@ pub fn Cx.refresh<T>(mut cx: Cx, mut c: Cache<T>, prefix: str) {
         if !c.all[i].url.starts_with(prefix) { continue }
         cx.set(mut c.all[i].busy, true)
         cx.set(mut c.all[i].failed, false)
-        cx.ask(c, c.all[i].url)
+        // With changes still open, an answer could be from before or after them.
+        if c.all[i].tries.value.len() > 0 { c.all[i].again = true } else { cx.ask(c, c.all[i].url) }
     }
 }
 
@@ -85,6 +106,8 @@ pub fn Cx.received<T>(mut cx: Cx, mut c: Cache<T>, decode: (move str) -> Option<
     let whole = cx.input()
     let cut = whole.find("\n") ?? whole.len()
     let .Some(at) = c.places.lookup(whole[..cut]) else { return }
+    // It was on its way when a change was made. It is asked for again after that.
+    if c.all[at].tries.value.len() > 0 { return }
     let body: str = whole[std.num.min(cut + 1, whole.len())..].clone()
     let got: Option<T> = if cx.ok() { decode(move body) } else { .None }
     match move got {
@@ -143,7 +166,7 @@ fn Cx.entry<T>(mut cx: Cx, mut c: Cache<T>, url: str, move value: Option<T>, bus
     // A line break would end the address early in the answer.
     assert !url.contains("\n")
     c.places.insert(url.clone(), c.all.len())
-    c.all.push(Entry<T> { url: url.clone(), value: cx.signal(move value), failed: cx.signal(false), busy: cx.signal(busy) })
+    c.all.push(Entry<T> { url: url.clone(), value: cx.signal(move value), failed: cx.signal(false), busy: cx.signal(busy), tries: cx.signal([]), base: .None, again: false })
     cx.update(mut c.known) { n => n += 1 }
 }
 

@@ -1,0 +1,218 @@
+namespace steady
+
+const SITE: str = "https://tasks.example"
+const TASKS: str = "/api/tasks"
+
+@derive(Eq, std.Json)
+pub struct Task {
+    pub id: u64
+    pub name: str
+    pub done: bool
+}
+
+/// What is sent to change a task.
+@derive(std.Json)
+struct Change {
+    name: str
+    done: bool
+}
+
+pub struct State {
+    pub at: platelix.Route
+    pub tasks: platelix.Cache<Vec<Task>>
+    pub added: u64
+    pub name: platelix.Field
+    pub form: platelix.Form
+    pub numbers: platelix.Signal<str>
+    pub average: platelix.Signal<u64>
+    pub trouble: platelix.Signal<str>
+    pub toasts: platelix.Toasts
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State {
+        at: cx.route("/"), tasks: cx.cache("tasks"), added: 0,
+        name: cx.field(""), form: cx.form(),
+        numbers: cx.signal(""), average: cx.signal(0), trouble: cx.signal(""), toasts: cx.toasts(),
+    }
+}
+
+/// Does to the list what the server will do with the same request.
+fn changed(mut all: Vec<Task>, sent: platelix.Request) {
+    let id = id_in(sent.url)
+    if sent.method == "DELETE" {
+        let kept = all.filter { t => t.id != id }
+        all = move kept
+        return
+    }
+    let .Some(to) = (try std.json.decode<Change>(sent.body)).ok() else { return }
+    for t in mut all {
+        if t.id == id {
+            t.name = to.name.clone()
+            t.done = to.done
+            return
+        }
+    }
+    all.push(Task { id: id, name: to.name.clone(), done: to.done })
+}
+
+fn id_in(url: str) -> u64 {
+    let parts = platelix.match_path("/api/tasks/:id", url) ?? []
+    if parts.is_empty() { 0 } else { std.num.parse_u64(parts[0]) ?? 0 }
+}
+
+fn send(mut s: State, mut cx: platelix.Cx, method: str, id: u64, name: str, done: bool) {
+    cx.attempt(mut s.tasks, TASKS, method, "$TASKS/$id", std.json.encode(Change { name: name.clone(), done: done }), changed)
+}
+
+fn answered(mut s: State, mut cx: platelix.Cx) {
+    let .Some(sent) = cx.attempted(mut s.tasks, changed) else { return }
+    if cx.ok() { return }
+    let what = if sent.method == "DELETE" { "remove that task" } else { "save that change" }
+    cx.toast(mut s.toasts, "Could not $what. It is as it was.")
+}
+
+fn find(s: State, mut r: platelix.Reader, id: u64) -> Task {
+    r.data(s.tasks, TASKS, Task { id: 0, name: "", done: false }) { all =>
+        for t in all { if t.id == id { return t.clone() } }
+        Task { id: 0, name: "", done: false }
+    }
+}
+
+fn title(s: State, mut r: platelix.Reader) -> str {
+    if r.at(s.at, "/new").is_some() { "New task" } else if r.at(s.at, "/report").is_some() { "Report" } else { "Tasks" }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx =>
+            // Text that was left behind on purpose does not come back.
+            if cx.input() == "/new" { cx.reset(mut s.name, "") }
+            cx.arrive(mut s.at)
+        }
+        v.on_data("tasks") { s, cx => cx.received(mut s.tasks) { move t => (try std.json.decode<Vec<Task>>(t)).ok() } }
+        v.on_attempt("tasks") { s, cx => answered(mut s, mut cx) }
+        v.on_crash { s, cx => cx.toast(mut s.toasts, "That did not work. Nothing has changed.") }
+        v.derive { s, _, cx => cx.want(mut s.tasks, TASKS) }
+
+        v.title { s, r => title(s, mut r) }
+        v.meta("og:title") { s, r => title(s, mut r) }
+        v.meta("description") { s, r => if r.at(s.at, "/").is_some() { "What is left to do." } else { "" } }
+        v.meta("canonical") { s, r => "$SITE${path(s, mut r)}" }
+
+        v.nav { v =>
+            v.link("/") { v => v.text("All tasks") }
+            v.link("/new") { v => v.text("New task") }
+            v.link("/report") { v => v.text("Report") }
+            v.link("/broken") { v => v.text("Broken page") }
+        }
+        v.page({ s, r => r.at(s.at, "/") }) { v => list(mut v) }
+        v.page({ s, r => r.at(s.at, "/new") }) { v => new_task(mut v) }
+        v.page({ s, r => r.at(s.at, "/report") }) { v => report(mut v) }
+        v.page({ s, r => r.at(s.at, "/broken") }) { v =>
+            v.h1 { v => v.text("Broken") }
+            // A mistake in the program: there is no first item.
+            v.p { v => v.show { _, _ => none()[0].clone() } }
+        }
+        v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toasts) }
+    }
+}
+
+fn none() -> Vec<str> { [] }
+
+fn path(s: State, mut r: platelix.Reader) -> str {
+    for p in ["/new", "/report"] { if r.at(s.at, p).is_some() { return p.clone() } }
+    "/"
+}
+
+fn list(mut v: platelix.View<State>) {
+    v.h1 { v => v.text("Tasks") }
+    v.guard("Try again",
+        { s, r => if r.failed(s.tasks, TASKS) { "Could not load the tasks." } else { "" } },
+        { s, cx => cx.refresh(mut s.tasks, TASKS) },
+    ) { v =>
+        v.ul { v =>
+            v.each({ s, r => r.data(s.tasks, TASKS, [], { all => [t.id for t in all] }) }) { v, id =>
+                v.li { v =>
+                    v.label { v =>
+                        v.input { v =>
+                            v.attr("type", "checkbox")
+                            v.flag("checked") { s, r => find(s, mut r, id).done }
+                            v.on_change { s, cx =>
+                                let name = cx.data(s.tasks, TASKS, "") { all => name_of(all, id) }
+                                send(mut s, mut cx, "PUT", id, name, cx.input() == "true")
+                            }
+                        }
+                        v.show { s, r => find(s, mut r, id).name }
+                    }
+                    v.button { v =>
+                        v.on_click { s, cx => send(mut s, mut cx, "DELETE", id, "", false) }
+                        v.text("Remove")
+                    }
+                }
+            }
+        }
+    }
+    v.p { v => v.show { s, r => if r.saving(s.tasks, TASKS) { "Saving" } else { "Saved" } } }
+}
+
+fn name_of(all: Vec<Task>, id: u64) -> str {
+    for t in all { if t.id == id { return t.name.clone() } }
+    ""
+}
+
+fn new_task(mut v: platelix.View<State>) {
+    v.h1 { v => v.text("New task") }
+    v.unsaved("Leave without saving?", "Stay", "Leave") { s, r => r.changed(s.name) }
+    v.form { v =>
+        v.attr("novalidate", "")
+        v.on_submit { s, cx =>
+            let name = cx.text(s.name)
+            // The app picks the id, so that the task keeps it when the server agrees.
+            s.added += 1
+            send(mut s, mut cx, "PUT", 1000 + s.added, name, false)
+            cx.reset(mut s.name, "")
+            cx.go("/")
+        }
+        v.field("Name", { s, r => r.field(s.name) }, { s, cx => cx.enter(mut s.name) }) { _ => {} }
+        v.button { v => v.text("Add") }
+    }
+}
+
+/// Works out an average, and says so when it cannot.
+fn work_out(mut s: State, mut cx: platelix.Cx) {
+    let sum: u64 = 0
+    let n: u64 = 0
+    for word in cx.peek(s.numbers).split(" ") {
+        if word.is_empty() { continue }
+        let .Some(x) = (try std.num.parse_u64(word)).ok() else {
+            cx.set(mut s.trouble, "\"$word\" is not a number.")
+            return
+        }
+        sum += x
+        n += 1
+    }
+    // With no numbers this divides by zero, which stops a WebAssembly program where it stands.
+    cx.set(mut s.average, sum / n)
+}
+
+fn report(mut v: platelix.View<State>) {
+    v.h1 { v => v.text("Report") }
+    v.label { v =>
+        v.text("Numbers")
+        v.input { v =>
+            v.value { s, r => r.get(s.numbers) }
+            v.on_input { s, cx => cx.set(mut s.numbers, cx.input()) }
+        }
+    }
+    v.button { v =>
+        v.on_click { s, cx => work_out(mut s, mut cx) }
+        v.text("Work out")
+    }
+    v.guard("Try again", { s, r => r.get(s.trouble) }, { s, cx =>
+        cx.set(mut s.trouble, "")
+        work_out(mut s, mut cx)
+    }) { v =>
+        v.p { v => v.show { s, r => "Average: ${r.get(s.average)}" } }
+    }
+}

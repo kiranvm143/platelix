@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tasks</title>
+<link rel="stylesheet" href="/css/kit.css">
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; margin: 0; background: #f7f4ef; color: #23201c; }
+  main { max-width: 32rem; margin: 12vh auto; padding: 0 1.25rem; }
+  h1 { font-size: 2rem; margin: 0 0 1rem; }
+  nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
+  a { color: #a3172a; }
+  a[aria-current=page] { font-weight: 700; text-decoration: none; }
+  input { padding: .6rem .75rem; font: inherit; border: 1px solid #8d857a; border-radius: 6px; }
+  button { font: inherit; padding: .6rem 1rem; border: 0; border-radius: 6px; background: #a3172a; color: #fff; cursor: pointer; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; gap: .75rem; align-items: center; padding: .35rem 0; border-bottom: 1px solid #e0dad0; }
+  li label { flex: 1; overflow-wrap: anywhere; }
+  .field { display: grid; gap: .25rem; margin-bottom: 1rem; }
+  .guard { padding: 1rem; border: 1px solid #a3172a; border-radius: 6px; }
+  .guard p { margin-top: 0; }
+  .dialog { border: 0; border-radius: 8px; padding: 1.5rem; }
+  .dialog form { display: flex; gap: .75rem; }
+</style>
+<div id="app"></div>
+<script type="module">
+  import { mount } from "/js/platelix.js";
+  await mount(document.getElementById("app"), "/dist/steady.wasm");
+</script>
+</html>
