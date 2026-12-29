@@ -1,0 +1,249 @@
+namespace platelix
+
+// More ready-made parts: what opens over the page or folds, and ways through many pages or
+// pictures. `css/kit.css` draws them, and an app that does not use them does not carry them.
+
+// --- over the page ---
+
+/// A dialog that comes in from the side, for filters, a menu or details. Everything about
+/// [[View.dialog]] holds here too; put `v.on_dismiss` in the body.
+pub fn View.drawer<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool, body: (mut View<S>) -> ()) { v.over_page("dialog kit-drawer", "", title, open, body) }
+
+/// A question that must be answered before something is done that cannot be undone. `yes` and `no` are
+/// the words on the buttons: say what happens, such as "Delete" and "Keep it".
+///
+/// `v.confirm("Delete this list?", "Its 12 tasks go too.", "Delete", "Keep it", { s, r => r.get(s.asking) }) { s, cx => cx.set(mut s.asking, false); if cx.agreed() { ... } }`
+///
+/// The cursor starts on `no`, and the Escape key means `no`.
+pub fn View.confirm<S>(mut v: View<S>, title: str, text: str, yes: str, no: str, open: (S, mut Reader) -> bool, answer: (mut S, mut Cx) -> ()) {
+    v.kept.push(text.clone())
+    v.kept.push(no.clone())
+    v.kept.push(yes.clone())
+    v.over_page("dialog", "alertdialog", title, open) { v => v.confirm_body(answer) }
+    for _ in 0..3 { let _ = v.kept.pop() ?? "" }
+}
+
+/// The dialog's own title is last in `kept` here.
+priv fn View.confirm_body<S>(mut v: View<S>, answer: (mut S, mut Cx) -> ()) {
+    let n = v.kept.len()
+    let building = v.mode is .Build
+    let word = [if building { v.kept[n - i].clone() } else { "" } for i in 2u64..5]
+    v.on("cancel", answer)
+    let above = v.open_el("p")
+    v.text(word[2])
+    v.close_el(above)
+    let line = v.open_el("div")
+    v.attr("class", "kit-buttons")
+    v.on("click") { s, cx => if cx.input.len() > 0 { answer(mut s, mut cx) } }
+    v.answer_button("no", "", word[1])
+    v.answer_button("yes", "kit-danger", word[0])
+    v.close_el(line)
+}
+
+priv fn View.answer_button<S>(mut v: View<S>, value: str, class: str, label: str) {
+    let button = v.open_el("button")
+    v.attr("type", "button")
+    if class.len() > 0 { v.attr("class", class) }
+    v.attr("data-value", value)
+    v.text(label)
+    v.close_el(button)
+}
+
+/// In the handler of a [[View.confirm]]: did the person say yes?
+pub fn Cx.agreed(cx: Cx) -> bool { cx.input == "yes" }
+
+/// A few words that show beside this element while the pointer or the cursor is on it. Call it inside a
+/// button, a link or a field's wrapper, after its attributes: `v.button { v => v.attr("aria-label", "Copy"); v.tooltip("Copies the link"); v.text("⧉") }`
+///
+/// Screen readers read it as a description. On a phone it is easily missed, so what people must know
+/// belongs on the page.
+pub fn View.tooltip<S>(mut v: View<S>, text: str) {
+    let id = v.fresh_id("tip")
+    v.attr("data-tip", "")
+    v.attr("aria-describedby", id)
+    for event in ["mouseenter", "focusin"] { v.on_part(event, 1, id, []) { _, cx => cx.show_popover(cx.whose.clone()) } }
+    for event in ["mouseleave", "focusout"] { v.on_part(event, 1, id, []) { _, cx => cx.hide_popover(cx.whose.clone()) } }
+    v.on_part("keydown", 1, id, []) { _, cx => if cx.input == "Escape" { cx.hide_popover(cx.whose.clone()) } }
+    let tip = v.open_el("span")
+    v.attr("id", id)
+    v.attr("class", "kit-tip")
+    v.attr("role", "tooltip")
+    v.attr("popover", "manual")
+    v.text(text)
+    v.close_el(tip)
+}
+
+/// One line of an accordion: [[View.disclosure]], where opening one closes the others with the same
+/// `group`. Put them in an element with the class `kit-folds`. The browser does the rest.
+pub fn View.fold<S>(mut v: View<S>, group: str, label: str, body: (mut View<S>) -> ()) {
+    let outer = v.open_el("details")
+    v.attr("name", group)
+    let line = v.open_el("summary")
+    v.text(label)
+    v.close_el(line)
+    body(mut v)
+    v.close_el(outer)
+}
+
+// --- how far ---
+
+/// How far something has got, in percent, or `.None` while nobody can say.
+///
+/// `v.progress_bar("Sending photo.jpg") { s, r => .Some(r.get(s.sent)) }`
+pub fn View.progress_bar<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> Option<u64>) {
+    let id = if v.mode is .Build { v.fresh_id("progress") } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "field")
+    let above = v.open_el("label")
+    v.attr("for", id)
+    v.text(label)
+    v.close_el(above)
+    let above = v.open_el("progress")
+    v.attr("id", id)
+    v.attr("max", "100")
+    v.bind_opt("value") { s, r => match read(s, mut r) { .Some(n) => .Some("$n"), .None => .None } }
+    v.close_el(above)
+    v.close_el(outer)
+}
+
+// --- many pages ---
+
+/// Where a [[View.pagination]] is.
+pub struct Paging {
+    /// The page that shows, from 1.
+    pub page: u64
+    pub pages: u64
+    /// The words for one back and one on.
+    pub earlier: str
+    pub later: str
+}
+
+/// With the English words "Previous" and "Next".
+pub fn Paging.new(page: u64, pages: u64) -> Paging { Paging { page: page, pages: pages, earlier: "Previous", later: "Next" } }
+
+/// Buttons for the pages of a long list: the first, the last, and those around the one that shows.
+///
+/// `v.pagination("Orders", { s, r => platelix.Paging.new(r.get(s.page), 12) }) { s, cx => cx.set(mut s.page, cx.number().to_u64()) }`
+///
+/// To keep the page in the address, read it with `r.query` and use `cx.set_query` in the handler.
+pub fn View.pagination<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> Paging, go: (mut S, mut Cx) -> ()) {
+    let outer = v.open_el("nav")
+    v.attr("class", "kit-pages")
+    v.attr("aria-label", label)
+    v.on("click") { s, cx => if cx.input.len() > 0 { go(mut s, mut cx) } }
+    v.page_step(false, read)
+    let list = v.open_el("ol")
+    v.want { s, r =>
+        let p = read(s, mut r)
+        pages_shown(p.page, p.pages)
+    }
+    v.rows { v, n =>
+        let up = v.open_el("li")
+        if n >= GAP { v.text("…") } else {
+            let button = v.open_el("button")
+            v.attr("type", "button")
+            v.attr("data-value", "$n")
+            v.bind_opt("aria-current") { s, r => if read(s, mut r).page == n { .Some("page") } else { .None } }
+            v.text("$n")
+            v.close_el(button)
+        }
+        v.close_el(up)
+    }
+    v.close_el(list)
+    v.page_step(true, read)
+    v.close_el(outer)
+}
+
+/// A button to the page before or after. It stays where it is at the ends, so the cursor is not lost.
+priv fn View.page_step<S>(mut v: View<S>, on: bool, read: (S, mut Reader) -> Paging) {
+    let button = v.open_el("button")
+    v.attr("type", "button")
+    v.bind_opt("aria-disabled") { s, r => if read(s, mut r).beside(on) == 0 { .Some("true") } else { .None } }
+    v.bind("data-value") { s, r =>
+        let n = read(s, mut r).beside(on)
+        if n == 0 { "" } else { "$n" }
+    }
+    v.show { s, r =>
+        let p = read(s, mut r)
+        if on { p.later } else { p.earlier }
+    }
+    v.close_el(button)
+}
+
+/// The page one on or one back, or 0 if there is none.
+priv fn Paging.beside(p: Paging, on: bool) -> u64 {
+    if on { if p.page < p.pages { p.page + 1 } else { 0 } } else if p.page > 1 { p.page - 1 } else { 0 }
+}
+
+/// Keys from here on stand for pages that are left out.
+const GAP: u64 = 1_000_000_000_000
+
+/// At most seven places, so the buttons do not jump about: the first and last page, the one in use
+/// with its neighbours, and a gap where more than one is left out.
+priv fn pages_shown(page: u64, pages: u64) -> Vec<u64> {
+    if pages <= 7 { return [i + 1 for i in 0..pages] }
+    let from: u64 = if page <= 4 { 2 } else if page + 3 >= pages { pages - 4 } else { page - 1 }
+    let to: u64 = if page <= 4 { 5 } else if page + 3 >= pages { pages - 1 } else { page + 1 }
+    let out: Vec<u64> = [1]
+    if from > 2 { out.push(GAP) }
+    for i in from..to + 1 { out.push(i) }
+    if to < pages - 1 { out.push(GAP + 1) }
+    out.push(pages)
+    out
+}
+
+// --- pictures side by side ---
+
+/// `count` slides in a row that a finger, a wheel or the arrow keys move, and a dot for each. It never
+/// moves by itself.
+///
+/// `v.carousel("Photos", 3, { s, r => r.get(s.slide) }, { s, cx => cx.slide(mut s.slide) }) { v, i => v.img { v => ... } }`
+///
+/// `s.slide` is a `Signal<u64>` that starts at 1, and `i` counts from 1.
+pub fn View.carousel<S>(mut v: View<S>, label: str, count: u64, read: (S, mut Reader) -> u64, act: (mut S, mut Cx) -> (), slide: (mut View<S>, u64) -> ()) {
+    let id = v.fresh_id("slides")
+    let outer = v.open_el("section")
+    v.attr("class", "kit-carousel")
+    v.attr("aria-label", label)
+    let track = v.open_el("div")
+    v.attr("class", "kit-slides")
+    v.attr("tabindex", "0")
+    v.attr("role", "group")
+    v.attr("aria-label", label)
+    v.on_part("+scroll", count.to_u32(), "", [], act)
+    for i in 0..count {
+        let one = v.open_el("div")
+        v.attr("id", "$id-${i + 1}")
+        v.attr("role", "group")
+        v.attr("aria-label", "${i + 1} / $count")
+        slide(mut v, i + 1)
+        v.close_el(one)
+    }
+    v.close_el(track)
+    let dots = v.open_el("div")
+    v.attr("class", "kit-dots")
+    v.on_part("click", 0, id, [], act)
+    for i in 0..count {
+        let button = v.open_el("button")
+        v.attr("type", "button")
+        v.attr("data-value", "${i + 1}")
+        v.attr("aria-label", "${i + 1} / $count")
+        v.bind_opt("aria-current") { s, r => if read(s, mut r) == i + 1 { .Some("true") } else { .None } }
+        v.close_el(button)
+    }
+    v.close_el(dots)
+    v.close_el(outer)
+}
+
+/// The handler of a [[View.carousel]].
+pub fn Cx.slide(mut cx: Cx, mut at: Signal<u64>) {
+    if cx.part == 0 {
+        if cx.input.len() > 0 { cx.do_in_browser("scroll", "", "${cx.whose}-${cx.input}", "near", "") }
+        return
+    }
+    let to = cx.scrolled_to()
+    let one = to.width / cx.part.to_i64()
+    // From right to left the browser counts below nought.
+    let x = if to.x < 0 { 0 - to.x } else { to.x }
+    if one > 0 { cx.set(mut at, ((x + one / 2) / one).to_u64() + 1) }
+}

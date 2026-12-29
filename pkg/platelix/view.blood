@@ -213,13 +213,7 @@ priv fn View.send_commands<S>(mut v: View<S>) {
     let all = std.mem.take(mut v.cx.commands)
     for c in all {
         match c {
-            .Fetch { tag, method, url, body } => {
-                v.ops.op(OP_FETCH)
-                v.ops.str(tag)
-                v.ops.str(method)
-                v.ops.str(url)
-                v.ops.str(body)
-            }
+            .Fetch { tag, method, url, body, headers } => v.ops.fetch(tag, method, url, body, headers),
             .Go { path, replace } => {
                 v.ops.op(if replace { OP_REPLACE } else { OP_GO })
                 v.ops.str(path)

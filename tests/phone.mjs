@@ -11,7 +11,7 @@ const phone = { viewport: { width: 360, height: 640 }, deviceScaleFactor: 2, has
 const wrong = [];
 let seen = 0;
 try {
-  for (const app of ["todo", "shop", "signup", "pages", "ranking", "kit", "log", "motion", "files", "connect", "steady", "languages", "draw", "board", "office", "offline"]) {
+  for (const app of ["todo", "shop", "signup", "pages", "ranking", "kit", "gallery", "log", "motion", "files", "connect", "steady", "languages", "draw", "board", "office", "offline"]) {
     const server = await serve(app), context = await browser.newContext(phone), page = await context.newPage();
     try {
       await page.goto(`http://127.0.0.1:${server.address().port}/`);

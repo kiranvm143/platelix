@@ -1,0 +1,77 @@
+namespace gallery
+
+test "a checkbox, a switch and segments" {
+    let p = platelix.Page.open(init, app, "/")
+    assert p.ticked("Send me news") && p.ticked("Notifications")
+    p.press("Notifications")
+    p.press("Send me news")
+    assert !p.ticked("Send me news") && !p.ticked("Notifications")
+    p.press("Month")
+    assert p.ticked("Month") && !p.ticked("Week")
+}
+
+test "numbers stay between the least and the most" {
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("Volume", "65")
+    p.expect("65")
+    p.fill("Seats", "50")
+    p.focus("Email")
+    assert p.value("Seats") == "8"
+    p.fill("Seats", "")
+    p.focus("Email")
+    assert p.value("Seats") == "1"
+}
+
+test "chips are added and taken away" {
+    let p = platelix.Page.open(init, app, "/")
+    p.fill("Tags", "hot, tea,  , co")
+    // Nothing twice, nothing empty, and the rest stays in the field.
+    assert p.value("Tags") == "co" && p.has("Remove: hot") && p.has("Remove: tea")
+    p.key("Backspace")
+    assert p.has("Remove: hot")
+    p.key("Enter")
+    assert p.has("Remove: co") && p.value("Tags") == ""
+    p.key("Backspace")
+    assert !p.has("Remove: co")
+    p.press("Remove: tea")
+    assert !p.has("Remove: tea") && p.focused() == "Tags"
+}
+
+test "a question is answered, or not" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Delete the list")
+    p.expect("Its 12 tasks go too.")
+    p.key("Escape")
+    p.expect_gone("Its 12 tasks go too.")
+    p.press("Delete the list")
+    p.press("Keep it")
+    p.expect_gone("Its 12 tasks go too.")
+    assert p.said().is_empty()
+    p.press("Delete the list")
+    p.press("Delete")
+    assert p.said() == ["Deleted"]
+    p.press("Open the basket")
+    p.expect("Assam tea, 2 packets")
+    p.press("Close")
+    p.expect_gone("Assam tea, 2 packets")
+}
+
+test "the buttons for pages" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("7")
+    assert p.has("6") && p.has("8") && !p.has("5")
+    p.press("1")
+    assert p.has("5") && !p.has("6")
+    p.press("Previous")
+    p.press("Next")
+    assert p.html().contains("aria-current=\"page\" data-value=\"2\"") || p.html().contains("data-value=\"2\" aria-current=\"page\"")
+}
+
+test "a tooltip and files" {
+    let p = platelix.Page.open(init, app, "/")
+    p.focus("Copy")
+    p.focus("Email")
+    assert p.did()[0].starts_with("popover tip-") && p.did()[0].ends_with(" show") && p.did()[1].ends_with(" hide")
+    p.choose_file("Photos", "tea.png", 100, "image/png")
+    p.expect("tea.png")
+}

@@ -1,0 +1,30 @@
+namespace market_server
+
+// The functions `js/platelix-server.js` calls for a handler. Only the name `handle` matters to it.
+
+@export("platelix_web")
+pub fn platelix_web(request: [u8]) -> u64 { std.hot.box_new<std.bytes.Bytes>(platelix.web_call(request, handle)) }
+
+@export("platelix_length")
+pub fn platelix_length(at: u64) -> u32 {
+    let .Some(b) = std.hot.try_box_take<std.bytes.Bytes>(at) else { return 0 }
+    let n = b.len().to_u32()
+    let _ = std.hot.try_box_put<std.bytes.Bytes>(at, move b)
+    n
+}
+
+@export("platelix_said")
+pub fn platelix_said(at: u64, mut out: [u8]) -> u32 {
+    let .Some(b) = std.hot.try_box_take<std.bytes.Bytes>(at) else { return 0 }
+    let n = b.len()
+    if n <= out.len() { let _ = std.slice.copy_bytes(mut out, b.view_of()) }
+    let _ = std.hot.try_box_put<std.bytes.Bytes>(at, move b)
+    n.to_u32()
+}
+
+/// It has been read.
+@export("platelix_done")
+pub fn platelix_done(at: u64) { let _ = std.hot.try_box_drop<std.bytes.Bytes>(at) }
+
+@export("platelix_root")
+pub fn root() -> u32 { 1 }

@@ -1,0 +1,10 @@
+/// Handlers that try to have something kept that must not be, for tests/kept.mjs.
+Package {
+    name: "kept_server"
+    src: "."
+    entry: "kept_server.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

@@ -276,6 +276,28 @@ In a test, `p.pass_time(60)` lets a minute pass and `p.reconnect(60)` brings the
 
 Without `keep_fresh`, the cache keeps everything until the page is closed.
 
+### The next page at once
+
+A page that loads its data shows "Loading" first. To have the data there when the page opens, fetch it when a click seems near. Say on the link what the page will need:
+
+```blood
+v.link("/item/3") { v =>
+    v.before_click { s, soon => soon.want(s.items, "/api/items/3") }
+    v.text("Tumbler")
+}
+```
+
+It runs when the pointer rests on the link, when a finger comes down on it, or when the cursor gets to it with the Tab key. It works on a button too, and on several addresses: write a line for each.
+
+- The page itself stays as it was, with its own `cx.want` for the same address. It takes the answer that is there or on its way, so your server is asked once.
+- It can only fetch. `soon` has no way to send a change, and `s` can be read but not changed.
+- What the cache has already is not fetched, unless `keep_fresh` says that it is too old.
+- An answer that nobody uses is thrown away after 30 seconds. So is every one when the app sends a change, or when a header set with `cx.header` has changed since.
+- Nothing is fetched early for people whose browser is set to save data.
+- For a page that asks with `cx.fetch`, write `soon.fetch(address)`.
+
+It makes requests for some pages that are never opened, so use it where the server can take that. In a test, `p.point_at("Tumbler")` rests the pointer on the link, and `p.early()` lists what was fetched. `examples/teas` has all of this.
+
 **One request, without a cache:**
 
 ```blood
@@ -324,6 +346,28 @@ The build joins these files into `/app.css`, which `index.html` loads. Names sta
 
 The check reads names where they are written: `v.attr("class", "card wide")`, or a choice such as `if on { "open" } else { "" }`. In `"kind-${kind}"` it checks that some class starts so. A name that comes from elsewhere is not checked, but its text counts as used if it is in the file. When something other than CSS needs a class, put `// platelix: class` on the line above.
 
+### Light or dark
+
+A new app follows the person's system. To let them choose, call `cx.choose_theme` from a button:
+
+```blood
+v.on_saved("platelix-theme") { s, cx =>
+    cx.set(mut s.theme, cx.saved() ?? "")
+    cx.choose_theme(cx.saved() ?? "")       // also when another tab changes it
+}
+v.button { v =>
+    v.on_click { s, cx =>
+        cx.choose_theme("dark")             // or "light", or "" to follow the system again
+        cx.set(mut s.theme, "dark")
+    }
+    v.text("Dark")
+}
+```
+
+It is remembered for the next visit. It sets `color-scheme` and `data-theme` on `<html>`, so write your colours with `light-dark()`, as `public/style.css` does. A media query does not follow it.
+
+**No flash.** When an app uses `cx.choose_theme` or `v.theme_button`, `platelix build` puts a short script in the head of its pages, and allows it in the content policy. It sets the choice before the page is drawn, so a dark page does not start out white. `platelix dev` leaves it out, so there you can see a flash. If your server makes the pages, put `platelix.theme_script()` in the head, before the style sheets, and add `platelix.theme_policy()` to `script-src` in your content policy.
+
 ## Testing without a browser
 
 A test uses your app the way a person does, by the names they see. No browser opens, so tests are quick.
@@ -346,6 +390,7 @@ test "a click counts" {
 | `p.key("Escape")`, `p.focus("Email")`, `p.leave()` | Press a key, or come to or leave a field |
 | `p.visit("/about")`, `p.back()`, `p.forward()` | Go to an address |
 | `p.answer("/api/items", 200, json)` | Answer a request, as the server would. `p.waiting()` lists the requests that wait for one |
+| `p.point_at("Tea")` | Rest the pointer on a link with `v.before_click`. `p.early()` lists what is fetched |
 | `p.wait(2000)` | Let time pass for `cx.after` |
 
 | To look | |
@@ -500,11 +545,20 @@ Each copy keeps its state while it stays on the page, even when its row moves. I
 
 ## Ready-made components
 
-Platelix comes with a menu, a combobox (a field with suggestions), tabs, headings that sort, toasts (short messages), a date picker, a tree and a grid. They work with the keyboard, and follow the [ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/), the usual rules for such parts. For dialogs, see [Accessibility](#accessibility).
+Platelix comes with a kit of parts that look alike, in light and dark, on a phone, and from right to left. They work with the keyboard and follow the [ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/), the usual rules for such parts. `examples/gallery` shows every one, with its code.
 
-An app carries only the ones it uses. New projects have `public/kit.css` for their looks: change the values at its top, or replace the file.
+An app carries only the code of those it uses. New projects have `public/kit.css` for their looks: change the values at its top, or replace the file.
 
-Each one takes a closure that reads its state, and a handler that passes on what the person did:
+There are three kinds:
+
+- **A class on plain HTML.** `v.button { v => v.class("kit-primary"); v.text("Save") }`. All these names begin with `kit-`.
+- **A value and a handler**, for one value that you keep in a `Signal`:
+
+```blood
+v.switch_field("Notifications", { s, r => r.get(s.alerts) }) { s, cx => cx.set(mut s.alerts, cx.ticked()) }
+```
+
+- **A state of its own**, for parts that remember more than one thing. A closure reads it, and the handler passes on what the person did:
 
 ```blood
 v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
@@ -512,16 +566,76 @@ v.menu("More", ["Rename", "Delete"], { s, r => r.picker(s.more) }) { s, cx =>
 }
 ```
 
-| | State, in `init` | Keys |
+### Actions
+
+| What | How |
+| --- | --- |
+| Buttons | The classes `kit-primary`, `kit-danger`, `kit-quiet`, and `kit-icon` for one with only a sign, which needs an `aria-label` |
+| Several in a row | `kit-buttons` around them |
+| A button that stays pressed | `kit-toggle`, with `v.bind("aria-pressed")` |
+| Menu | `v.menu`, state `cx.picker("")`. Arrows, Home, End, first letters, Escape |
+| A hint | `v.tooltip("Copies the link")` inside the button, after its attributes. Shows for the pointer and for the cursor; Escape hides it |
+
+### Fields
+
+| What | How | In the handler |
 | --- | --- | --- |
-| `v.menu` | `cx.picker("")` | Arrows, Home, End, first letters, Escape |
-| `v.combobox` | `cx.picker("")` | Arrows, Enter, Escape |
-| `v.tabs`, `v.tab_panel` | any `Signal<str>`, or the address | Left, Right, Home, End |
-| `v.sort_heading` | `cx.order("Name")` | It is a button |
-| `v.toasts` | `cx.toasts()` | Its buttons |
-| `v.date_picker` | `cx.date_picker(.None, today)` | Arrows, Home, End, Page Up, Page Down, Enter, Escape |
-| `v.tree` | `cx.tree(nodes)` | Arrows, Home, End, Enter, first letters |
-| `v.grid`, `v.grid_cell` | `cx.grid()` | Arrows, Home, End, Page Up, Page Down, Enter, F2, Escape |
+| Text | `v.field`, `v.text_area`, see [Forms](#forms) | `cx.enter(mut s.name)` |
+| Drop-down | `v.select_field` | `cx.input()` |
+| One of a few | `v.radio_field`, or `v.segments` for a bar | `cx.input()` |
+| On or off | `v.check_field`, or `v.switch_field` for what works at once | `cx.ticked()` |
+| A number | `v.number_field("Seats", 1, 8, 1, ...)`, or `v.slider` when the exact number matters less. Least, most and step, all `i64` | `cx.set_number(mut s.seats)` |
+| Suggestions | `v.combobox`, state `cx.picker("")`. Arrows, Enter, Escape | `cx.pick(mut s.city)` |
+| Several short texts | `v.chip_field`, state `cx.chips([], "Remove")`. Enter or a comma adds, Backspace takes the last away | `cx.edit_chips(mut s.tags)` |
+| A date | `v.date_picker`, state `cx.date_picker(.None, today)`. Arrows, Home, End, Page Up, Page Down, Enter, Escape | `cx.pick_date(mut s.due)` |
+| Files | `v.file_field("Photos", "Drop them here, or choose", ...)`, see [Sending files](#sending-files) | `cx.files()` |
+
+Read chips with `r.chip_texts(s.tags)`, and in a handler with `cx.chip_texts(mut s.tags)`, which also takes what was typed and not yet added.
+
+### Finding the way
+
+| What | How |
+| --- | --- |
+| Tabs | `v.tabs` and a `v.tab_panel` for each. The open one is any `Signal<str>`, or in the address. Left, Right, Home, End |
+| Pages of a list | `v.pagination("Orders", { s, r => platelix.Paging.new(r.get(s.page), 12) }) { s, cx => ... cx.number() ... }` |
+| Where you are | `<nav class="kit-path">` with an `<ol>` of links |
+| Steps | `<ol class="kit-steps">`; the one in use has `aria-current="step"` |
+| A list of pages beside the page | `kit-side` around a `<nav>` and the page. On a phone the list goes on top |
+
+### Over the page
+
+| What | How |
+| --- | --- |
+| Dialog | `v.dialog`, see [Accessibility](#accessibility) |
+| A question before something that cannot be undone | `v.confirm("Delete this list?", "Its 12 tasks go too.", "Delete", "Keep it", ...)`, with `cx.agreed()` in the handler. The cursor starts on the safe answer |
+| Drawer, from the side | `v.drawer`, used like `v.dialog` |
+| Popover | `v.popover("filters", "Filters") { v => ... }` |
+| Lines that fold | `kit-folds` around several `v.fold("help", "Question") { v => ... }`. Opening one closes the others with the same first word |
+
+### Telling
+
+| What | How |
+| --- | --- |
+| Short messages | `v.toasts`, state `cx.toasts()` |
+| Alert on the page | `kit-alert` with `kit-good`, `kit-warn` or `kit-bad`. Give it `role="alert"` if it appears while the page is in use |
+| Badge | `kit-badge`, with the same three |
+| How far | `v.progress_bar("Sending") { s, r => .Some(percent) }`, or `.None` while nobody can say |
+| Waiting | `kit-spinner` on a text with `role="status"`, or `kit-skeleton` where something will be |
+| Nothing here yet | `kit-empty` around a heading, a sentence and a button |
+
+### Things
+
+| What | How |
+| --- | --- |
+| Cards | `kit-card`, and `kit-cards` around several. `kit-figure` for a large number |
+| A person | `kit-avatar` on a picture, or on a `<span>` with their first letters |
+| Facts | `kit-facts` on a `<dl>` |
+| Table that sorts | `v.sort_heading`, state `cx.order("Name")` |
+| Tree | `v.tree`, state `cx.tree(nodes)`. Arrows, Home, End, Enter, first letters |
+| Grid to edit | `v.grid` and `v.grid_cell`, state `cx.grid()`. Arrows, Home, End, Page Up, Page Down, Enter, F2, Escape |
+| Slides | `v.carousel("Photos", 3, { s, r => r.get(s.slide) }, { s, cx => cx.slide(mut s.slide) }) { v, i => ... }`. `s.slide` is a `Signal<u64>` that starts at 1. It never moves by itself |
+
+### More about some of them
 
 **Combobox.** It shows what `cx.offer` gave it, 50 at most. For a list you have, use `platelix.matching`. For a list on a server, ask with a `Cache` in the same `derive`. The person can also type something that is not on the list, and then `r.picked` is `""`. To refuse that, show an error under it with `cx.refuse(mut s.city, "Pick a city from the list.")`.
 
@@ -572,7 +686,7 @@ v.grid("Stock", ["Item", "Price"], { s, r => r.grid(s.grid) }, { s, cx => change
 
 For thousands of rows use `v.long_rows` as its body, and end the handler with `cx.grid_follow(s.grid, mut s.rows)`. A person can change only whole cells of text so far, and cannot select or copy several cells.
 
-`examples/kit` uses the first five, and `examples/office` the other three, in English and Arabic.
+`examples/gallery` shows all of them. `examples/kit` is a small app with some, and `examples/office` has the date picker, the tree and the grid, in English and Arabic.
 
 ## Changes that show at once
 
@@ -931,7 +1045,7 @@ After `.Failed`, nobody knows whether a change was made. `cx.called_with(tasks_a
 
 **With a database.** A function asks for what it needs as `handle` does: `platelix.Outcome.ask([request], "got")`, and it is called again with `req.answers`. A request to `service://STORE/path` goes to `env.STORE.fetch`, if `worker` was given `services: ["STORE"]`: on Cloudflare a service binding, elsewhere an object of your own.
 
-**With a cache.** Nothing is cached unless you say so: `cx.want(mut s.tasks, tasks_api.mine().at(platelix.Nothing {}))`, and in its `on_data` `cx.received(mut s.tasks) { move text => tasks_api.mine().decode(text) }`. For [changes that show at once](#changes-that-show-at-once), `add().at(x)` and `add().body(x)` are what `cx.attempt` sends.
+**Kept in the page.** The page keeps no answer unless you say so: `cx.want(mut s.tasks, tasks_api.mine().at(platelix.Nothing {}))`, and in its `on_data` `cx.received(mut s.tasks) { move text => tasks_api.mine().decode(text) }`. For [changes that show at once](#changes-that-show-at-once), `add().at(x)` and `add().body(x)` are what `cx.attempt` sends.
 
 **Before JavaScript has arrived,** a form with `method`, `action` and names does the same. `req.form_call(10_000, tasks.init, data, tasks.app, "/", calls)` fills in the app, has the same `calls` answer what it sends, and gives back an answer to send or the data to show the page again.
 
@@ -943,6 +1057,66 @@ p.press("Add")
 p.serve(mut cookie, tasks_server.handle) { r => db.reply(r) }
 p.expect("That is on your list already.")
 ```
+
+### Keeping an answer for everyone
+
+If many people ask for the same thing, the server can make it once and send it to all of them for a while. This is often called caching. Nothing is kept unless you say so, in the place where the page or function is answered:
+
+```blood
+// A page:
+"/" => req.kept("front", platelix.Keep.seconds(60)) { r => front(mut r) },
+
+// A server function, in place of c.on:
+c.keep(market.prices(), platelix.Keep.seconds(60)) { _, r => prices(mut r) }
+```
+
+`front` and `prices` run only when there is no answer, or when it is too old. If many people ask at the same time, they run once and everyone waits for that.
+
+**Nobody gets what belongs to another person.** What makes the answer gets `r`, a `SharedRequest`. It has the address, the settings and the answers of other servers, and it has no cookie.
+
+- It cannot use `req` or anything else from around it. `platelix check` refuses that.
+- Reading `cookie` or `authorization`, or setting a cookie, gives an error. The log says what to do.
+- For any other header that you read with `r.header("...")`, one answer is kept for each value.
+- The code around `req.kept` still runs for every request. Check there who may see the answer: people whom you turn away stay turned away.
+- A header that you add outside goes to that person only: `req.kept(...) { r => ... }.header("set-cookie", ...)`.
+
+What *you* write in the answer is not checked. If you give `Keep.per` a name or a number that says who is asking, keep that text exact, or better, do not keep the answer at all.
+
+| | |
+| --- | --- |
+| `Keep.seconds(60)` | How long an answer is good |
+| `.show_old(300)` | For 300 seconds more, send the old answer at once while a new one is made |
+| `.per(language(req))` | One answer for each of these texts. Inside, the field `per` has it. Use it for a language or a country, chosen from a short list |
+| `.about("prices")` | What it shows, for `changed` |
+
+**When something changes,** say so, and the answers of that name, or about it, are dropped:
+
+```blood
+platelix.Outcome.done(platelix.Nothing {}).changed("prices")        // or on a WebAnswer
+```
+
+Whoever made the change then sees the new page. An answer that was being made from the old data is not kept either.
+
+**What is never kept:** answers to anything but `GET`, a `Change`, files, answers in parts, and every answer whose status is not from 200 to 299. An error is sent, and the next person tries again.
+
+**Where it is kept.** Each place has its own copy, so `changed` reaches only the place where it is called. The others go on until the time is over, so choose a time that you can live with.
+
+- **In Node,** in the memory of the process: 50 MB, or `worker(module, { keep: { most: 200_000_000 } })`. What was used longest ago goes first, and one answer can take a quarter of it at most. A restart begins empty.
+- **On Cloudflare,** in the cache of each data centre. There, several people can have the same answer made at the same time. It is tested with workerd and has not run on Cloudflare itself, where this cache may do nothing on some addresses, such as previews.
+
+Browsers are not told to keep anything. `platelix dev` adds the header `x-platelix-kept` with `new`, `kept` or `old`, and `platelix review` names every answer that a change begins to keep.
+
+**In a test,** several people can ask the same server, and you can let time go by:
+
+```blood
+let site = platelix.TestSite.open(market_server.handle)
+let ann = site.get("/", "session=ann") { ask => db.reply(ask) }
+let bob = site.get("/", "session=bob") { ask => db.reply(ask) }
+assert ann.text() == bob.text() && site.made() == 1
+site.pass(61)
+```
+
+`site.call(market.prices(), platelix.Nothing {}, "") { ... }` calls a server function. `examples/market` and `examples/market_server` have all of this.
 
 ## Sending files
 
@@ -998,6 +1172,14 @@ cx.header_for("https://api.example.com", "X-Key", key)
 ```
 
 They go with `cx.fetch`, `cx.request` and every `Cache`. A request takes the headers as they are when it is made.
+
+**For one request alone**, use `cx.request_with`. This one saves only if nobody else has changed the item since it was read:
+
+```blood
+cx.request_with("save", "PUT", "/api/items/3", json, [("If-Match", version)])
+```
+
+Its headers come on top of the others, and in place of one with the same name.
 
 What `cx.header` sets goes only to your own site, and `cx.header_for` names the one other site that gets its header. If a server sends such a request on to another site, the request fails with status 0 and the headers are not sent there. (With `cx.header_for`, any redirect fails.)
 
@@ -1230,7 +1412,7 @@ An element is found again by its kind, its name and the row it is in. If its nam
 
 ## A newer Platelix
 
-Each project has its own copy of Platelix in `vendor/platelix`, so a new version never surprises you. To take it, first bring the `platelix` command up to date with `npm install -g github:kiranvm143/platelix`, and then run this in the project:
+Each project has its own copy of Platelix in `vendor/platelix`, so a new version never surprises you. To take it, first bring the `platelix` command up to date with `npm install -g platelix`, and then run this in the project:
 
 ```sh
 platelix upgrade
@@ -1356,7 +1538,7 @@ v.copy_button("Copy", "Copied") { s, r => s.command.clone() }
 v.theme_button("Light or dark")
 ```
 
-The tabs work with the arrow keys, and show everything when JavaScript is off. The theme button sets `color-scheme` on `<html>` and remembers it, so write colours with `light-dark()`; a media query does not follow the button.
+The tabs work with the arrow keys, and show everything when JavaScript is off. The theme button remembers what was chosen: see [Light or dark](#light-or-dark).
 
 `examples/islands` has all of this.
 
@@ -1485,7 +1667,7 @@ Only the settings named there reach `req.setting("RATES_KEY")`. `examples/worker
 
 It is tested with workerd, the program that Cloudflare runs. **It has not run on Cloudflare itself.**
 
-- Requests share one instance, so keep nothing about a visitor in it.
+- Requests share one instance, so keep nothing about a visitor in it. For what is the same for everyone there is [`req.kept`](#keeping-an-answer-for-everyone).
 - With `services: ["STORE"]` a request to `service://STORE/path` goes to that service binding. KV and D1 need a little JavaScript of your own behind one.
 - An app that runs on the server for each visitor would need a Durable Object there, which nobody has tried.
 

@@ -1,0 +1,466 @@
+namespace gallery
+
+pub struct State {
+    pub toasts: platelix.Toasts
+    pub starred: platelix.Signal<bool>
+    pub more: platelix.Picker
+    pub email: platelix.Field
+    pub notes: platelix.Field
+    pub name: platelix.Field
+    pub size: platelix.Signal<str>
+    pub city: platelix.Picker
+    pub news: platelix.Signal<bool>
+    pub alerts: platelix.Signal<bool>
+    pub stock: platelix.Signal<bool>
+    pub send: platelix.Signal<str>
+    pub span: platelix.Signal<str>
+    pub volume: platelix.Signal<i64>
+    pub seats: platelix.Signal<i64>
+    pub tags: platelix.Chips
+    pub due: platelix.DatePicker
+    pub photos: platelix.Signal<Vec<platelix.File>>
+    pub tab: platelix.Signal<str>
+    pub page: platelix.Signal<u64>
+    pub dialog: platelix.Signal<bool>
+    pub asking: platelix.Signal<bool>
+    pub drawer: platelix.Signal<bool>
+    pub order: platelix.Order
+    pub files: platelix.Tree
+    pub slide: platelix.Signal<u64>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let today = platelix.date_of(cx.input()) ?? platelix.Date { year: 2026, month: 12, day: 29 }
+    let nodes: Vec<platelix.TreeNode> = [
+        platelix.TreeNode { id: 1, parent: 0, text: "Photos", more: false }, platelix.TreeNode { id: 2, parent: 1, text: "Tea.jpg", more: false }
+        platelix.TreeNode { id: 3, parent: 0, text: "Letters", more: false }, platelix.TreeNode { id: 4, parent: 3, text: "To Asha.txt", more: false }
+    ]
+    State {
+        toasts: cx.toasts(), starred: cx.signal(true), more: cx.picker("")
+        email: cx.field("asha"), notes: cx.field(""), name: cx.field("Groceries"), size: cx.signal("Medium"), city: cx.picker("")
+        news: cx.signal(true), alerts: cx.signal(true), stock: cx.signal(false), send: cx.signal("Post"), span: cx.signal("Week")
+        volume: cx.signal(40), seats: cx.signal(2), tags: cx.chips(["tea", "green"], "Remove"), due: cx.date_picker(.None, today), photos: cx.signal([])
+        tab: cx.signal("Profile"), page: cx.signal(6), dialog: cx.signal(false), asking: cx.signal(false), drawer: cx.signal(false)
+        order: cx.order("Tea"), files: cx.tree(move nodes), slide: cx.signal(1)
+    }
+}
+
+fn cities() -> Vec<str> { ["Mumbai", "Nagpur", "Nashik", "Pune", "Satara"] }
+
+fn tea(id: u64) -> (str, u64) { [("Assam", 240u64), ("Darjeeling", 380), ("Nilgiri", 310)][id - 1].clone() }
+
+fn sorted(o: platelix.OrderView) -> Vec<u64> {
+    let ids: Vec<u64> = [1, 2, 3]
+    if o.by == "Price" { ids.sort_by { a, b => tea(a).1.cmp(tea(b).1) } }
+    if o.down { ids.reverse() }
+    ids
+}
+
+fn groups() -> Vec<str> { ["Actions", "Forms", "Finding the way", "Over the page", "Telling", "Things"] }
+
+/// One part: its name, the thing itself, and the code for it.
+fn part(mut v: platelix.View<State>, name: str, code: str, body: (mut platelix.View<State>) -> ()) {
+    v.article { v =>
+        v.class("gallery-part")
+        v.h3 { v => v.text(name) }
+        v.div { v => v.class("gallery-show"); body(mut v) }
+        v.details { v =>
+            v.class("gallery-code")
+            v.summary { v => v.text("Code") }
+            v.pre { v => v.attr("tabindex", "0"); v.attr("aria-label", "Code: $name"); v.code { v => v.text(code) } }
+        }
+    }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.class("gallery")
+        v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }
+        v.derive { s, r, cx => cx.check(mut s.email, if r.text(s.email).contains("@") { "" } else { "Write an address with an @." }) }
+        v.h1 { v => v.text("Component gallery") }
+        v.p { v => v.text("Every ready-made part of Platelix. Try them, and copy the code.") }
+        v.nav { v =>
+            v.class("gallery-top")
+            v.attr("aria-label", "Categories")
+            v.on_click { _, cx => if cx.input().len() > 0 { cx.scroll_to("group-${cx.input()}") } }
+            jumps(mut v)
+        }
+        actions(mut v)
+        forms(mut v)
+        finding_the_way(mut v)
+        over_the_page(mut v)
+        telling(mut v)
+        things(mut v)
+        v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toasts) }
+    }
+}
+
+fn jumps(mut v: platelix.View<State>) {
+    // platelix: fixed
+    for i in 0..groups().len() {
+        v.button { v => v.class("kit-quiet"); v.attr("data-value", "$i"); v.text(groups()[i]) }
+    }
+}
+
+fn group(mut v: platelix.View<State>, i: u64, body: (mut platelix.View<State>) -> ()) {
+    v.section { v =>
+        v.h2 { v => v.attr("id", "group-$i"); v.text(groups()[i]) }
+        v.div { v => v.class("gallery-parts"); body(mut v) }
+    }
+}
+
+fn actions(mut v: platelix.View<State>) {
+    group(mut v, 0) { v =>
+        part(mut v, "Buttons", r#"v.div { v =>
+    v.class("kit-buttons")
+    v.button { v => v.class("kit-primary"); v.text("Save") }
+    v.button { v => v.text("Preview") }
+    v.button { v => v.class("kit-quiet"); v.text("Cancel") }
+    v.button { v => v.class("kit-danger"); v.text("Delete") }
+    v.button { v => v.flag("disabled") { _, _ => true }; v.text("Not now") }
+}"#) { v =>
+            v.div { v =>
+                v.class("kit-buttons")
+                v.button { v => v.class("kit-primary"); v.text("Save") }
+                v.button { v => v.text("Preview") }
+                v.button { v => v.class("kit-quiet"); v.text("Cancel") }
+                v.button { v => v.class("kit-danger"); v.text("Delete") }
+                v.button { v => v.flag("disabled") { _, _ => true }; v.text("Not now") }
+            }
+        }
+        part(mut v, "Icon button and tooltip", r#"v.button { v =>
+    v.class("kit-icon")
+    v.attr("aria-label", "Copy")
+    v.on_click { s, cx => cx.toast(mut s.toasts, "Copied") }
+    v.tooltip("Copies the address of this page")
+    v.text("⧉")
+}"#) { v =>
+            v.button { v =>
+                v.class("kit-icon")
+                v.attr("aria-label", "Copy")
+                v.on_click { s, cx => cx.toast(mut s.toasts, "Copied") }
+                v.tooltip("Copies the address of this page")
+                v.text("⧉")
+            }
+        }
+        part(mut v, "Toggle button", r#"v.button { v =>
+    v.class("kit-toggle")
+    v.bind("aria-pressed") { s, r => if r.get(s.starred) { "true" } else { "false" } }
+    v.on_click { s, cx => cx.update(mut s.starred) { x => x = !x } }
+    v.text("★ Star")
+}"#) { v =>
+            v.button { v =>
+                v.class("kit-toggle")
+                v.bind("aria-pressed") { s, r => if r.get(s.starred) { "true" } else { "false" } }
+                v.on_click { s, cx => cx.update(mut s.starred) { x => x = !x } }
+                v.text("★ Star")
+            }
+        }
+        part(mut v, "Menu", r#"v.menu("More", ["Rename", "Move", "Archive"], { s, r => r.picker(s.more) }) { s, cx =>
+    if cx.pick(mut s.more) is .Some(item) { cx.toast(mut s.toasts, item) }
+}"#) { v =>
+            v.menu("More", ["Rename", "Move", "Archive"], { s, r => r.picker(s.more) }) { s, cx =>
+                if cx.pick(mut s.more) is .Some(item) { cx.toast(mut s.toasts, item) }
+            }
+        }
+    }
+}
+
+fn forms(mut v: platelix.View<State>) {
+    group(mut v, 1) { v =>
+        part(mut v, "Text field", r#"v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v => v.attr("type", "email") }
+v.derive { s, r, cx => cx.check(mut s.email, if r.text(s.email).contains("@") { "" } else { "Write an address with an @." }) }"#) { v =>
+            v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v => v.attr("type", "email") }
+        }
+        part(mut v, "Text area", r#"v.text_area("Notes", { s, r => r.field(s.notes) }, { s, cx => cx.enter(mut s.notes) }) { v => v.attr("rows", "3") }"#) { v =>
+            v.text_area("Notes", { s, r => r.field(s.notes) }, { s, cx => cx.enter(mut s.notes) }) { v => v.attr("rows", "3") }
+        }
+        part(mut v, "Drop-down", r#"v.select_field("Size", ["Small", "Medium", "Large"], { s, r => r.get(s.size) }) { s, cx => cx.set(mut s.size, cx.input()) }"#) { v =>
+            v.select_field("Size", ["Small", "Medium", "Large"], { s, r => r.get(s.size) }) { s, cx => cx.set(mut s.size, cx.input()) }
+        }
+        part(mut v, "Field with suggestions", r#"v.derive { s, r, cx => cx.offer(mut s.city, platelix.matching(cities(), r.typed(s.city))) }
+v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }"#) { v =>
+            v.combobox("City", { s, r => r.picker(s.city) }) { s, cx => let _ = cx.pick(mut s.city) }
+        }
+        part(mut v, "Checkbox and switch", r#"v.check_field("Send me news", { s, r => r.get(s.news) }) { s, cx => cx.set(mut s.news, cx.ticked()) }
+v.switch_field("Notifications", { s, r => r.get(s.alerts) }) { s, cx => cx.set(mut s.alerts, cx.ticked()) }"#) { v =>
+            v.check_field("Send me news", { s, r => r.get(s.news) }) { s, cx => cx.set(mut s.news, cx.ticked()) }
+            v.switch_field("Notifications", { s, r => r.get(s.alerts) }) { s, cx => cx.set(mut s.alerts, cx.ticked()) }
+        }
+        part(mut v, "Radio buttons", r#"v.radio_field("Delivery", ["Post", "Courier"], { s, r => r.get(s.send) }, { _, _ => false }) { s, cx => cx.set(mut s.send, cx.input()) }"#) { v =>
+            v.radio_field("Delivery", ["Post", "Courier"], { s, r => r.get(s.send) }, { _, _ => false }) { s, cx => cx.set(mut s.send, cx.input()) }
+        }
+        part(mut v, "Segments", r#"v.segments("View", ["Day", "Week", "Month"], { s, r => r.get(s.span) }) { s, cx => cx.set(mut s.span, cx.input()) }"#) { v =>
+            v.segments("View", ["Day", "Week", "Month"], { s, r => r.get(s.span) }) { s, cx => cx.set(mut s.span, cx.input()) }
+        }
+        part(mut v, "Slider", r#"v.slider("Volume", 0, 100, 5, { s, r => r.get(s.volume) }) { s, cx => cx.set_number(mut s.volume) }"#) { v =>
+            v.slider("Volume", 0, 100, 5, { s, r => r.get(s.volume) }) { s, cx => cx.set_number(mut s.volume) }
+        }
+        part(mut v, "Number", r#"v.number_field("Seats", 1, 8, 1, { s, r => r.get(s.seats) }) { s, cx => cx.set_number(mut s.seats) }"#) { v =>
+            v.number_field("Seats", 1, 8, 1, { s, r => r.get(s.seats) }) { s, cx => cx.set_number(mut s.seats) }
+        }
+        part(mut v, "Chips", r#"v.chip_field("Tags", { s, r => r.chips(s.tags) }) { s, cx => cx.edit_chips(mut s.tags) }"#) { v =>
+            v.chip_field("Tags", { s, r => r.chips(s.tags) }) { s, cx => cx.edit_chips(mut s.tags) }
+        }
+        part(mut v, "Date", r#"v.date_picker("Due", { s, r => r.date_picker(s.due) }) { s, cx => let _ = cx.pick_date(mut s.due) }"#) { v =>
+            v.date_picker("Due", { s, r => r.date_picker(s.due) }) { s, cx => let _ = cx.pick_date(mut s.due) }
+        }
+        part(mut v, "Files", r#"v.file_field("Photos", "Drop photos here, or choose them", { s, cx => cx.set(mut s.photos, cx.files()) }) { v => v.attr("multiple", "") }
+v.p { v => v.show { s, r => std.text.join([f.name.clone() for f in r.get(s.photos)], ", ") } }"#) { v =>
+            v.file_field("Photos", "Drop photos here, or choose them", { s, cx => cx.set(mut s.photos, cx.files()) }) { v => v.attr("multiple", "") }
+            v.p { v => v.show { s, r => std.text.join([f.name.clone() for f in r.get(s.photos)], ", ") } }
+        }
+    }
+}
+
+fn finding_the_way(mut v: platelix.View<State>) {
+    group(mut v, 2) { v =>
+        part(mut v, "Tabs", r#"v.tabs("Account", ["Profile", "Billing"], { s, r => r.get(s.tab) }) { s, cx => cx.set(mut s.tab, cx.input()) }
+v.tab_panel("Account", "Profile", { s, r => r.get(s.tab) }) { v => v.text("Your name and picture.") }
+v.tab_panel("Account", "Billing", { s, r => r.get(s.tab) }) { v => v.text("Your cards and invoices.") }"#) { v =>
+            v.tabs("Account", ["Profile", "Billing"], { s, r => r.get(s.tab) }) { s, cx => cx.set(mut s.tab, cx.input()) }
+            v.tab_panel("Account", "Profile", { s, r => r.get(s.tab) }) { v => v.text("Your name and picture.") }
+            v.tab_panel("Account", "Billing", { s, r => r.get(s.tab) }) { v => v.text("Your cards and invoices.") }
+        }
+        part(mut v, "Where you are", r#"v.nav { v =>
+    v.class("kit-path")
+    v.attr("aria-label", "Where you are")
+    v.ol { v =>
+        v.li { v => v.link("/") { v => v.text("Shop") } }
+        v.li { v => v.link("/") { v => v.text("Tea") } }
+        v.li { v => v.span { v => v.attr("aria-current", "page"); v.text("Assam") } }
+    }
+}"#) { v =>
+            v.nav { v =>
+                v.class("kit-path")
+                v.attr("aria-label", "Where you are")
+                v.ol { v =>
+                    v.li { v => v.link("/") { v => v.text("Shop") } }
+                    v.li { v => v.link("/") { v => v.text("Tea") } }
+                    v.li { v => v.span { v => v.attr("aria-current", "page"); v.text("Assam") } }
+                }
+            }
+        }
+        part(mut v, "Pages of a list", r#"v.pagination("Orders", { s, r => platelix.Paging.new(r.get(s.page), 12) }) { s, cx => cx.set(mut s.page, cx.number().to_u64()) }"#) { v =>
+            v.pagination("Orders", { s, r => platelix.Paging.new(r.get(s.page), 12) }) { s, cx => cx.set(mut s.page, cx.number().to_u64()) }
+        }
+        part(mut v, "Steps", r#"v.ol { v =>
+    v.class("kit-steps")
+    v.li { v => v.text("Basket") }
+    v.li { v => v.attr("aria-current", "step"); v.text("Address") }
+    v.li { v => v.text("Payment") }
+}"#) { v =>
+            v.ol { v =>
+                v.class("kit-steps")
+                v.li { v => v.text("Basket") }
+                v.li { v => v.attr("aria-current", "step"); v.text("Address") }
+                v.li { v => v.text("Payment") }
+            }
+        }
+    }
+}
+
+fn over_the_page(mut v: platelix.View<State>) {
+    group(mut v, 3) { v =>
+        part(mut v, "Dialog", r#"v.button { v => v.on_click { s, cx => cx.set(mut s.dialog, true) }; v.text("Rename") }
+v.dialog("Rename the list", { s, r => r.get(s.dialog) }) { v =>
+    v.on_dismiss { s, cx => cx.set(mut s.dialog, false) }
+    v.field("New name", { s, r => r.field(s.name) }, { s, cx => cx.enter(mut s.name) }) { _ => {} }
+    v.div { v =>
+        v.class("kit-buttons")
+        v.button { v => v.class("kit-primary"); v.on_click { s, cx => cx.set(mut s.dialog, false) }; v.text("Save") }
+    }
+}"#) { v =>
+            v.button { v => v.on_click { s, cx => cx.set(mut s.dialog, true) }; v.text("Rename") }
+            v.dialog("Rename the list", { s, r => r.get(s.dialog) }) { v =>
+                v.on_dismiss { s, cx => cx.set(mut s.dialog, false) }
+                v.field("New name", { s, r => r.field(s.name) }, { s, cx => cx.enter(mut s.name) }) { _ => {} }
+                v.div { v =>
+                    v.class("kit-buttons")
+                    v.button { v => v.class("kit-primary"); v.on_click { s, cx => cx.set(mut s.dialog, false) }; v.text("Save") }
+                }
+            }
+        }
+        part(mut v, "A question first", r#"v.button { v => v.on_click { s, cx => cx.set(mut s.asking, true) }; v.text("Delete the list") }
+v.confirm("Delete this list?", "Its 12 tasks go too.", "Delete", "Keep it", { s, r => r.get(s.asking) }) { s, cx =>
+    cx.set(mut s.asking, false)
+    if cx.agreed() { cx.toast(mut s.toasts, "Deleted") }
+}"#) { v =>
+            v.button { v => v.on_click { s, cx => cx.set(mut s.asking, true) }; v.text("Delete the list") }
+            v.confirm("Delete this list?", "Its 12 tasks go too.", "Delete", "Keep it", { s, r => r.get(s.asking) }) { s, cx =>
+                cx.set(mut s.asking, false)
+                if cx.agreed() { cx.toast(mut s.toasts, "Deleted") }
+            }
+        }
+        part(mut v, "Drawer", r#"v.button { v => v.on_click { s, cx => cx.set(mut s.drawer, true) }; v.text("Open the basket") }
+v.drawer("Basket", { s, r => r.get(s.drawer) }) { v =>
+    v.on_dismiss { s, cx => cx.set(mut s.drawer, false) }
+    v.p { v => v.text("Assam tea, 2 packets") }
+    v.button { v => v.on_click { s, cx => cx.set(mut s.drawer, false) }; v.text("Close") }
+}"#) { v =>
+            v.button { v => v.on_click { s, cx => cx.set(mut s.drawer, true) }; v.text("Open the basket") }
+            v.drawer("Basket", { s, r => r.get(s.drawer) }) { v =>
+                v.on_dismiss { s, cx => cx.set(mut s.drawer, false) }
+                v.p { v => v.text("Assam tea, 2 packets") }
+                v.button { v => v.on_click { s, cx => cx.set(mut s.drawer, false) }; v.text("Close") }
+            }
+        }
+        part(mut v, "Popover", r#"v.popover("filters", "Filters") { v =>
+    v.check_field("In stock", { s, r => r.get(s.stock) }) { s, cx => cx.set(mut s.stock, cx.ticked()) }
+}"#) { v =>
+            v.popover("filters", "Filters") { v =>
+                v.check_field("In stock", { s, r => r.get(s.stock) }) { s, cx => cx.set(mut s.stock, cx.ticked()) }
+            }
+        }
+        part(mut v, "Lines that fold", r#"v.div { v =>
+    v.class("kit-folds")
+    v.fold("help", "How long does delivery take?") { v => v.p { v => v.text("Two or three days.") } }
+    v.fold("help", "Can I send it back?") { v => v.p { v => v.text("Yes, within 30 days.") } }
+}"#) { v =>
+            v.div { v =>
+                v.class("kit-folds")
+                v.fold("help", "How long does delivery take?") { v => v.p { v => v.text("Two or three days.") } }
+                v.fold("help", "Can I send it back?") { v => v.p { v => v.text("Yes, within 30 days.") } }
+            }
+        }
+    }
+}
+
+fn telling(mut v: platelix.View<State>) {
+    group(mut v, 4) { v =>
+        part(mut v, "Alerts", r#"v.div { v => v.class("kit-alert kit-good"); v.p { v => v.text("Your order is on its way.") } }
+v.div { v => v.class("kit-alert kit-warn"); v.p { v => v.text("Your card ends next month.") } }
+v.div { v => v.class("kit-alert kit-bad"); v.attr("role", "alert"); v.p { v => v.text("The payment was refused.") } }"#) { v =>
+            v.div { v => v.class("kit-alert kit-good"); v.p { v => v.text("Your order is on its way.") } }
+            v.div { v => v.class("kit-alert kit-warn"); v.p { v => v.text("Your card ends next month.") } }
+            v.div { v => v.class("kit-alert kit-bad"); v.attr("role", "alert"); v.p { v => v.text("The payment was refused.") } }
+        }
+        part(mut v, "Short messages", r#"v.button { v => v.on_click { s, cx => cx.toast(mut s.toasts, "Saved") }; v.text("Save") }
+v.toasts({ s, r => r.toasts(s.toasts) }) { s, cx => let _ = cx.toasted(mut s.toasts) }   // once, last in v.main"#) { v =>
+            v.button { v => v.on_click { s, cx => cx.toast(mut s.toasts, "Saved") }; v.text("Save") }
+        }
+        part(mut v, "Badges", r#"v.div { v =>
+    v.class("kit-buttons")
+    v.span { v => v.class("kit-badge"); v.text("Draft") }
+    v.span { v => v.class("kit-badge kit-good"); v.text("Paid") }
+    v.span { v => v.class("kit-badge kit-warn"); v.text("Late") }
+    v.span { v => v.class("kit-badge kit-bad"); v.text("Refused") }
+}"#) { v =>
+            v.div { v =>
+                v.class("kit-buttons")
+                v.span { v => v.class("kit-badge"); v.text("Draft") }
+                v.span { v => v.class("kit-badge kit-good"); v.text("Paid") }
+                v.span { v => v.class("kit-badge kit-warn"); v.text("Late") }
+                v.span { v => v.class("kit-badge kit-bad"); v.text("Refused") }
+            }
+        }
+        part(mut v, "How far", r#"v.progress_bar("Sending photo.jpg") { s, r => .Some(r.get(s.volume).to_u64()) }
+v.progress_bar("Getting ready") { _, _ => .None }"#) { v =>
+            v.progress_bar("Sending photo.jpg") { s, r => .Some(r.get(s.volume).to_u64()) }
+            v.progress_bar("Getting ready") { _, _ => .None }
+        }
+        part(mut v, "Waiting", r#"v.p { v => v.class("kit-spinner"); v.attr("role", "status"); v.text("Loading orders") }
+v.div { v => v.class("kit-skeleton"); v.attr("aria-hidden", "true") }"#) { v =>
+            v.p { v => v.class("kit-spinner"); v.attr("role", "status"); v.text("Loading orders") }
+            v.div { v => v.class("kit-skeleton"); v.attr("aria-hidden", "true") }
+        }
+        part(mut v, "Nothing here yet", r#"v.div { v =>
+    v.class("kit-empty")
+    v.h4 { v => v.text("No orders yet") }
+    v.p { v => v.text("They show here when somebody buys something.") }
+    v.button { v => v.class("kit-primary"); v.text("Add a product") }
+}"#) { v =>
+            v.div { v =>
+                v.class("kit-empty")
+                v.h4 { v => v.text("No orders yet") }
+                v.p { v => v.text("They show here when somebody buys something.") }
+                v.button { v => v.class("kit-primary"); v.text("Add a product") }
+            }
+        }
+    }
+}
+
+fn things(mut v: platelix.View<State>) {
+    group(mut v, 5) { v =>
+        part(mut v, "Cards", r#"v.div { v =>
+    v.class("kit-cards")
+    v.article { v => v.class("kit-card"); v.h4 { v => v.text("Orders") }; v.p { v => v.class("kit-figure"); v.text("128") } }
+    v.article { v => v.class("kit-card"); v.h4 { v => v.text("Visitors") }; v.p { v => v.class("kit-figure"); v.text("3,204") } }
+}"#) { v =>
+            v.div { v =>
+                v.class("kit-cards")
+                v.article { v => v.class("kit-card"); v.h4 { v => v.text("Orders") }; v.p { v => v.class("kit-figure"); v.text("128") } }
+                v.article { v => v.class("kit-card"); v.h4 { v => v.text("Visitors") }; v.p { v => v.class("kit-figure"); v.text("3,204") } }
+            }
+        }
+        part(mut v, "Side by side", r#"v.div { v =>
+    v.class("kit-side")
+    v.nav { v =>
+        v.attr("aria-label", "Shop")
+        v.link("/") { v => v.attr("aria-current", "page"); v.text("Orders") }
+        v.link("/") { v => v.text("Products") }
+    }
+    v.div { v => v.text("The page itself goes here. On a phone the list is above it.") }
+}"#) { v =>
+            v.div { v =>
+                v.class("kit-side")
+                v.nav { v =>
+                    v.attr("aria-label", "Shop")
+                    v.link("/") { v => v.attr("aria-current", "page"); v.text("Orders") }
+                    v.link("/") { v => v.text("Products") }
+                }
+                v.div { v => v.text("The page itself goes here. On a phone the list is above it.") }
+            }
+        }
+        part(mut v, "Person and facts", r#"v.span { v => v.class("kit-avatar"); v.attr("aria-hidden", "true"); v.text("AP") }
+v.dl { v =>
+    v.class("kit-facts")
+    v.dt { v => v.text("Name") }
+    v.dd { v => v.text("Asha Patil") }
+    v.dt { v => v.text("City") }
+    v.dd { v => v.text("Pune") }
+}"#) { v =>
+            v.span { v => v.class("kit-avatar"); v.attr("aria-hidden", "true"); v.text("AP") }
+            v.dl { v =>
+                v.class("kit-facts")
+                v.dt { v => v.text("Name") }
+                v.dd { v => v.text("Asha Patil") }
+                v.dt { v => v.text("City") }
+                v.dd { v => v.text("Pune") }
+            }
+        }
+        part(mut v, "Table that sorts", r#"v.table { v =>
+    v.thead { v => v.tr { v =>
+        v.sort_heading("Tea", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }
+        v.sort_heading("Price", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }
+    } }
+    v.tbody { v => v.each({ s, r => sorted(r.order(s.order)) }) { v, id =>
+        v.tr { v => v.td { v => v.text(tea(id).0) }; v.td { v => v.text("₹${tea(id).1}") } }
+    } }
+}"#) { v =>
+            v.table { v =>
+                v.thead { v => v.tr { v =>
+                    v.sort_heading("Tea", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }
+                    v.sort_heading("Price", { s, r => r.order(s.order) }) { s, cx => cx.sort(mut s.order) }
+                } }
+                v.tbody { v => v.each({ s, r => sorted(r.order(s.order)) }) { v, id =>
+                    v.tr { v => v.td { v => v.text(tea(id).0) }; v.td { v => v.text("₹${tea(id).1}") } }
+                } }
+            }
+        }
+        part(mut v, "Tree", r#"v.tree("Files", { s, r => r.tree(s.files) }) { s, cx =>
+    if cx.tree_step(mut s.files) is .Some(.Pick { id }) { cx.toast(mut s.toasts, "File $id") }
+}"#) { v =>
+            v.tree("Files", { s, r => r.tree(s.files) }) { s, cx =>
+                if cx.tree_step(mut s.files) is .Some(.Pick { id }) { cx.toast(mut s.toasts, "File $id") }
+            }
+        }
+        part(mut v, "Slides", r#"v.carousel("Photos", 3, { s, r => r.get(s.slide) }, { s, cx => cx.slide(mut s.slide) }) { v, i =>
+    v.div { v => v.class("gallery-slide"); v.text("Photo $i") }
+}"#) { v =>
+            v.carousel("Photos", 3, { s, r => r.get(s.slide) }, { s, cx => cx.slide(mut s.slide) }) { v, i =>
+                v.div { v => v.class("gallery-slide"); v.text("Photo $i") }
+            }
+        }
+    }
+}

@@ -20,19 +20,12 @@ pub fn Page.serve<S: std.Storable>(mut p: Page<S>, mut cookie: str, handle: (Web
 }
 
 fn call_through(ask: Request, cookie: str, turn: u64, handle: (WebRequest) -> WebAnswer, others: (Request) -> WebReply) -> WebAnswer {
-    let r = WebRequest {
-        method: "", path: "", query: "", headers: [("host", "test"), ("origin", "http://test"), ("sec-fetch-site", "same-origin"), ("cookie", cookie.clone()), ("content-type", "application/json")],
-        body: std.bytes.Bytes.new(), settings: [], now: 1_800_000_000_000, random: "random$turn", step: "", answers: [],
-    }
-    for _ in 0..20 {
-        let a = handle(web_call_of(r, ask))
-        if a.kind != 'q' { return a }
-        let got: Vec<WebReply> = []
-        for one in a.asks { got.push(others(one)) }
-        r.answers = move got
-        r.step = a.step.clone()
-    }
-    call_closed(500)
+    let r = web_call_of(test_request([("cookie", cookie.clone())], 1_800_000_000_000, turn), ask)
+    let a = test_turns(mut r, handle, others)
+    if a.kind != 'k' { return a }
+    // Nothing is kept between the calls of a page's test.
+    let (made, _) = test_make(mut r, a, handle, others)
+    test_dressed(a, made)
 }
 
 /// Keep what a `set-cookie` says, as far as a test needs it.

@@ -234,6 +234,7 @@ fn Watched.write_event<S>(mut x: Watched<S>, step: Step, at: u32, input: str) {
     if event == "+page" { return x.bug.say("p.scroll_page(${(input.split(" ")[1]).clone()})") }
     if event == "+window" { return x.bug.say("p.focus_window($input)") }
     if event == "+near" { return x.bug.say("p.scroll_to_end()") }
+    if event == "+soon" { return x.bug.say("p.point_at(${blood_text(x.dom.name_of(at))})") }
     if event.starts_with("+fresh ") {
         let seconds = std.num.parse_u64(event[7..]) ?? 1
         return x.bug.say(if input == "back" { "p.reconnect($seconds)" } else { "p.pass_time(${(std.num.parse_u64(input) ?? 1) * seconds / 2 + 1})" })

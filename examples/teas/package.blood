@@ -1,0 +1,10 @@
+/// Pages whose data is fetched just before the click, one request with its own header, and light or dark. Needs a server: see tests/early.mjs.
+Package {
+    name: "teas"
+    src: "."
+    entry: "teas.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

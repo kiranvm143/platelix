@@ -44,7 +44,7 @@ struct DomWidget { name: str, text: str }
 
 /// Something the app asked the browser to do.
 enum DomAsk {
-    Fetch { tag: str, method: str, url: str, body: str }
+    Fetch { tag: str, method: str, url: str, body: str, headers: str }
     Go { path: str, replace: bool }
     Timer { tag: str, ms: u32 }
     Focus { id: str }
@@ -264,12 +264,13 @@ fn Dom.apply(mut d: Dom, b: [u8]) {
                 d.replies = move kept
                 d.replies.push(move h)
             }
-            OP_FETCH => {
+            OP_FETCH | OP_FETCH_WITH => {
                 let tag = dom_str(b, mut c)
                 let method = dom_str(b, mut c)
                 let url = dom_str(b, mut c)
                 let body = dom_str(b, mut c)
-                d.asks.push(.Fetch { tag: move tag, method: move method, url: move url, body: move body })
+                let headers = if op == OP_FETCH_WITH { dom_str(b, mut c) } else { "" }
+                d.asks.push(.Fetch { tag: move tag, method: move method, url: move url, body: move body, headers: move headers })
             }
             OP_GO => d.asks.push(.Go { path: dom_str(b, mut c), replace: false }),
             OP_REPLACE => d.asks.push(.Go { path: dom_str(b, mut c), replace: true }),

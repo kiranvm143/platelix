@@ -13,10 +13,12 @@ node tests/signup.mjs
 node tests/pages.mjs
 node tests/ranking.mjs
 node tests/kit.mjs
+node tests/gallery.mjs
 node tests/log.mjs
 node tests/motion.mjs
 node tests/files.mjs
 node tests/fresh.mjs
+node tests/early.mjs
 node tests/connect.mjs
 node tests/steady.mjs
 node tests/languages.mjs
@@ -35,6 +37,7 @@ node tests/stream.mjs
 node tests/live.mjs
 node tests/worker.mjs
 node tests/functions.mjs
+node tests/kept.mjs
 node tests/security.mjs
 node tests/cli.mjs
 node tests/start.mjs

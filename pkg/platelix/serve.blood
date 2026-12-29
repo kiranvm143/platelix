@@ -28,6 +28,8 @@ pub struct Calls {
     /// Why it cannot be answered, or 0.
     priv wrong: u32
     priv web: Option<WebAnswer>
+    /// The request, when it is to make an answer that is kept.
+    priv req: Option<WebRequest>
 }
 
 /// Is this a call from [[Cx.call]]? Then answer it with [[WebRequest.calls]].
@@ -41,7 +43,7 @@ pub fn WebRequest.is_call(r: WebRequest) -> bool { r.path.starts_with(CALL_PATH)
 ///
 /// A call from another site is refused here, before anything is read from it.
 pub fn WebRequest.calls(r: WebRequest, most: u64) -> Calls {
-    let c = Calls { method: r.method.clone(), name: "", given: "", wrong: 0, web: .None }
+    let c = Calls { method: r.method.clone(), name: "", given: "", wrong: 0, web: .None, req: if r.turn.is_some() { .Some(r.clone_request()) } else { .None } }
     if !r.is_call() {
         c.wrong = 404
         return c
@@ -126,6 +128,7 @@ pub fn WebRequest.form_call<S: std.Storable>(
         if a.status >= 200 && a.status < 300 {
             let on = WebAnswer.redirect(303, visit.redirect() ?? next)
             for (n, v) in cookies { on = (move on).header(n, v) }
+            for t in a.changed { on = (move on).changed(t) }
             return .Answer(move on)
         }
     }
@@ -139,6 +142,6 @@ fn web_call_of(r: WebRequest, ask: Request) -> WebRequest {
     body.push_str(ask.body)
     WebRequest {
         method: ask.method.clone(), path: ask.url[..cut].clone(), query: ask.url[std.num.min(cut + 1, ask.url.len())..].clone(), headers: r.headers.clone(), body: move body,
-        settings: r.settings.clone(), now: r.now, random: r.random.clone(), step: r.step.clone(), answers: [WebReply { status: a.status, headers: a.headers.clone(), body: a.body.clone() } for a in r.answers],
+        settings: r.settings.clone(), now: r.now, random: r.random.clone(), step: r.step.clone(), answers: [a.clone_reply() for a in r.answers], turn: .None,
     }
 }

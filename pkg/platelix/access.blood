@@ -8,7 +8,9 @@ pub fn Cx.say(mut cx: Cx, text: str) { cx.commands.push(.Say(text.clone())) }
 /// reached until it closes, and then the cursor goes back to where it was.
 ///
 /// Put `v.on_dismiss` in the body to let the person leave with the Escape key.
-pub fn View.dialog<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool, body: (mut View<S>) -> ()) {
+pub fn View.dialog<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool, body: (mut View<S>) -> ()) { v.over_page("dialog", "", title, open, body) }
+
+fn View.over_page<S>(mut v: View<S>, class: str, role: str, title: str, open: (S, mut Reader) -> bool, body: (mut View<S>) -> ()) {
     v.kept.push(title.clone())
     v.when(open) { v =>
         let around = v.open_el("dialog")
@@ -16,7 +18,8 @@ pub fn View.dialog<S>(mut v: View<S>, title: str, open: (S, mut Reader) -> bool,
             let name = "dialog-${v.cx.next + v.named_element()}"
             let title = v.kept[v.kept.len() - 1].clone()
             v.modal()
-            v.attr("class", "dialog")
+            v.attr("class", class)
+            if role.len() > 0 { v.attr("role", role) }
             v.animate()
             v.attr("aria-labelledby", name)
             let outer = v.open_el("h2")

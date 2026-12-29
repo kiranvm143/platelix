@@ -1,0 +1,331 @@
+namespace platelix
+
+// More fields for forms, on top of what the browser has. `css/kit.css` draws them, and an app
+// that does not use them does not carry them.
+
+const PART_CHIP_TEXT: u32 = 1
+const PART_CHIP_KEY: u32 = 2
+const PART_CHIP_REMOVE: u32 = 3
+
+/// More chips than this in one field are refused.
+const MOST_CHIPS: u64 = 100
+
+// --- on or off ---
+
+/// A checkbox with its label.
+///
+/// `v.check_field("Send me news", { s, r => r.get(s.news) }) { s, cx => cx.set(mut s.news, cx.ticked()) }`
+pub fn View.check_field<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> bool, change: (mut S, mut Cx) -> ()) {
+    v.tick("kit-check", label, read, change)
+}
+
+/// The same, drawn as a switch: for a setting that works at once, without a button to save it.
+///
+/// `v.switch_field("Dark mode", { s, r => r.get(s.dark) }) { s, cx => cx.set(mut s.dark, cx.ticked()) }`
+pub fn View.switch_field<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> bool, change: (mut S, mut Cx) -> ()) {
+    v.tick("kit-switch", label, read, change)
+}
+
+priv fn View.tick<S>(mut v: View<S>, class: str, label: str, read: (S, mut Reader) -> bool, change: (mut S, mut Cx) -> ()) {
+    let outer = v.open_el("label")
+    v.attr("class", class)
+    let above = v.open_el("input")
+    v.attr("type", "checkbox")
+    if class == "kit-switch" { v.attr("role", "switch") }
+    v.flag("checked", read)
+    v.on("change", change)
+    v.close_el(above)
+    v.text(label)
+    v.close_el(outer)
+}
+
+/// In the handler of a checkbox or a switch: is it on now?
+pub fn Cx.ticked(cx: Cx) -> bool { cx.input == "true" }
+
+/// Radio buttons drawn as one bar, for two to five short choices.
+///
+/// `v.segments("View", ["List", "Board"], { s, r => r.get(s.view) }) { s, cx => cx.set(mut s.view, cx.input()) }`
+///
+/// It is one stop for the Tab key, and the arrow keys change it.
+pub fn View.segments<S>(mut v: View<S>, label: str, options: Vec<str>, read: (S, mut Reader) -> str, pick: (mut S, mut Cx) -> ()) {
+    let group = if v.mode is .Build { v.fresh_id("segments") } else { "" }
+    let outer = v.open_el("fieldset")
+    v.attr("class", "kit-segments")
+    let above = v.open_el("legend")
+    v.text(label)
+    v.close_el(above)
+    for o in options {
+        let above = v.open_el("label")
+        let up = v.open_el("input")
+        v.attr("type", "radio")
+        v.attr("name", group)
+        v.attr("value", o)
+        v.flag("checked") { s, r => read(s, mut r) == o }
+        v.on("change", pick)
+        v.close_el(up)
+        v.text(o)
+        v.close_el(above)
+    }
+    v.close_el(outer)
+}
+
+// --- numbers ---
+
+/// A slider from `least` to `most`, and the number beside its label.
+///
+/// `v.slider("Volume", 0, 100, 5, { s, r => r.get(s.volume) }) { s, cx => cx.set_number(mut s.volume) }`
+///
+/// `set_number` runs all the time while it is moved. For a number that people know, use [[View.number_field]].
+pub fn View.slider<S>(mut v: View<S>, label: str, least: i64, most: i64, step: i64, read: (S, mut Reader) -> i64, change: (mut S, mut Cx) -> ()) {
+    let id = if v.mode is .Build { v.fresh_id("slider") } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "field kit-slider")
+    let above = v.open_el("label")
+    v.attr("for", id)
+    v.text(label)
+    v.close_el(above)
+    let above = v.open_el("output")
+    v.attr("for", id)
+    v.show { s, r => "${read(s, mut r)}" }
+    v.close_el(above)
+    let above = v.open_el("input")
+    v.attr("type", "range")
+    v.limits(id, least, most, step)
+    v.value { s, r => "${read(s, mut r)}" }
+    v.on("input", change)
+    v.close_el(above)
+    v.close_el(outer)
+}
+
+/// A field for a whole number, with a button for less and one for more. What is typed is brought
+/// between `least` and `most` when the person leaves the field.
+///
+/// `v.number_field("Seats", 1, 8, 1, { s, r => r.get(s.seats) }) { s, cx => cx.set_number(mut s.seats) }`
+pub fn View.number_field<S>(mut v: View<S>, label: str, least: i64, most: i64, step: i64, read: (S, mut Reader) -> i64, change: (mut S, mut Cx) -> ()) {
+    let id = if v.mode is .Build { v.fresh_id("number") } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "field kit-number")
+    let above = v.open_el("label")
+    v.attr("for", id)
+    v.text(label)
+    v.close_el(above)
+    let line = v.open_el("div")
+    // A press on the field itself carries nothing.
+    v.on("click") { s, cx => if cx.input.len() > 0 { change(mut s, mut cx) } }
+    v.step_button("−") { s, r => between(read(s, mut r) - step, least, most) }
+    let above = v.open_el("input")
+    v.attr("type", "number")
+    v.attr("inputmode", if least < 0 { "text" } else { "numeric" })
+    v.limits(id, least, most, step)
+    v.value { s, r => "${read(s, mut r)}" }
+    v.on_part("change", 0, "", ["$least", "$most"]) { s, cx =>
+        cx.keep_between()
+        change(mut s, mut cx)
+    }
+    v.close_el(above)
+    v.step_button("+") { s, r => between(read(s, mut r) + step, least, most) }
+    v.close_el(line)
+    v.close_el(outer)
+}
+
+/// For a pointer only: the keyboard and a screen reader change the field itself.
+priv fn View.step_button<S>(mut v: View<S>, sign: str, to: (S, mut Reader) -> i64) {
+    let above = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("tabindex", "-1")
+    v.attr("aria-hidden", "true")
+    v.bind("data-value") { s, r => "${to(s, mut r)}" }
+    v.text(sign)
+    v.close_el(above)
+}
+
+priv fn View.limits<S>(mut v: View<S>, id: str, least: i64, most: i64, step: i64) {
+    v.attr("id", id)
+    v.attr("min", "$least")
+    v.attr("max", "$most")
+    v.attr("step", "$step")
+}
+
+priv fn between(n: i64, least: i64, most: i64) -> i64 { if n < least { least } else if n > most { most } else { n } }
+
+priv fn Cx.keep_between(mut cx: Cx) { cx.input = "${between(cx.number(), whole(cx.items[0]), whole(cx.items[1]))}" }
+
+/// The whole number in the field, or 0 if there is none.
+pub fn Cx.number(cx: Cx) -> i64 { whole(cx.input.trim()) }
+
+/// The handler of a [[View.slider]] or a [[View.number_field]]: keeps the number, and has the field show it.
+pub fn Cx.set_number(mut cx: Cx, mut to: Signal<i64>) {
+    let n = cx.number()
+    // Counts as a change even if it is not, so that a field with something else in it is put right.
+    cx.update(mut to) { x => x = n }
+}
+
+// --- chips ---
+
+/// The state of a [[View.chip_field]]: a list of short texts, such as tags.
+pub struct Chips {
+    priv all: Signal<Vec<str>>
+    priv text: Signal<str>
+    priv word: Signal<str>
+}
+
+/// What a [[View.chip_field]] shows.
+pub struct ChipsView {
+    pub id: str
+    pub all: Vec<str>
+    pub text: str
+    /// "Remove", in the language of the page.
+    pub word: str
+}
+
+/// Chips that start with these. `remove` is the word for taking one away, for screen readers.
+pub fn Cx.chips(mut cx: Cx, start: Vec<str>, remove: str) -> Chips {
+    Chips { all: cx.signal(start.clone()), text: cx.signal(""), word: cx.signal(remove.clone()) }
+}
+
+/// What `v.chip_field` needs to know.
+pub fn Reader.chips(mut r: Reader, c: Chips) -> ChipsView { ChipsView { id: chips_id(c), all: r.get(c.all), text: r.get(c.text), word: r.get(c.word) } }
+
+/// The texts, in a binding or a `derive`.
+pub fn Reader.chip_texts(mut r: Reader, c: Chips) -> Vec<str> { r.get(c.all) }
+
+/// The texts, inside a handler. One that was typed and not yet added counts too.
+pub fn Cx.chip_texts(mut cx: Cx, mut c: Chips) -> Vec<str> {
+    cx.add_chips(mut c, "${cx.peek(c.text)},")
+    cx.peek(c.all)
+}
+
+/// Put these in, in place of what was there.
+pub fn Cx.set_chips(mut cx: Cx, mut c: Chips, texts: Vec<str>) {
+    cx.set(mut c.all, texts.clone())
+    cx.set(mut c.text, "")
+}
+
+/// The handler of a [[View.chip_field]].
+pub fn Cx.edit_chips(mut cx: Cx, mut c: Chips) {
+    let input = cx.input()
+    match cx.part {
+        PART_CHIP_TEXT => cx.add_chips(mut c, input),
+        PART_CHIP_KEY => {
+            if input == "Enter" { cx.add_chips(mut c, "${cx.peek(c.text)},") }
+            if input == "Backspace" && cx.peek(c.text).is_empty() { cx.update(mut c.all) { all => let _ = all.pop() ?? "" } }
+        }
+        PART_CHIP_REMOVE => {
+            let at: Option<u64> = try std.num.parse_u64(input)
+            let .Some(i) = at else { return }
+            cx.update(mut c.all) { all => if i < all.len() { let _ = all.remove(i) ?? "" } }
+            cx.focus("${chips_id(c)}-text")
+        }
+        _ => {}
+    }
+}
+
+/// All before the last comma becomes chips, and the rest stays in the field. Nothing twice.
+priv fn Cx.add_chips(mut cx: Cx, mut c: Chips, typed: str) {
+    let parts = typed.split(",")
+    let all = cx.peek(c.all)
+    for i in 0..parts.len() - 1 {
+        let one = parts[i].trim()
+        if one.len() > 0 && !all.contains(one) && all.len() < MOST_CHIPS { all.push(one.clone()) }
+    }
+    cx.set(mut c.all, move all)
+    cx.set(mut c.text, if parts.len() > 1 { parts[parts.len() - 1].trim() } else { typed.clone() })
+}
+
+priv fn chips_id(c: Chips) -> str { "chips-${c.all.id}" }
+
+/// A field for several short texts. Enter or a comma adds what was typed, and Backspace in the empty
+/// field takes the last one away.
+///
+/// `v.chip_field("Tags", { s, r => r.chips(s.tags) }) { s, cx => cx.edit_chips(mut s.tags) }`
+pub fn View.chip_field<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> ChipsView, act: (mut S, mut Cx) -> ()) {
+    let id = if v.mode is .Build { v.chips_view(read).id } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "field")
+    let above = v.open_el("label")
+    v.attr("for", "$id-text")
+    v.text(label)
+    v.close_el(above)
+    let line = v.open_el("div")
+    v.attr("class", "kit-chip-line")
+    let list = v.open_el("ul")
+    v.attr("class", "kit-chips")
+    v.attr("aria-label", label)
+    v.on_part("click", PART_CHIP_REMOVE, "", [], act)
+    v.want { s, r =>
+        let n = read(s, mut r).all.len()
+        [i + 1 for i in 0..n]
+    }
+    v.rows { v, i => v.one_chip(i, read) }
+    v.close_el(list)
+    let above = v.open_el("input")
+    v.attr("id", "$id-text")
+    v.attr("autocomplete", "off")
+    v.attr("enterkeyhint", "done")
+    v.value { s, r => read(s, mut r).text }
+    // Enter with nothing typed still sends the form.
+    v.bind("data-keys") { s, r => if read(s, mut r).text.is_empty() { "" } else { "Enter" } }
+    v.on_part("input", PART_CHIP_TEXT, "", [], act)
+    v.on_part("keydown", PART_CHIP_KEY, "", [], act)
+    v.close_el(above)
+    v.close_el(line)
+    v.close_el(outer)
+}
+
+priv fn View.one_chip<S>(mut v: View<S>, i: u64, read: (S, mut Reader) -> ChipsView) {
+    let up = v.open_el("li")
+    v.attr("class", "kit-chip")
+    v.show { s, r => chip_at(read(s, mut r), i) }
+    let button = v.open_el("button")
+    v.attr("type", "button")
+    v.attr("data-value", "${i - 1}")
+    v.bind("aria-label") { s, r =>
+        let c = read(s, mut r)
+        "${c.word}: ${chip_at(c, i)}"
+    }
+    v.text("×")
+    v.close_el(button)
+    v.close_el(up)
+}
+
+/// A row can be asked for its text while it is being removed.
+priv fn chip_at(c: ChipsView, i: u64) -> str { if i <= c.all.len() { c.all[i - 1].clone() } else { "" } }
+
+priv fn View.chips_view<S>(v: View<S>, read: (S, mut Reader) -> ChipsView) -> ChipsView {
+    let r = Reader { deps: [] }
+    read(v.state, mut r)
+}
+
+// --- files ---
+
+/// A place to drop files on, or to press and choose them. `hint` says so. `take` has them in
+/// `cx.files()` both ways; show there what was chosen. The last closure adds fixed attributes to the input.
+///
+/// `v.file_field("Photos", "Drop photos here, or press to choose", { s, cx => cx.set(mut s.photos, cx.files()) }) { v => v.attr("accept", "image/*"); v.attr("multiple", "") }`
+///
+/// `accept` and `multiple` do not hold back what is dropped, so check the files in the handler.
+pub fn View.file_field<S>(mut v: View<S>, label: str, hint: str, take: (mut S, mut Cx) -> (), extra: (mut View<S>) -> ()) {
+    let id = if v.mode is .Build { v.fresh_id("files") } else { "" }
+    let outer = v.open_el("div")
+    v.attr("class", "field")
+    let above = v.open_el("label")
+    v.attr("for", id)
+    v.text(label)
+    v.close_el(above)
+    let zone = v.open_el("div")
+    v.attr("class", "kit-files")
+    v.on("+drop", take)
+    let above = v.open_el("span")
+    v.attr("id", "$id-hint")
+    v.text(hint)
+    v.close_el(above)
+    let above = v.open_el("input")
+    v.attr("type", "file")
+    v.attr("id", id)
+    v.attr("aria-describedby", "$id-hint")
+    extra(mut v)
+    v.on("change", take)
+    v.close_el(above)
+    v.close_el(zone)
+    v.close_el(outer)
+}

@@ -27,6 +27,10 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.21 | Good looks from the start, one command to install, a plainer guide | Released |
 | 0.22 | Data that is fetched again when it is old, lists that load as you scroll, pictures and fonts that load quickly | Released |
 | 0.23 | Large apps in two parts, search details for each page, events of the browser stopped, sound made by your own code | Released |
-| Later | An entry in the public js-framework-benchmark, which is ready in `bench/`. Headers for each request, light or dark before the page is first drawn, row templates for faster lists | Results are published by someone other than us |
+| 0.24 | Answers kept on the server, pages that are ready before the click, a fuller component kit | Released |
+| 0.25 | Projects that start as an admin site, a shop or a blog, and one command that adds a page to list, add, change and delete | Each starts, passes its tests and builds without a change |
+| 0.26 | Examples in the guide that you can change and run in the browser | The first lesson works without installing anything |
+| 0.27 | Trust: a public comparison of agents that build the same apps, with every run and failure, and a security check in each build | The method and all results are in the repository |
+| Later | An entry in the public js-framework-benchmark, which is ready in `bench/`. Row templates for faster lists | Results are published by someone other than us |
 
 **1.0** follows when Blood itself promises compatibility, three apps by other people run on Platelix, and the API has gone two releases without a breaking change.

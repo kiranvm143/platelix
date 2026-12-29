@@ -1,0 +1,35 @@
+namespace market
+
+@derive(std.Json)
+pub struct Price { pub name: str, pub cents: u64 }
+
+/// What the server puts in the page.
+@derive(std.Json)
+pub struct Board { pub title: str, pub prices: Vec<Price> }
+
+pub fn prices() -> platelix.ServerFn<platelix.Nothing, Board> { .Read("prices") }
+pub fn set_price() -> platelix.ServerFn<Price, platelix.Nothing> { .Change("set_price") }
+
+pub struct State { board: platelix.Signal<Board> }
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let start: Option<Board> = try std.json.decode<Board>(cx.start().data)
+    State { board: cx.signal(start ?? Board { title: "", prices: [] }) }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.h1 { v => v.show { s, r => r.with(s.board) { b => b.title.clone() } } }
+        v.ul { v =>
+            v.each({ s, r => r.with(s.board) { b => [i for i in 0..b.prices.len()] } }) { v, i =>
+                v.li { v => v.show { s, r => r.with(s.board) { b => line(b, i) } } }
+            }
+        }
+    }
+}
+
+fn line(b: Board, i: u64) -> str {
+    if i >= b.prices.len() { return "" }
+    let p = b.prices[i]
+    "${p.name} ${p.cents / 100}.${p.cents % 100 / 10}${p.cents % 10}"
+}

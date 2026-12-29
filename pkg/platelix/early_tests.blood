@@ -1,0 +1,148 @@
+namespace platelix
+
+@derive(std.Json)
+struct Tea { id: u64, name: str }
+
+struct Counter { at: Route, teas: Cache<Tea>, note: Signal<str>, away: Signal<bool> }
+
+fn counter(mut cx: Cx) -> Counter {
+    Counter { at: cx.route("/"), teas: cx.cache("teas"), note: cx.signal(""), away: cx.signal(false) }
+}
+
+fn counter_page(mut v: View<Counter>) {
+    v.main { v =>
+        v.on_route { s, cx => cx.arrive(mut s.at) }
+        v.on_data("teas") { s, cx => cx.received(mut s.teas) { move text => (try std.json.decode<Tea>(text)).ok() } }
+        v.on_reply("about") { s, cx => cx.set(mut s.note, cx.input()) }
+        v.on_reply("saved") { _, _ => }
+        v.keep_fresh(60) { s, cx => cx.freshen(mut s.teas) }
+        for id in 1..4 {
+            v.link("/tea/$id") { v =>
+                v.before_click { s, soon => soon.want(s.teas, "/api/teas/$id") }
+                v.text("Tea $id")
+            }
+        }
+        v.button { v =>
+            v.before_click { _, soon => soon.fetch("/api/about") }
+            v.on_click { _, cx => cx.fetch("about", "/api/about") }
+            v.text("About")
+        }
+        v.button { v =>
+            v.on_click { _, cx => cx.request_with("saved", "PUT", "/api/teas/1", "{}", [("If-Match", "v7"), ("X-Who", "me: again")]) }
+            v.text("Save")
+        }
+        v.page({ s, r => r.at(s.at, "/tea/:id") }) { v =>
+            v.derive { s, r, cx => cx.want(mut s.teas, "/api/teas/${r.param(s.at, "/tea/:id", "id")}") }
+            v.h1 { v => v.show { s, r =>
+                let url = "/api/teas/${r.param(s.at, "/tea/:id", "id")}"
+                r.data(s.teas, url, "Loading", { t => t.name.clone() })
+            } }
+        }
+        v.p { v => v.show { s, r => r.get(s.note) } }
+    }
+}
+
+fn early_asked(p: Page<Counter>) -> Vec<str> { ["${a.method} ${a.url}" for a in p.waiting()] }
+
+test "pointing at a link fetches what its page needs, and the page asks no second time" {
+    let p = Page.open(counter, counter_page, "/")
+    p.point_at("Tea 2")
+    p.point_at("Tea 2")
+    assert p.early() == ["/api/teas/2"] && early_asked(p).is_empty()
+    p.press("Tea 2")
+    assert p.early().is_empty() && early_asked(p) == ["GET /api/teas/2"]
+    p.answer("/api/teas/2", 200, "{\"id\":2,\"name\":\"Assam\"}")
+    assert p.heading() == "Assam"
+}
+
+test "what is here and fresh is not fetched, and what is too old is" {
+    let p = Page.open(counter, counter_page, "/tea/1")
+    p.point_at("Tea 1")
+    assert p.early().is_empty()
+    p.answer("/api/teas/1", 200, "{\"id\":1,\"name\":\"Oolong\"}")
+    p.point_at("Tea 1")
+    assert p.early().is_empty()
+    p.visit("/")
+    p.pass_time(61)
+    p.point_at("Tea 1")
+    assert p.early() == ["/api/teas/1"]
+}
+
+test "a plain request can be made early too, and a change ends what was fetched" {
+    let p = Page.open(counter, counter_page, "/")
+    p.point_at("About")
+    p.point_at("Tea 3")
+    assert p.early() == ["/api/about", "/api/teas/3"]
+    p.press("Save")
+    assert p.early().is_empty()
+    p.press("About")
+    p.answer("/api/about", 200, "Since 1902")
+    p.expect("Since 1902")
+}
+
+test "headers of one request go with it alone" {
+    let p = Page.open(counter, counter_page, "/")
+    p.press("Save")
+    assert p.waiting()[0].headers == ["if-match: v7", "x-who: me: again"]
+    p.press("About")
+    assert p.waiting()[1].headers.is_empty()
+}
+
+struct Both { on: Signal<bool> }
+
+fn both(mut cx: Cx) -> Both {
+    cx.header("X-Who", "all")
+    cx.header("X-More", "1")
+    cx.request_with("a", "GET", "/a", "", [("X-WHO", "me")])
+    Both { on: cx.signal(false) }
+}
+
+fn both_page(mut v: View<Both>) { v.p { v => v.text("x") } }
+
+test "a header of the request takes the place of one for all" {
+    let p = Page.open(both, both_page, "/")
+    assert p.waiting()[0].headers == ["x-more: 1", "x-who: me"]
+}
+
+struct Look { now: Signal<str> }
+
+fn look(mut cx: Cx) -> Look { Look { now: cx.signal("") } }
+
+fn look_page(mut v: View<Look>) {
+    v.main { v =>
+        v.on_saved("platelix-theme") { s, cx =>
+            cx.set(mut s.now, cx.saved() ?? "")
+            cx.choose_theme(cx.saved() ?? "")
+        }
+        v.button { v =>
+            v.on_click { s, cx =>
+                let to = if cx.peek(s.now) == "dark" { "light" } else { "dark" }
+                cx.choose_theme(to)
+                cx.set(mut s.now, to)
+            }
+            v.text("Switch")
+        }
+        v.p { v => v.show { s, r => "Now: ${r.get(s.now)}" } }
+    }
+}
+
+test "light or dark is remembered, and followed from another tab" {
+    let p = Page.open_saved(look, [("platelix-theme", "dark")], look_page, "/")
+    p.expect("Now: dark")
+    p.press("Switch")
+    assert p.saved("platelix-theme") == .Some("light")
+    assert p.did()[p.did().len() - 1] == "theme light"
+    p.save_elsewhere("platelix-theme", "dark")
+    p.expect("Now: dark")
+}
+
+test "junk in storage is no theme" {
+    let p = Page.open_saved(look, [("platelix-theme", "<b>")], look_page, "/")
+    assert p.saved("platelix-theme").is_none()
+}
+
+test "the script for the head is allowed by the policy that goes with it" {
+    // tests/early.mjs works the hash out again.
+    assert theme_script().starts_with("<script>try{") && theme_script().contains("(light|dark)$$/")
+    assert theme_policy().starts_with("'sha256-")
+}

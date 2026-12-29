@@ -1,0 +1,10 @@
+/// What a market sells today, and the functions that its page and its server share.
+Package {
+    name: "market"
+    src: "."
+    entry: "market.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

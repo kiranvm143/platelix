@@ -1,0 +1,93 @@
+namespace platelix
+
+fn kept_number() -> ServerFn<u64, str> { .Read("number") }
+fn kept_save() -> ServerFn<u64, str> { .Change("save") }
+fn kept_bad() -> ServerFn<u64, str> { .Change("bad") }
+
+fn kept_handle(r: WebRequest) -> WebAnswer {
+    if r.is_call() {
+        let c = r.calls(1000)
+        c.keep(kept_number(), Keep.seconds(60)) { n, r => if n == 0 { Outcome.fail() } else { Outcome.done("$n at ${r.now}") } }
+        c.on(kept_save()) { n => Outcome.done("saved").changed("number").changed("things") }
+        c.keep(kept_bad(), Keep.seconds(60)) { n, r => Outcome.done("no") }
+        return c.answer()
+    }
+    match r.path {
+        "/time" => r.kept("time", Keep.seconds(60).about("things")) { r => WebAnswer.html(200, "${r.now} ${r.address()}") },
+        "/members" => if r.header("cookie") == "who=ann" { r.kept("members", Keep.seconds(60)) { r => WebAnswer.html(200, "secret of all members") } } else { WebAnswer.redirect(303, "/sign-in") },
+        "/mine" => r.kept("mine", Keep.seconds(60)) { r => WebAnswer.html(200, "hello ${r.header("Cookie")}") },
+        "/later" => r.kept("later", Keep.seconds(60)) { r => if r.step.is_empty() { WebAnswer.ask([Request { tag: "", method: "GET", url: "x", body: "", headers: [] }], "b") } else { WebAnswer.html(200, r.header("authorization")) } },
+        "/sets" => r.kept("sets", Keep.seconds(60)) { r => WebAnswer.html(200, "").header("Set-Cookie", "a=1") },
+        "/hello" => r.kept("hello", Keep.seconds(60)) { r => WebAnswer.html(200, "hello") }.header("set-cookie", "seen=${r.random}"),
+        "/tongue" => r.kept("tongue", Keep.seconds(60)) { r => WebAnswer.html(200, "${r.header("accept-language")} ${r.now}") },
+        _ => WebAnswer.html(404, ""),
+    }
+}
+
+fn kept_none(_r: Request) -> WebReply { WebReply { status: 200, headers: [], body: std.bytes.Bytes.new() } }
+
+test "what is kept is the same for everyone, by address, and for as long as was said" {
+    let t = TestSite.open(kept_handle)
+    let a = t.get("/time", "who=ann", kept_none)
+    t.pass(59)
+    assert t.get("/time", "who=bob", kept_none).text() == a.text()
+    assert t.get("/time?x=1", "", kept_none).text() != a.text()
+    t.pass(1)
+    assert t.get("/time", "", kept_none).text() != a.text()
+    assert t.made() == 3
+}
+
+test "who may not see it is turned away, also when it is there" {
+    let t = TestSite.open(kept_handle)
+    assert t.get("/members", "who=ann", kept_none).status == 200
+    assert t.get("/members", "", kept_none).status == 303
+    assert t.get("/members", "who=ann", kept_none).status == 200 && t.made() == 1
+}
+
+test "what belongs to one person is refused, with what to do" {
+    let t = TestSite.open(kept_handle)
+    for (path, why) in [("/mine", "it read \"cookie\""), ("/later", "it read \"authorization\""), ("/sets", "it sets a cookie")] {
+        for _ in 0..2 {
+            let a = t.get(path, "who=ann", kept_none)
+            assert a.status == 500 && a.text().contains(why) && !a.text().contains("who=ann")
+        }
+    }
+    let r = call_req("POST", "/time", "", "", [])
+    assert kept_handle(r).kept[0].wrong.contains("GET")
+    let c = kept_handle(call_req("POST", "/_fn/bad", "", "1", [("sec-fetch-site", "same-origin")]))
+    assert c.kept[0].wrong.contains("Use c.on")
+    let blank = r.kept("", Keep.seconds(1)) { r => WebAnswer.html(200, "") }
+    assert blank.kept[0].wrong.contains("no name")
+    let more = call_req("GET", "/", "", "", []).kept("x", Keep.seconds(1)) { r => WebAnswer.html(200, "") }.then("b", 1)
+    assert more.kind == 'k' && more.kept[0].wrong.contains("sent after it")
+}
+
+test "a header that is read makes another answer, and one that is added goes to one person" {
+    let t = TestSite.open(kept_handle)
+    let mr = t.get_with("/tongue", [("accept-language", "mr")], kept_none)
+    t.pass(1)
+    assert t.get_with("/tongue", [("accept-language", "en")], kept_none).text().starts_with("en ")
+    assert t.get_with("/tongue", [("Accept-Language", "mr"), ("cookie", "x")], kept_none).text() == mr.text()
+    let (a, b) = (t.get("/hello", "", kept_none), t.get("/hello", "", kept_none))
+    assert a.text() == b.text() && t.made() == 3
+    let (one, two) = (first_of(a.headers, "set-cookie"), first_of(b.headers, "set-cookie"))
+    assert one.len() > 0 && one != two
+}
+
+test "a change drops what is old, by name and by what it is about" {
+    let t = TestSite.open(kept_handle)
+    let page = t.get("/time", "", kept_none).text()
+    let was = t.call(kept_number(), 7, "", kept_none)
+    let _ = t.call(kept_number(), 8, "", kept_none)
+    assert t.made() == 3
+    t.pass(1)
+    assert t.call(kept_number(), 7, "", kept_none) is .Done(x) && was is .Done(y) && x == y
+    assert t.call(kept_save(), 1, "", kept_none) is .Done(_)
+    assert t.call(kept_number(), 7, "", kept_none) is .Done(x) && was is .Done(y) && x != y
+    assert t.get("/time", "", kept_none).text() != page
+    // A failure is not kept.
+    assert t.call(kept_number(), 0, "", kept_none) is .Failed
+    let n = t.made()
+    assert t.call(kept_number(), 0, "", kept_none) is .Failed
+    assert t.made() == n + 1
+}

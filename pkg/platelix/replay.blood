@@ -238,7 +238,7 @@ fn Watched.follow_up<S>(mut x: Watched<S>) -> Vec<str> {
     let went: Vec<str> = []
     for a in std.mem.take(mut x.dom.asks) {
         match a {
-            .Fetch { tag, method, url, body } => x.wait_for(tag, "$method $url\n$body", a),
+            .Fetch { tag, method, url, body, .. } => x.wait_for(tag, "$method $url\n$body", a),
             .Listen { tag, url } => x.wait_for(tag, "LISTEN $url", a),
             .Timer { tag, .. } => {
                 let rest = x.pending.filter { p => p.tag != tag || !(p.ask is .Timer { .. }) }
@@ -543,13 +543,9 @@ fn Watched.ask_again<S>(mut x: Watched<S>, only_timers: bool) {
     for p in x.pending {
         if only_timers && !(p.ask is .Timer { .. }) { continue }
         match p.ask {
-            .Fetch { tag, method, url, body } => {
+            .Fetch { tag, method, url, body, headers } => {
                 if method != "GET" { continue }
-                x.v.ops.op(OP_FETCH)
-                x.v.ops.str(tag)
-                x.v.ops.str(method)
-                x.v.ops.str(url)
-                x.v.ops.str(body)
+                x.v.ops.fetch(tag, method, url, body, headers)
             }
             .Listen { tag, url } => {
                 x.v.ops.op(OP_STREAM)
@@ -582,7 +578,7 @@ fn page_part(b: [u8], mut out: std.bytes.Bytes) -> bool {
         for _ in 0..names { if dom_u32(b, mut c) == 0 { let _ = dom_str(b, mut c) } }
         for _ in 0..strings { let _ = dom_str(b, mut c) }
         if op == OP_FLAG { c.at += 1 }
-        let asks = op == OP_GO || op == OP_REPLACE || op == OP_FOCUS || op == OP_STOP || op == OP_SAY || op == OP_TIMER || op == OP_FETCH || op == OP_STREAM || op == OP_UPLOAD
+        let asks = op == OP_GO || op == OP_REPLACE || op == OP_FOCUS || op == OP_STOP || op == OP_SAY || op == OP_TIMER || op == OP_FETCH || op == OP_FETCH_WITH || op == OP_STREAM || op == OP_UPLOAD
             // Request headers, the outbox and whose it is are not among these: the page needs them again.
             || op == OP_READ || op == OP_SAVE || op == OP_COPY || op == OP_SOCKET || op == OP_SEND || op == OP_BROWSER || op == OP_LATER || op == OP_KEPT || op == OP_CLEAR
         // A dialog may have closed since. Those that are open are opened at the end.

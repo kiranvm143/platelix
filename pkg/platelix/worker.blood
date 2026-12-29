@@ -26,6 +26,8 @@ pub struct WebRequest {
     pub step: str
     /// The answers to what was asked with [[WebAnswer.ask]], in the same order.
     pub answers: Vec<WebReply>
+    /// The kept answer that this request is to make, if there was none.
+    priv turn: Option<KeptTurn>
 }
 
 /// What another server has answered. Status 0 is no answer at all.
@@ -40,6 +42,10 @@ pub struct WebAnswer {
     priv step: str
     priv wait: u32
     priv asks: Vec<Request>
+    /// None or one, for [[WebRequest.kept]].
+    priv kept: Vec<KeptAnswer>
+    /// What is old now, for [[WebAnswer.changed]].
+    priv changed: Vec<str>
 }
 
 /// The first header called `name`, whose letters may be large or small, or "".
@@ -71,7 +77,7 @@ fn first_of(all: Vec<(str, str)>, name: str) -> str {
 priv fn web_answer(kind: u8, status: u32, body: str) -> WebAnswer {
     let b = std.bytes.Bytes.new()
     b.push_str(body)
-    WebAnswer { kind: kind, status: status, headers: [], body: move b, step: "", wait: 0, asks: [] }
+    WebAnswer { kind: kind, status: status, headers: [], body: move b, step: "", wait: 0, asks: [], kept: [], changed: [] }
 }
 
 /// Text of the type `kind`, such as "text/plain; charset=utf-8".
@@ -121,6 +127,7 @@ pub fn WebAnswer.ask(move requests: Vec<Request>, step: str) -> WebAnswer {
 /// What it then answers goes down the same connection, and only its body counts. For slow parts of a page and for
 /// `text/event-stream`.
 pub fn WebAnswer.then(move a: WebAnswer, step: str, ms: u32) -> WebAnswer {
+    if a.kept.len() > 0 { return (move a).kept_wrong("more is to be sent after it, and only a whole answer can be kept") }
     a.kind = 't'
     a.step = step.clone()
     a.wait = ms
@@ -182,6 +189,43 @@ priv fn read_bytes(b: [u8], mut c: DomCursor) -> std.bytes.Bytes {
     out
 }
 
+fn say_strs(mut out: std.bytes.Bytes, all: Vec<str>) {
+    out.push_u32_le(all.len().to_u32())
+    for s in all { say_to(mut out, s) }
+}
+
+/// Everything but the body, whose end is the end of the whole.
+fn say_answer(mut out: std.bytes.Bytes, a: WebAnswer) {
+    out.push_byte(a.kind)
+    out.push_u32_le(a.status)
+    out.push_u32_le(a.wait)
+    say_to(mut out, a.step)
+    out.push_u32_le(a.headers.len().to_u32())
+    for (n, v) in a.headers {
+        say_to(mut out, n)
+        say_to(mut out, v)
+    }
+    out.push_u32_le(a.asks.len().to_u32())
+    for r in a.asks {
+        for s in [r.method.clone(), r.url.clone(), r.body.clone()] { say_to(mut out, s) }
+        say_strs(mut out, r.headers)
+    }
+    say_strs(mut out, a.changed)
+    for one in a.kept {
+        say_to(mut out, one.name)
+        out.push_u32_le(one.how.seconds)
+        out.push_u32_le(one.how.old)
+        say_to(mut out, one.how.per)
+        say_strs(mut out, one.how.about)
+        say_strs(mut out, one.reads)
+        say_to(mut out, one.wrong)
+        for made in one.made {
+            say_answer(mut out, made)
+            out.push_bytes(made.body.view_of())
+        }
+    }
+}
+
 /// Answer what `platelix-server.js` sends. This is the whole of `platelix_web` in a worker's
 /// `exports.blood`.
 pub fn web_call(b: [u8], handle: (WebRequest) -> WebAnswer) -> std.bytes.Bytes {
@@ -196,29 +240,35 @@ pub fn web_call(b: [u8], handle: (WebRequest) -> WebAnswer) -> std.bytes.Bytes {
     let headers = read_pairs(b, mut c)
     let settings = read_pairs(b, mut c)
     let body = read_bytes(b, mut c)
+    let answers = read_replies(b, mut c)
+    let turn: Option<KeptTurn> = .None
+    if c.at < b.len() {
+        let name = dom_str(b, mut c)
+        let per = dom_str(b, mut c)
+        let inner = dom_str(b, mut c)
+        turn = .Some(KeptTurn { name: move name, per: move per, step: move inner, answers: read_replies(b, mut c) })
+    }
+    let a = handle(WebRequest { method: move method, path: move path, query: move query, headers: move headers, body: move body, settings: move settings, now: now, random: move random, step: move step, answers: move answers, turn: move turn })
+    let out = std.bytes.Bytes.new()
+    say_answer(mut out, a)
+    out.push_bytes(a.body.view_of())
+    out
+}
+
+priv fn read_replies(b: [u8], mut c: DomCursor) -> Vec<WebReply> {
     let answers: Vec<WebReply> = []
     for _ in 0..dom_u32(b, mut c) {
         let status = dom_u32(b, mut c)
         let all = read_pairs(b, mut c)
         answers.push(WebReply { status: status, headers: move all, body: read_bytes(b, mut c) })
     }
-    let a = handle(WebRequest { method: move method, path: move path, query: move query, headers: move headers, body: move body, settings: move settings, now: now, random: move random, step: move step, answers: move answers })
-    let out = std.bytes.Bytes.new()
-    out.push_byte(a.kind)
-    out.push_u32_le(a.status)
-    out.push_u32_le(a.wait)
-    say_to(mut out, a.step)
-    out.push_u32_le(a.headers.len().to_u32())
-    for (n, v) in a.headers {
-        say_to(mut out, n)
-        say_to(mut out, v)
+    answers
+}
+
+fn WebRequest.clone_request(r: WebRequest) -> WebRequest {
+    WebRequest {
+        method: r.method.clone(), path: r.path.clone(), query: r.query.clone(), headers: [(n.clone(), v.clone()) for (n, v) in r.headers], body: r.body.clone(), settings: [(n.clone(), v.clone()) for (n, v) in r.settings],
+        now: r.now, random: r.random.clone(), step: r.step.clone(), answers: [w.clone_reply() for w in r.answers],
+        turn: match r.turn { .Some(t) => .Some(KeptTurn { name: t.name.clone(), per: t.per.clone(), step: t.step.clone(), answers: [w.clone_reply() for w in t.answers] }), .None => .None },
     }
-    out.push_u32_le(a.asks.len().to_u32())
-    for r in a.asks {
-        for s in [r.method.clone(), r.url.clone(), r.body.clone()] { say_to(mut out, s) }
-        out.push_u32_le(r.headers.len().to_u32())
-        for h in r.headers { say_to(mut out, h) }
-    }
-    out.push_bytes(a.body.view_of())
-    out
 }

@@ -1,6 +1,6 @@
 {
   "name": "platelix",
-  "version": "0.23.2",
+  "version": "0.24.0",
   "description": "The Blood UI framework agents get right the first time",
   "keywords": ["blood", "blood-lang", "ui", "framework", "web", "wasm", "webassembly", "cli"],
   "type": "module",

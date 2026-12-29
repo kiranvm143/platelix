@@ -11,7 +11,7 @@ import { links } from "../cli/links.mjs";
 import { lint, signatures } from "../cli/lint.mjs";
 import { styles } from "../cli/styles.mjs";
 import { words } from "../cli/words.mjs";
-import { fileOf, fill, hasSite, siteFiles } from "../cli/site.mjs";
+import { THEME, chooses, dusk, fileOf, fill, hasSite, siteFiles } from "../cli/site.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const repo = fileURLToPath(new URL("..", import.meta.url));
 
@@ -97,6 +97,10 @@ const doc = `<!doctype html><html lang="en" class=x><head><title>All</title><met
 assert.equal(fill(doc, shown({ attrs: ` lang="ar" dir="rtl"`, head: `<title>One</title><meta name="description" content="new">` })),
   `<!doctype html><html class=x lang="ar" dir="rtl"><head><meta name=viewport content=w><link rel="modulepreload" href="/platelix.js"><title>One</title><meta name="description" content="new">\n</head><body><div id="app"><p>$& hi</p></div>\n<script>D</script><script type="module" src="/start.js"></script></body></html>`);
 assert.doesNotMatch(fill(doc, shown({ plain: true })), /<script|preload/);
+// Light or dark is chosen before the style sheets, and also on the pages that have no app.
+assert.ok(dusk(doc).includes(`content=w>${THEME}\n  <link`) && dusk(dusk(doc)) === dusk(doc));
+assert.equal(fill(dusk(doc), shown({ plain: true })).split("<script").length, 2);
+assert.deepEqual([chooses(["cx.set(mut s.theme, x)"]), chooses(["", "cx.choose_theme(to)"]), chooses(["v.theme_button(\"Dark\")"])], [false, true, true]);
 assert.match(fill(`<!doctype html><html><title>x</title><div class=y id=app></div>`, shown({ head: "<title>One</title>" })), /^<!doctype html><html><title>One<\/title>\n<div class=y id=app><p>/);
 assert.throws(() => fill("<main id=app></main>", shown()), /needs <div id="app">/);
 const site = (pages, more = {}, taken) => siteFiles({ address: "https://a.com", pages: pages.map(shown), ...more }, doc, taken);

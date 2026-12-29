@@ -1,0 +1,40 @@
+namespace platelix
+
+struct Tagged { tags: Chips, sent: Signal<str>, on: Signal<bool>, n: Signal<i64> }
+
+fn tagged(mut cx: Cx) -> Tagged { Tagged { tags: cx.chips(["tea"], "काढा"), sent: cx.signal(""), on: cx.signal(true), n: cx.signal(-5) } }
+
+fn tag_page(mut v: View<Tagged>) {
+    v.form { v =>
+        v.on_submit { s, cx =>
+            let all = cx.chip_texts(mut s.tags)
+            cx.set(mut s.sent, std.text.join(all, "+"))
+            cx.set_chips(mut s.tags, [])
+        }
+        v.chip_field("Tags", { s, r => r.chips(s.tags) }) { s, cx => cx.edit_chips(mut s.tags) }
+        v.switch_field("On", { s, r => r.get(s.on) }) { s, cx => cx.set(mut s.on, cx.ticked()) }
+        v.number_field("Degrees", -10, 10, 5, { s, r => r.get(s.n) }) { s, cx => cx.set_number(mut s.n) }
+        v.button { v => v.text("Send") }
+    }
+    v.p { v => v.show { s, r => "Sent ${r.get(s.sent)}, ${r.chip_texts(s.tags).len()} left" } }
+}
+
+test "a chip that was typed and not added is sent too" {
+    let p = Page.open(tagged, tag_page, "/")
+    assert p.has("काढा: tea")
+    p.fill("Tags", "milk")
+    p.press("Send")
+    p.expect("Sent tea+milk, 0 left")
+}
+
+test "below nought" {
+    let p = Page.open(tagged, tag_page, "/")
+    p.fill("Degrees", "-50")
+    p.press("On")
+    assert p.value("Degrees") == "-10" && !p.ticked("On")
+}
+
+test "a server writes the same parts" {
+    let page = render_page(tagged, "", tag_page)
+    assert page.html.contains("role=\"switch\" checked") && page.html.contains("value=\"-5\"") && page.html.contains("tea")
+}
