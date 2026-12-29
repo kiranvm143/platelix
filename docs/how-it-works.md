@@ -30,7 +30,7 @@ Changes travel as one block of bytes, described in [`ops.blood`](../pkg/platelix
 
 ## The browser side
 
-`js/platelix.js` is the only JavaScript. WebAssembly cannot touch the DOM by itself, so it applies each block and sends events back.
+`js/platelix.js` is the only JavaScript that every app needs; a few smaller files beside it load when an app uses pointers, drawing or sound. WebAssembly cannot touch the DOM by itself, so it applies each block and sends events back.
 
 - **Listeners are shared.** Events that bubble, such as `click` and `input`, have one listener on the mount element, and each element holds only its slot number. Other events get a listener on the element.
 - **Events wait their turn.** Changing the DOM can cause events: removing a focused field blurs it. Those wait until the current change is finished, and are dropped if their element has gone.

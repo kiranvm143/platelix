@@ -1,49 +1,69 @@
-# What we measured with coding agents
+# Working with an AI agent
 
-We expect agents to write most Platelix apps, so we watched some do it.
+Tell your coding agent what you want, and it writes the app. You try it and read the code. This page shows how to do that with Platelix.
 
-**How.** Each agent got a new project made by `platelix new`, a page of plain requirements, and nothing else: no web, no browser, no other folder. It had never seen Platelix. When it said it was done, a browser test it knew nothing about checked each requirement in Chromium. Every run counted; none was repeated to get a better number.
+It works with any agent that can read files and run commands. New to Platelix? Do [Your first app](start.md) first; it takes about ten minutes.
 
-Five tasks: an expense list, a quiz, a contact book, a stock table and seat booking. Two models from one vendor, a large one and a small, cheap one. One run for each task, model and version, 28 December 2026.
+## Start
 
-| | 0.6 | 0.7 |
-| --- | ---: | ---: |
-| **Small model**: requirements met | 79 of 85 | **85 of 85** |
-| Apps with nothing wrong | 2 of 5 | **5 of 5** |
-| Tokens, all five tasks | 613,000 | 543,000 |
-| **Large model**: requirements met | 85 of 85 | 85 of 85 |
-| Tokens, all five tasks | 574,000 | **432,000** |
-| Tool calls, all five tasks | 62 | **40** |
+```sh
+platelix new my_app
+cd my_app
+git init && git add -A && git commit -m "Start"
+```
 
-The large model already got everything right on 0.6, by reading the framework's source. On 0.7 it needed a quarter fewer tokens.
+Open the `my_app` folder in your agent. Three files in it are there for the agent:
 
-The small model shipped three faulty apps on 0.6. It had no way to try them, and said so. On 0.7 it wrote tests and ran them. That took more tool calls, 98 against 79, though fewer tokens.
+- `AGENTS.md` says how to work in the project, step by step. Many agents read it by themselves. If yours does not, begin with "Read AGENTS.md first."
+- `PLATELIX.md` teaches Platelix. Your agent does not have to know it, or Blood, beforehand.
+- `PLATELIX-API.md` lists every function, to search in.
 
-## What to make of it
+## Ask
 
-- **It is a small sample.** One run each cannot tell a real difference of a few percent from luck.
-- **We wrote the tasks and the judge.** Both are in [bench/agents](../bench/agents), so you can run them with your own agent.
-- **Three tasks are easier on 0.7 than they should be.** We wrote its example apps after seeing the expense list, quiz and contact book on 0.6. The stock table and seat booking came after the examples. On those two, the small model went from 32 to 35 of 35, and used 4% more tokens.
-- **0.7 changed while we measured.** The first four tasks ran on an early build. We fixed what the agents ran into, and seat booking ran on the result. The small model then did the stock table again: 20 of 20, with 117,000 tokens in place of 150,000. That repeat is not in the table. The last fixes, from seat booking, have not been measured.
-- **We corrected the judge once.** It read hidden screen reader text as if it were on the page, and marked that repeat run 19 of 20. We judged every app again with the correction, and no other result changed.
-- **It says nothing about other frameworks.** We have not run these tasks on any.
+Say what a person should be able to do, not how to build it. For example:
 
-## With 0.8
+> Make a list of things that neighbours can borrow. I can add a thing with its owner. Each thing has a Borrow button that asks for a name, and a Return button. The list is still there after a reload. It must be easy to use on a phone. Write a test for each of these.
 
-Two single runs of the small model on 0.8, just before release. An order desk with tabs, a menu, a search field with suggestions, sorting and Undo met 17 of 17 requirements, for 116,000 tokens. The stock table met 20 of 20 again. We tried the order desk on 0.7 too, but stopped that run before the agent had finished, so there is no fair comparison to give.
+Name the things that matter to you: what happens when a field is empty, what should be kept, which pages there are.
 
-## What the agents found
+## What your agent can do by itself
 
-Each was asked for a blunt list of what confused it. These led to changes in 0.7:
+It can check and try its own work before it tells you that it is done.
 
-| They said | Now |
+| Command | What it does |
 | --- | --- |
-| There are no docs, so I read the source | `PLATELIX.md` in every project |
-| I cannot test without counting slot numbers | `platelix.Page` uses the names a person sees |
-| An attribute cannot be taken off | `v.bind_opt` |
-| A second `set_query` undoes the first | They add up |
-| A row that moves loses the cursor | It keeps it |
-| I cannot tell in a handler whether the form is on its way | `cx.busy` |
-| A timer cannot be called off | `cx.stop` |
-| The guide is too long to read in one go | Half as long since 0.8, with the function list in a file to search |
-| A combobox has nowhere to show an error | `cx.refuse` |
+| `platelix check` | Finds mistakes in the code. Each comes with its line and how to fix it. |
+| `platelix test` | Runs the tests, without a browser. They use the names on the page: press "Add", expect "Milk". |
+| `platelix see` | Prints the page of the running app as text. `--picture` makes a picture. |
+| `platelix do press "Add"` | Uses the app as a person would. Also `do type "Name" "Ann"` and `do go /about`. |
+| `platelix why` | Says what the last steps changed, and why. |
+| `platelix look` | Puts every page on one sheet: loading, empty, failed, with very long words, on a phone and in the dark. It names what looks wrong. |
+| `platelix build` | Writes the finished app to `dist/`. |
+
+`see`, `do` and `why` need `platelix dev` running in the background. Pictures and `see` need Chrome, Edge or Chromium on your computer. The agent has a page of its own, so your tab stays as you left it.
+
+**Agents that use MCP** can have most of this as tools. Give yours the command `platelix mcp`, to be run in the project's folder. The tools are `see`, `press`, `type`, `go`, `why`, `check`, `test` and `review`.
+
+## Look over what it made
+
+1. **Use the app.** Run `platelix dev` and try it.
+2. **See every page at once** with `platelix look`.
+3. **Read the change on one page** with `platelix review`. It puts first what you should look at most: other sites the app talks to, server functions that anyone can call, tests that were removed. It can miss things, so read the code that matters to you as well.
+4. **Read the tests.** They say in plain words what the app does.
+
+Then commit, and ask for the next thing.
+
+## When something is wrong
+
+- **The app fails while you use it.** The page shows what went wrong and offers it **as a test**. `platelix bug --save` puts that test in the project. Ask your agent to make it pass.
+- **Something on the page should be different.** In the inspector of `platelix dev`, choose **Pick an element**, write what you want, and press **Copy for my agent**. Your agent then knows which element you mean and where its code is.
+
+More about each of these is in the [guide](guide.md#letting-your-agent-use-the-app).
+
+## A newer Platelix
+
+`platelix upgrade` brings a project up to date, the agent's guide included. It runs your tests, and puts everything back if they fail.
+
+## How well does it work?
+
+We gave agents that had never seen Platelix a new project and a page of requirements, and checked what they built in a real browser. [What we measured](../bench/agents/README.md) has the results, the limits and the tasks, so that you can try them with your own agent.

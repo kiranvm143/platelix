@@ -102,7 +102,7 @@ pub fn app(mut v: platelix.View<State>) {
                 v.h2 { v => v.text("Made for AI agents") }
                 v.p { v => v.text("Tell your agent what you want. Every project comes with a short guide that teaches it Platelix, and it can open the app, press buttons and test its own work. If it makes a mistake, the message says how to fix it.") }
                 v.p { v => v.text("The tests read like instructions, so you can check them too: press this, expect that.") }
-                v.p { v => to(mut v, "$REPO/blob/main/docs/agents.md", "See how agents did in our test") }
+                v.p { v => to(mut v, "$REPO/blob/main/docs/agents.md", "How to work with your agent") }
             }
             v.pre { v => v.code { v => v.show { s, r => s.check.clone() } } }
         }

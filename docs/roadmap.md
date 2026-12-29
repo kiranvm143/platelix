@@ -10,7 +10,7 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.4 | Routing: nested pages, query text, guards, scroll position | Released |
 | 0.5 | Data: shared requests, retries, file uploads, live updates | Released |
 | 0.6 | Accessibility: dialogs, announcements, cursor after a page change, audits | Released. Still to do: a person trying it with a screen reader |
-| 0.7 | Made for agents: tests without a browser that find things by name, errors an agent can act on, one reference file, measured with real agents | Released. [What we measured](agents.md) |
+| 0.7 | Made for agents: tests without a browser that find things by name, errors an agent can act on, one reference file, measured with real agents | Released. [What we measured](../bench/agents/README.md) |
 | 0.8 | Component kit: dialog, menu, tabs, combobox, table, toast | Released. The table part is sortable headings |
 | 0.9 | Large lists: only the visible rows exist | Released. No gaps, and at most 1 late frame in 200 with the processor slowed four times (`tests/log.mjs`) |
 | 0.10 | Motion: enter, leave and move transitions | Released |
