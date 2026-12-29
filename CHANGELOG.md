@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.23.1
+
+- **The same app always builds the same files.** For large apps, which load in two parts, `platelix build` could choose slightly different parts each time. The app worked either way, but an offline app could tell people that a new version was there when nothing had changed. The choice no longer depends on chance, on the clock or on how busy your computer is.
+- The page about [working with an AI agent](docs/agents.md) is new: how to start, what your agent can check by itself, and how to look over its work.
+
 ## 0.23.0
 
 Large apps open sooner, and the last larger gaps are closed: search details, events and live sound.
