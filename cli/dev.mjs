@@ -44,6 +44,16 @@ function client(shown) {
 // What `dev` answers itself, also when the project has a server half.
 const OURS = /^\/(?:__platelix\/|(?:app\.wasm|sound\.wasm|app\.css|sw\.js|offline\.js|platelix(?:-\w+)?\.js)(?:\?|$))/;
 
+/** Safari keeps a `Secure` cookie only from https, also on this computer, where other browsers trust http. Without this nobody could sign in there while developing. */
+export function forSafari(request, answer) {
+  const cookies = answer.headers.getSetCookie();
+  if (!cookies.length || !/AppleWebKit\/(?!.*Chrom)/.test(request.headers.get("user-agent") ?? "") || new URL(request.url).protocol === "https:") return answer;
+  const headers = new Headers(answer.headers);
+  headers.delete("set-cookie");
+  for (const c of cookies) headers.append("set-cookie", c.replace(/;\s*secure(?=\s*(;|$))/gi, ""));
+  return new Response(answer.body, { status: answer.status, statusText: answer.statusText, headers });
+}
+
 /** The package in server/, built and running, with `env` from server/dev.mjs. What that file made stays until it changes. */
 async function serverHalf(root, old, log, file, base) {
   const it = findServer(root);
@@ -62,7 +72,7 @@ async function serverHalf(root, old, log, file, base) {
   const site = worker(await WebAssembly.compile(await readFile(wasm)), {
     settings: names((v) => typeof v === "string"), services: names((v) => typeof v?.fetch === "function"), files: (request) => file(new URL(request.url).pathname), log,
   });
-  return { when, env, node: forNode, fetch: (request) => site.fetch(request, env) };
+  return { when, env, node: forNode, fetch: async (request) => forSafari(request, await site.fetch(request, env)) };
 }
 
 /** `extra` is for `platelix look`: `script` goes before everything else in each page, and `take(req, res)` may answer a request to /__platelix/. */

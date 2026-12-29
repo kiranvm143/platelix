@@ -133,6 +133,14 @@ export function offline({ reply, carried, requests, stop, under }) {
 
   // Installed apps stay open for days, so look for a newer version whenever one comes to the front.
   if (WORKER) navigator.serviceWorker?.register(WORKER).then((reg) => {
+    // Loaded again while a newer version waits, and still the old one: Safari does not tell the
+    // service worker about loading again. If no other tab is open, change now and load once more.
+    if (reg.waiting && navigator.serviceWorker.controller && performance.getEntriesByType("navigation")[0]?.type === "reload") {
+      const change = () => location.reload();
+      navigator.serviceWorker.addEventListener("controllerchange", change, { once: true });
+      setTimeout(() => navigator.serviceWorker.removeEventListener("controllerchange", change), 5000);
+      navigator.serviceWorker.controller.postMessage("platelix-again");
+    }
     const look = () => { if (reg.waiting && navigator.serviceWorker.controller && !newer) { newer = 1; news(); } };
     look();
     reg.addEventListener("updatefound", () => reg.installing?.addEventListener("statechange", look));

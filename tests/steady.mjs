@@ -255,10 +255,16 @@ try {
   await page.waitForTimeout(100);
   assert.equal(asked.length, 1);
   await page.reload();
+  await heading("Report");
   await page.evaluate("spoil()");
-  accept = true;
+  asked = []; accept = true;
+  // The page itself loads again: waited for as a load, which every browser tells in the same way.
+  const loaded = page.waitForEvent("load");
   await button("Work out").click();
-  await page.waitForFunction(() => window.app && !document.querySelector(".toast") && WebAssembly.Instance.toString().includes("native"));
+  await until("the question again", () => asked.length === 1);
+  await loaded;
+  await heading("Report");
+  assert.equal(await page.evaluate(() => WebAssembly.Instance.toString().includes("native") && !document.querySelector(".toast")), true, "a new page");
   assert.equal(path(), "/report");
   await numbers.fill("8");
   await button("Work out").click();

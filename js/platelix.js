@@ -546,10 +546,13 @@ export async function mount(root, source, { data = document.getElementById("plat
   }
 
   const modals = new Map(); // id -> what had the cursor before it opened
+  // Safari does not give the cursor to a button that is pressed, so the last press is kept too.
+  let clicked;
+  root.addEventListener("click", (e) => { clicked = e.target.closest?.("button, a"); }, true);
   function openModal(id) {
     const n = nodes[id];
     n.$tagged = true;
-    modals.set(id, document.activeElement);
+    modals.set(id, document.activeElement === document.body ? clicked ?? document.body : document.activeElement);
     n.addEventListener("cancel", (e) => e.preventDefault());
     // The browser closes it on a second Escape whatever the app says; the app decides here.
     n.addEventListener("close", () => { if (nodes[id] === n && n.isConnected) n.showModal(); });

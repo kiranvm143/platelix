@@ -17,6 +17,8 @@
 
 @layer base {
   *, ::before, ::after { box-sizing: border-box; }
+  /* An iPhone on its side would make some of the text larger than the rest. */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { margin: 0; background: var(--page); color: var(--text); font: 1.0625rem/1.55 system-ui, sans-serif; overflow-wrap: break-word; }
   main { max-width: 42rem; margin: 0 auto; padding: clamp(1.5rem, 6vw, 4rem) 1.25rem 5rem; }
   h1, h2, h3 { line-height: 1.2; text-wrap: balance; margin: 2rem 0 .75rem; }
@@ -81,4 +83,11 @@
   dialog > :first-child, dialog form > :first-child { margin-top: 0; }
   dialog form { margin: 0; }
   dialog::backdrop { background: rgb(20 10 12 / .5); }
+
+  /* For a finger. An iPhone zooms into the page for text to type in that is smaller than 16 pixels,
+     and pressing a button twice in a row should not zoom either. */
+  @media (pointer: coarse) {
+    input:not([type=checkbox], [type=radio]), select, textarea { font-size: max(16px, 1em); }
+    button, select, label, a { touch-action: manipulation; }
+  }
 }

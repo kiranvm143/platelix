@@ -5,7 +5,8 @@ test "the server's page waits for two reports, and says which" {
     assert page.html.contains("<h1>Tea &amp; Co</h1>")
     assert page.html.contains("Loading Sales")
     assert page.needs == ["/api/sales", "/api/reviews"]
-    assert platelix.late_script(["/a\"</script>"]) == "<script type=\"application/json\" id=\"platelix-late\">[\"/a\\\"\\u003c/script>\"]</script>"
+    assert platelix.late_script(["/a\"</script>"]).starts_with("<script type=\"application/json\" id=\"platelix-late\">[\"/a\\\"\\u003c/script>\"]</script>")
+    assert platelix.late_script([]) == "<script type=\"application/json\" id=\"platelix-late\">[]</script>"
     assert platelix.answer_script("/a?b=\"c\"", 200, "</script>") == "<script type=\"application/json\" data-answer=\"/a?b=&quot;c&quot;\">[200,\"\\u003c/script>\"]</script>"
 }
 

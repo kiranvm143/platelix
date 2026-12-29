@@ -167,6 +167,9 @@ pub fn View.menu<S>(mut v: View<S>, label: str, items: Vec<str>, read: (S, mut R
     let above = v.open_el("button")
     v.attr("type", "button")
     v.attr("id", "$id-button")
+    // Safari gives the cursor to a pressed button only if this is written out. Without it the press
+    // would close what is open, and then open it again.
+    v.attr("tabindex", "0")
     v.attr("aria-haspopup", "menu")
     v.attr("aria-controls", "$id-list")
     v.attr("data-keys", "ArrowDown ArrowUp")

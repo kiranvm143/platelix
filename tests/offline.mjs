@@ -208,6 +208,8 @@ try {
   await update();
   await page.getByText("A new version is ready.").waitFor();
   await page.reload();
+  // Both versions have this heading, and in Safari's engine the old one shows for a moment.
+  await until("the third version", () => state().then((s) => s === "false false 1", () => false));
   await page.getByRole("heading", { name: "To do, second" }).waitFor();
   assert.equal(await (await page.goto(`${site}/auth/back`)).text(), "from the server");
   await down();

@@ -12,9 +12,13 @@ const not = (...left) => ALL.filter((n) => !left.includes(n));
 /** What does not pass yet, and what is known about it. */
 const MUST = {
   chromium: ALL,
-  // steady: loading again after a second failure.
+  // steady: loading again after a second failure. The end of the test now waits for the load itself;
+  // it belongs here once it has passed in Firefox.
   firefox: not("steady"),
-  // functions: the example's sign-in cookie is only for https, and these tests are on http. draw: 40 drawings with WebGL one after another. offline: a new version is not found while the tests' own server runs. stream: the app seems to start only once the whole page is there.
+  // Mended and tried by hand in WebKit 2.52 on Linux, but not yet seen to pass here. Take each one out
+  // of this list when it has: draw (Safari takes the graphics from the oldest scene), functions (Safari
+  // keeps an https cookie only from https), offline (Safari does not say that a page is loaded again),
+  // stream (Safari starts a script only once it has something to show).
   webkit: not("draw", "functions", "offline", "stream"),
 }[browser];
 const names = process.argv.length > 2 ? process.argv.slice(2) : ALL;
