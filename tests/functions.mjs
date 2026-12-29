@@ -3,13 +3,15 @@
 // Run after scripts/build.sh.
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
+import https from "node:https";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { dev } from "../cli/dev.mjs";
+import { dev, forSafari } from "../cli/dev.mjs";
 import { build, create, findings } from "../cli/project.mjs";
 import { store } from "../examples/tasks_server/dev.mjs";
 import { forNode, worker } from "../js/platelix-server.js";
@@ -29,6 +31,15 @@ const apart = (app, server) => {
 apart(at("dist/tasks.wasm"), at("dist/tasks_server.wasm"));
 console.log(`ok: nothing of the server is in the browser's half (${gzipSync(readFileSync(at("dist/tasks.wasm")), { level: 9 }).length} bytes with gzip)`);
 
+{
+  const answer = () => new Response("in", { status: 201, headers: [["set-cookie", "a=1; Path=/; Secure; HttpOnly"], ["set-cookie", "b=secure; secure"]] });
+  const by = (agent, url = "http://localhost/") => forSafari(new Request(url, { headers: { "user-agent": agent } }), answer()).headers.getSetCookie();
+  const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+  assert.deepEqual(by(safari), ["a=1; Path=/; HttpOnly", "b=secure"], "dev lets Safari sign in on http");
+  assert.equal(by(safari, "https://localhost/")[0], "a=1; Path=/; Secure; HttpOnly");
+  assert.equal(by("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36")[1], "b=secure; secure");
+}
+
 // --- in a browser ---
 const TYPES = { js: "text/javascript", css: "text/css", wasm: "application/wasm", html: "text/html" };
 const files = (request) => {
@@ -43,15 +54,18 @@ const audit = async (page, what) => {
 const env = { STORE: store(), OTHER: { fetch: () => assert.fail("a service that was not named") } }, asked = [];
 const site = worker(await WebAssembly.compile(readFileSync(at("dist/tasks_server.wasm"))), { services: ["STORE"], files, log: (m) => log.push(m) });
 let down = false;
-const server = http.createServer(forNode((request) => {
+const handler = forNode((request) => {
   asked.push(`${request.method} ${new URL(request.url).pathname}`);
   return site.fetch(request, down ? { STORE: { fetch: () => { throw new Error("no way to 10.0.0.7"); } } } : env);
-}));
+});
+// Safari's engine keeps the example's `Secure` cookie from https only. Its first visits are to https, as on a real site.
+const temp = mkdtempSync(join(tmpdir(), "platelix-functions-")), secure = chromium.name() === "webkit";
+if (secure) execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", join(temp, "key.pem"), "-out", join(temp, "cert.pem")], { stdio: "pipe" });
+const server = secure ? https.createServer({ key: readFileSync(join(temp, "key.pem")), cert: readFileSync(join(temp, "cert.pem")) }, handler) : http.createServer(handler), trust = { ignoreHTTPSErrors: secure };
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-const base = `http://localhost:${server.address().port}/`;
+const base = `http${secure ? "s" : ""}://localhost:${server.address().port}/`;
 const browser = await chromium.launch();
 let running;
-const temp = mkdtempSync(join(tmpdir(), "platelix-functions-"));
 const said = (page, text) => page.getByText(text).first().waitFor();
 const signIn = async (page, name, password) => {
   await page.getByLabel("Name").fill(name);
@@ -64,7 +78,7 @@ const add = async (page, title) => {
 };
 try {
   {
-    const page = await browser.newPage(), errors = [];
+    const page = await browser.newPage(trust), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(base);
     await audit(page, "signing in");
@@ -111,7 +125,7 @@ try {
 
   // --- before JavaScript ---
   {
-    const context = await browser.newContext({ javaScriptEnabled: false }), page = await context.newPage();
+    const context = await browser.newContext({ javaScriptEnabled: false, ...trust }), page = await context.newPage();
     await page.goto(base);
     await signIn(page, "bob", "tea");
     await said(page, "That name and password do not go together.");

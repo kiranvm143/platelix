@@ -34,6 +34,32 @@ try {
     } catch (e) { wrong.push(`${app}: ${e.message.split("\n")[0]}`); }
     finally { await context.close(); server.close(); }
   }
+  // The component kit, for a finger: 44 pixels to press, and text to type in of 16 pixels or more, as an
+  // iPhone zooms into the page for anything smaller. Firefox without a window has no finger to offer.
+  for (const [app, open] of firefox ? [] : [["kit", ".menu > button"], ["office", ".date-line button"]]) {
+    // Safari gives the cursor to a pressed button only if its tabindex is written out. So does this page.
+    const server = await serve(app), context = await browser.newContext({ ...phone, viewport: { width: 320, height: 640 } }), page = await context.newPage();
+    await page.addInitScript(() => addEventListener("mousedown", (e) => {
+      const n = e.target.closest?.("button:not([tabindex])"), up = n?.parentElement.closest("[tabindex]");
+      if (n) { e.preventDefault(); if (up) up.focus(); else document.activeElement?.blur(); }
+    }));
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const button = page.locator(open).first(), box = page.locator(`[id="${await button.getAttribute("aria-controls")}"]`);
+    await button.tap();
+    await box.waitFor();
+    const bad = await page.evaluate(() => [...document.querySelectorAll(".menu button, .tabs button, .tree button, .sortable button, .date-line :is(input, button), .calendar-top button, .combobox input, .toast button")].filter((e) => {
+      const b = e.getBoundingClientRect();
+      return e.checkVisibility() && (b.height < 43.5 || (e.localName === "input" && parseFloat(getComputedStyle(e).fontSize) < 16));
+    }).map((e) => `<${e.localName}> ${(e.getAttribute("aria-label") ?? e.textContent).slice(0, 30)}`));
+    assert.deepEqual(bad, [], `${app}: for a finger`);
+    const place = await box.boundingBox();
+    assert.ok(place.x >= 0 && place.x + place.width <= 320, `${app}: what opens fits a screen of 320 (${JSON.stringify(place)})`);
+    await button.tap();
+    await box.waitFor({ state: "hidden" });
+    await page.waitForTimeout(100);
+    assert.equal(await box.isVisible(), false, `${app}: the button that opens it closes it too`);
+    await context.close(); server.close();
+  }
   // A tap is a click, also twice in a row.
   const server = await serve("todo"), context = await browser.newContext(phone), page = await context.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}/`);

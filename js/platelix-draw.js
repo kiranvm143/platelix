@@ -224,17 +224,29 @@ const SCENE = [
 const SHAPES = { points: 0, lines: 1, line_loop: 2, line_strip: 3, triangles: 4, triangle_strip: 5, triangle_fan: 6 };
 const SCREEN = "out vec2 uv; void main() { uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0; gl_Position = vec4(uv * 2.0 - 1.0, 0, 1); }";
 
+// How many scenes are on the page now.
+let living = 0;
+
 function scene(el) {
   const parts = el.previousElementSibling;
-  let gl = null, text = null, made = new Map(), again = 0, made_from;
+  let gl = null, text = null, made = new Map(), again = 0, made_from, lose, gone = false;
   const it = board(el, draw);
-  el.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = null; });
+  living++;
+  // Safari still counts scenes that have gone, and takes the graphics from the oldest once there have
+  // been 16, even from one that is on the page. It gives them back only when asked. With many on the
+  // page, asking would only take them from another.
+  el.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    gl = null;
+    if (!gone) setTimeout(() => { if (!gone && !gl && living <= 8) lose?.restoreContext(); }, 100);
+  });
   el.addEventListener("webglcontextrestored", () => { start(); it.draw(); });
   function start() {
     gl = el.getContext("webgl2");
     made = new Map();
     made_from = undefined;
-    if (!gl) it.trouble("this browser has no WebGL 2 to draw with");
+    if (!gl) return it.trouble("this browser has no WebGL 2 to draw with");
+    lose = gl.getExtension("WEBGL_lose_context");
   }
   start();
   // When both have changed the drawing comes right after, and the old one may not fit what there is now.
@@ -437,9 +449,11 @@ function scene(el) {
     update(now) { text = now; it.draw(); },
     destroy() {
       it.destroy();
+      gone = true;
+      living--;
       if (gl) for (const x of made.values()) free(x);
       // Browsers allow only a few of these at a time.
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      if (gl) lose?.loseContext();
     },
   };
 }

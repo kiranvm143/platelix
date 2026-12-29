@@ -1,5 +1,18 @@
 # Release notes
 
+## 0.23.2
+
+**Better in Safari and on phones.** Tried in WebKit, the engine of Safari, on Linux. Safari itself and real phones still wait to be tried.
+
+- **Pages that a server sends in parts** answer to a press at once in Safari. Before, the app started only when the last part was there.
+- **Apps that work offline** take a new version when the page is loaded again. In Safari they could stay on the old one until every tab was closed.
+- **WebGL scenes** come back when Safari takes their graphics away, which it does once 16 have been on the page, also if most of them are gone.
+- **Signing in under `platelix dev`** works in Safari, which refuses cookies marked `Secure` from an address without https.
+- **Menus and the date picker** close when their button is pressed a second time in Safari.
+- **For a finger**: everything to press in the ready-made components is at least 44 pixels tall, and fields have text of at least 16 pixels, as an iPhone zooms into the page for anything smaller. Messages at the bottom keep clear of the line at the bottom of an iPhone.
+
+**When you upgrade**: run `platelix upgrade`. The change to fields in your own `public/style.css` comes only with new projects: copy the part `@media (pointer: coarse)` from `css/start.css` if you want it.
+
 ## 0.23.1
 
 - **The same app always builds the same files.** For large apps, which load in two parts, `platelix build` could choose slightly different parts each time. The app worked either way, but an offline app could tell people that a new version was there when nothing had changed. The choice no longer depends on chance, on the clock or on how busy your computer is.

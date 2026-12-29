@@ -299,6 +299,8 @@ A new app already looks good. `public/style.css` gives plain elements their look
 
 Two elements side by side have no space between them, so `v.a { ... }` and then `v.span { ... }` can read as one word. Put `v.text(" ")` between them, or a `gap` in your style. `platelix look` tells you when words run together.
 
+On a phone, everything to press is at least 44 pixels tall, and fields have text of at least 16 pixels, because an iPhone zooms into the page for anything smaller. Keep that in mind when you write a smaller `font-size` of your own. To get the right keyboard, say what a field is for: `v.attr("type", "email")` for an address, `v.attr("type", "tel")` for a phone number and `v.attr("inputmode", "numeric")` for digits.
+
 What you write yourself always wins over those looks. Write ordinary CSS, in a file beside the Blood file it belongs to:
 
 ```
@@ -1016,6 +1018,7 @@ That is enough for `platelix build` to add a service worker (`sw.js`), a script 
 - Put `icon.svg`, or `icon-192.png` and `icon-512.png`, in `public/`. Some browsers offer to install only with the PNG files.
 - If you have a manifest of your own, link it in `index.html` and none is made.
 - The site must use HTTPS. `platelix dev` keeps no files.
+- Safari does not say whether a page is loaded again or opened in a new tab. The app therefore asks for the new version itself after such a load, and the page loads once more. With a second tab open, the old version stays until that tab is closed.
 
 **In the app**, use `cx.offline_cache` in place of `cx.cache`, and an outbox, which holds the changes that wait:
 
@@ -1730,7 +1733,7 @@ The first closure makes shaders, buffers and textures, and what has not changed 
 
 - A mistake in a shader is in the console with its line, and runs `v.on_trouble`, as does a browser without WebGL 2. Offer something else there.
 - When a computer sleeps or its driver restarts, the browser drops all graphics. Platelix makes everything again.
-- Browsers allow about 16 scenes on a page at once.
+- Browsers allow about 16 scenes on a page at once. Safari also counts those that have just gone, and may then take the graphics from one that is still there. Platelix asks for them back, so that scene is empty for a moment. With more than 8 on the page it does not ask, as that would only empty another one.
 
 ### Sound
 

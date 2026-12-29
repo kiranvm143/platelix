@@ -97,7 +97,7 @@ Open the address it prints and edit the app. The page reloads when you save, and
 
 Platelix is young, and Blood itself is pre-alpha. Use it for experiments and side projects, not in production.
 
-It is tested on Linux, in full with Chromium and mostly with Firefox and WebKit, the engine of Safari ([what does not pass yet](tests/engines.mjs)). Real phones, Safari itself, macOS and Windows have not been tried yet, and it is not in the npm registry yet, so npm fetches it from here. If something breaks, [tell us](https://github.com/kiranvm143/platelix/issues).
+It is tested on Linux, in full with Chromium and mostly with Firefox and WebKit, the engine of Safari ([what has not passed there yet, and why](tests/engines.mjs)). Real phones, Safari itself, macOS and Windows have not been tried yet, and it is not in the npm registry yet, so npm fetches it from here. If something breaks, [tell us](https://github.com/kiranvm143/platelix/issues).
 
 ## Learn more
 

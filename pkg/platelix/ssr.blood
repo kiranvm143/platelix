@@ -105,7 +105,16 @@ priv fn dom_language_attrs(dom: Dom) -> str {
 /// Tells the browser which answers will follow, so that it waits for them and does not ask again.
 pub fn late_script(needs: Vec<str>) -> str {
     let all = [std.json.encode(n) for n in needs]
-    "<script type=\"application/json\" id=\"platelix-late\">[${harmless(std.text.join(all, ","))}]</script>"
+    let out = "<script type=\"application/json\" id=\"platelix-late\">[${harmless(std.text.join(all, ","))}]</script>"
+    // Safari's engine shows nothing, and starts no script, before there are 200 characters and a
+    // kilobyte of page. A short page would wait for its last answer, so these are for that. They
+    // take no room, cannot be seen and are not read out, and gzip makes some 40 bytes of them.
+    if !needs.is_empty() {
+        out.push("<svg width=\"0\" height=\"0\" display=\"block\" opacity=\"0\" aria-hidden=\"true\"><text>")
+        for _ in 0..40 { out.push("\u{200b}\u{200b}\u{200b}\u{200b}\u{200b}\u{200b}\u{200b}\u{200b}\u{200b}\u{200b}") }
+        out.push("</text></svg>")
+    }
+    out
 }
 
 /// One late answer: what a GET of `url` would have said, whatever kind of text it is. Nothing in

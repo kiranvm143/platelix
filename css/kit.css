@@ -124,7 +124,8 @@
 .sortable[aria-sort=ascending] button::after { content: "↑"; content: "↑" / ""; opacity: 1; }
 .sortable[aria-sort=descending] button::after { content: "↓"; content: "↓" / ""; opacity: 1; }
 
-.toasts { position: fixed; z-index: 20; inset-inline: 1rem; bottom: 1rem; display: grid; gap: .5rem; justify-items: center; pointer-events: none; outline: 0; }
+/* The env() values keep clear of a phone's notch and the line at its bottom, for a page that fills the whole screen. */
+.toasts { position: fixed; z-index: 20; inset-inline: calc(1rem + env(safe-area-inset-left, 0px)) calc(1rem + env(safe-area-inset-right, 0px)); bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); display: grid; gap: .5rem; justify-items: center; pointer-events: none; outline: 0; }
 .toast {
   display: flex; align-items: center; gap: .75rem; max-width: 30rem; box-sizing: border-box; padding: .5rem .5rem .5rem 1rem;
   background: CanvasText; color: Canvas; border-radius: var(--kit-radius); box-shadow: var(--kit-shadow); pointer-events: auto;
@@ -132,6 +133,17 @@
 .toast p { margin: 0; }
 .toast button { padding: .35rem .75rem; background: none; color: inherit; border: 1px solid currentColor; border-radius: var(--kit-radius); font: inherit; cursor: pointer; }
 .toast .close { border-color: transparent; }
+
+/* For a finger: 44 pixels to press, as Apple and Google ask, and text to type in of at least 16
+   pixels, as an iPhone zooms into the page for anything smaller. */
+@media (pointer: coarse) {
+  .menu [role=menuitem], .combobox [role=option], .tabs [role=tab], .tree [role=treeitem], .sortable button, .date-line button, .toast button { min-height: 2.75rem; }
+  .sortable button, .date-line button, .toast button { min-width: 2.75rem; }
+  .calendar { padding: .5rem; }
+  .calendar button { min-width: min(2.75rem, (100vw - 2.25rem) / 7); height: 2.75rem; }
+  .combobox > input, .date-line input, .grid-field input { font-size: max(16px, 1em); }
+  .menu > button, .tabs [role=tab], .calendar button, .tree [role=treeitem], .sortable button, .toast button { touch-action: manipulation; }
+}
 
 /* Motion: `v.animate` fades an element in and out, and `v.animate_moves` slides a list's rows.
    Write other rules for `[data-leave]` and `[data-leaving]` to have it look different. */
@@ -151,7 +163,8 @@
 [data-space]::before { content: ""; display: block; height: var(--before, 0); }
 [data-space]::after { content: ""; display: block; height: var(--after, 0); }
 [data-top] { position: absolute; }
-.scroll-area { overflow: auto; max-height: 70vh; }
+/* svh: what is left of a phone's screen while the browser's bars show. */
+.scroll-area { overflow: auto; max-height: 70vh; max-height: 70svh; }
 .scroll-area:focus-visible { outline: 2px solid var(--kit-accent); }
 .long-list { margin: 0; padding: 0; list-style: none; }
 

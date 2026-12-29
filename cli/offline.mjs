@@ -81,7 +81,18 @@ function worker(version, files, server, base) {
   self.addEventListener("activate", (e) => e.waitUntil((async () => {
     for (const name of await caches.keys()) if (name.startsWith(START) && name !== NAME) await caches.delete(name);
   })()));
-  self.addEventListener("message", (e) => { if (e.data === "platelix-start") self.skipWaiting(); });
+  self.addEventListener("message", (e) => {
+    if (e.data === "platelix-start") self.skipWaiting();
+    if (e.data === "platelix-again") e.waitUntil(alone().then((yes) => yes && self.registration.waiting?.postMessage("platelix-start")));
+  });
+  // Is one page all there is? One that has just gone counts a moment longer.
+  async function alone() {
+    for (let i = 0; i < 10; i++) {
+      if ((await self.clients.matchAll({ type: "window" })).length <= 1) return true;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    return false;
+  }
 
   // In the empty page between two versions. It starts the new one and loads the app when that is in
   // charge. Loading sooner can reach the old one as it ends, and then nothing answers.
@@ -96,6 +107,7 @@ function worker(version, files, server, base) {
     // A page that is loaded again, with no other open, starts the version that waits. Nothing of
     // the old one may follow, so the page is asked for once more when the new one is in charge.
     // The page that goes still counts; when a new tab opens, the one that counts is staying.
+    // Safari does not say which of the two it is. There the page itself asks, in offline.js.
     const next = self.registration.waiting, going = (request.isReloadNavigation ?? request.cache !== "default") ? 1 : 0;
     if (page && next && !asked && (await self.clients.matchAll({ type: "window" })).length <= going) {
       asked = true;

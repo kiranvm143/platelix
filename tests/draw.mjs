@@ -207,13 +207,11 @@ try {
   assert.deepEqual(await scene(gpu(...base2, ["program", "far", "uniform float z; in vec2 at; void main() { gl_Position = vec4(at, z, 1); }", FLAT]), gpu(["clear", 0, 0, 0, 1], ["depth", 1], ["use_program", "far"], ["attribute", "at", "corner", 2, 2, 0, 0],
     ["uniform", "color", [1, 0, 0, 1]], ["uniform", "z", [-0.5]], ["draw", "triangles", 0, 3, 1], ["uniform", "color", [0, 0, 1, 1]], ["uniform", "z", [0.5]], ["draw", "triangles", 0, 3, 1]), [0.1, 0.1]), [RED], "the nearer one is in front");
 
-  // The browser may take the graphics away, and gives them back.
+  // The browser may take the graphics away. The scene asks for them back.
   const simple = gpu(["clear", 0, 0, 1, 1], ...use([1, 0, 0, 1]), ["draw", "triangles", 0, 3, 1]);
   await scene(gpu(...base2), simple);
   await page.evaluate(() => { window.lose = c.el.getContext("webgl2").getExtension("WEBGL_lose_context"); lose.loseContext(); });
-  await page.waitForTimeout(100);
   await scene(null, simple);
-  await page.evaluate(() => lose.restoreContext());
   await until(() => page.evaluate((t) => { c.it.update(t); return pixel(c.el, 0.1, 0.1)[0] === 255 && pixel(c.el, 0.6, 0.1)[2] === 255; }, simple), "everything is made again");
   assert.deepEqual(errors, []);
 
@@ -238,8 +236,20 @@ try {
   }, simple);
   assert.equal(none, true);
   said(/no WebGL 2/);
-  // Browsers keep only 16 of these, so those that are gone must let go.
-  await page.evaluate((t) => { for (let i = 0; i < 40; i++) { const d = board("scene", 10, 10); d.parts.update(""); d.it.update(""); d.it.destroy(); d.el.remove(); } }, simple);
+  // Browsers keep only 16 of these, so those that are gone must let go. Safari counts them even so, says
+  // so, and takes the graphics from the oldest: one that is still on the page must get them back.
+  await page.evaluate((t) => {
+    window.e = board("scene", 10, 10);
+    e.el.addEventListener("webglcontextrestored", () => { window.back = pixel(e.el, 0.1, 0.1); });
+    e.parts.update(t); e.it.update(t);
+    for (let i = 0; i < 40; i++) { const d = board("scene", 10, 10); d.parts.update(""); d.it.update(""); d.it.destroy(); d.el.remove(); }
+  }, gpu(["clear", 0, 0, 1, 1]));
+  await page.waitForTimeout(500);
+  const kept = await page.evaluate(() => [e.el.getContext("webgl2").isContextLost(), window.back ?? null]);
+  assert.equal(kept[0], false, "a scene on the page keeps its graphics when many others have gone");
+  if (kept[1]) assert.deepEqual(kept[1], BLUE, "and is drawn again");
+  await page.evaluate(() => { e.it.destroy(); e.el.remove(); });
+  if (!chromiumOnly) for (let i = errors.length; i--;) if (/too many active WebGL contexts/i.test(errors[i])) errors.splice(i, 1);
   assert.deepEqual(errors, []);
   console.log("ok: every scene command by its pixels, lost graphics come back, and mistakes are named");
 

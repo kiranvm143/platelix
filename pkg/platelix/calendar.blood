@@ -397,6 +397,9 @@ pub fn View.date_picker<S>(mut v: View<S>, label: str, read: (S, mut Reader) -> 
     let above = v.open_el("button")
     v.attr("type", "button")
     v.attr("id", "$id-button")
+    // Safari gives the cursor to a pressed button only if this is written out. Without it the press
+    // would close what is open, and then open it again.
+    v.attr("tabindex", "0")
     v.attr("aria-haspopup", "dialog")
     v.attr("aria-controls", "$id-calendar")
     v.bind("aria-expanded") { s, r => if read(s, mut r).open { "true" } else { "false" } }
