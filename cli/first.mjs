@@ -43,7 +43,7 @@ const HTML = "http://www.w3.org/1999/xhtml";
 const set = (all) => { for (const [k, value] of Object.entries(all)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true }); };
 class Silent { observe() {} unobserve() {} disconnect() {} close() {} send() {} postMessage() {} addEventListener() {} terminate() {} }
 
-function page({ path, data, ids }) {
+function page({ path, data, ids }, seed) {
   const make = (name, space = HTML) => new Node(1, name, space), html = make("html"), head = make("head"), body = make("body");
   const find = (n, id) => { for (const c of n.childNodes) { const it = c.id === id ? c : find(c, id); if (it) return it; } return null; };
   const at = new URL(path, "http://localhost"), kept = always({ getItem: always(null), setItem: none, removeItem: none, key: always(null), length: 0 });
@@ -57,16 +57,62 @@ function page({ path, data, ids }) {
     location: at, history: { state: null, replaceState: none, pushState: none, go: none, back: none }, localStorage: kept(), sessionStorage: kept(),
     navigator: { onLine: true, language: "en", languages: ["en"], userAgent: "" }, matchMedia: () => ({ matches: false, addEventListener: none, removeEventListener: none }),
     getComputedStyle: () => ({ overflowY: "visible", getPropertyValue: always("") }), innerHeight: 900, innerWidth: 1280, scrollX: 0, scrollY: 0, scrollTo: none, devicePixelRatio: 1,
-    requestAnimationFrame: (f) => setTimeout(f, 0, 0), cancelAnimationFrame: clearTimeout, addEventListener: none, removeEventListener: none, reportError: none, confirm: always(false), alert: none,
+    requestAnimationFrame: (f) => setTimeout(f, 0, 0), cancelAnimationFrame: stop, addEventListener: none, removeEventListener: none, reportError: none, confirm: always(false), alert: none,
     ResizeObserver: class extends Silent { constructor(f) { super(); this.f = f; } observe(n) { setTimeout(() => this.f([{ target: n }], this)); } },
     IntersectionObserver: Silent, MutationObserver: Silent, WebSocket: Silent, EventSource: Silent, Worker: Silent, BroadcastChannel: Silent,
     // An answer comes after the first page, and so does what it needs.
     fetch: (url) => /\.wasm($|\?)/.test(url) ? Promise.resolve(answer) : new Promise(none),
   });
   set({ window: globalThis, self: globalThis });
+  clock(seed);
   html.append(head, body);
   body.append(root);
   return root;
+}
+
+// Time is counted here, not measured, and chance is a fixed row of numbers: a busy machine must choose
+// the same functions as a quick one, and today the same as tomorrow, or two builds of one app differ.
+// What a timer is set for counts from the timer that sets it.
+const LIMIT = 60, MOST = 2000, turn = () => new Promise((ok) => setImmediate(ok));
+let now = 0, count = 0, timers = [];
+const timer = (f, ms, args, again) => {
+  const wait = Math.max(0, Number(ms) || 0), it = { id: ++count, at: now + wait, every: again ? Math.max(1, wait) : 0, run: () => f(...args) };
+  if (typeof f === "function") timers.push(it);
+  return it.id;
+};
+const stop = (id) => { timers = timers.filter((t) => t.id !== id); };
+const RealDate = Date, DAY = RealDate.UTC(2026, 0, 15, 10, 30), { subtle } = globalThis.crypto;
+class SetDate extends RealDate {
+  constructor(...given) { super(...(given.length ? given : [DAY + now])); }
+  static now() { return DAY + now; }
+}
+function clock(seed) {
+  now = count = 0;
+  timers = [];
+  let last = seed * 0x9e3779b9 >>> 0;
+  const next = () => { last = (last + 0x6d2b79f5) >>> 0; let t = Math.imul(last ^ last >>> 15, last | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return (t ^ t >>> 14) >>> 0; };
+  const getRandomValues = (a) => { const all = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); for (let i = 0; i < all.length; i++) all[i] = next(); return a; };
+  Math.random = () => next() / 2 ** 32;
+  performance.now = () => 100 + now;
+  set({ Date: SetDate, crypto: { subtle, getRandomValues, randomUUID: () => { const h = [...getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20)}`; } } });
+  set({ setTimeout: (f, ms, ...args) => timer(f, ms, args), setInterval: (f, ms, ...args) => timer(f, ms, args, true), clearTimeout: stop, clearInterval: stop });
+}
+/** Runs the first timer that is due within the limit; false when there is none. */
+function tick() {
+  const next = count < MOST && timers.filter((t) => t.at <= LIMIT).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+  if (!next) return false;
+  now = next.at;
+  if (next.every) next.at += next.every; else stop(next.id);
+  try { next.run(); } catch { /* as in a browser, the others still run */ }
+  now = 0;
+  return true;
+}
+/** Until `done`, or without it until nothing is left to run. */
+async function run(done) {
+  let ended = !done, wrong;
+  done?.then(() => { ended = true; }, (e) => { ended = true; wrong = e ?? new Error("failed"); });
+  for (let idle = 0; done ? !ended : idle < 20;) { for (let i = 0; i < 5; i++) await turn(); idle = tick() ? 0 : idle + 1; }
+  if (wrong) throw wrong;
 }
 
 // What a widget or a library misses here is not the app's own.
@@ -78,7 +124,7 @@ for (const k of ["log", "warn", "error", "info", "debug"]) console[k] = none;
 let given = "";
 for await (const part of process.stdin) given += part;
 const { app, scripts, runtime, pages } = JSON.parse(given), bytes = new Uint8Array(await readFile(app)), ran = new Set();
-const make = WebAssembly.instantiate, wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const make = WebAssembly.instantiate, real = setTimeout, wait = (ms) => new Promise((ok) => real(ok, ms));
 let instance;
 // Node has WebAssembly of its own, which goes past this.
 WebAssembly.instantiate = async (what, given) => {
@@ -89,28 +135,29 @@ WebAssembly.instantiate = async (what, given) => {
 const answer = { ok: true, status: 200, headers: new Headers(), arrayBuffer: always(Promise.resolve(bytes.buffer)) };
 const offline = () => [none, none, none, none, none];
 
-const until = Date.now() + 20000;
+// Chance can decide what runs, as in a map that grows, so the first page is tried with several rows.
+const until = RealDate.now() + 20000, TRIES = 6, turns = [...Array(TRIES - 1).fill(pages[0]), ...pages];
 let helps = true;
-for (const [n, it] of pages.entries()) {
+for (const [n, it] of turns.entries()) {
   // What has not been looked at waits for both parts.
-  if (n && Date.now() > until) break;
+  if (n && RealDate.now() > until) break;
   instance = undefined;
-  let root = page(it), wrong;
+  let root = page(it, n + 1), wrong;
   try {
     // As the page itself starts it, with what its script gives to the app.
-    if (helps) for (const s of scripts) await Promise.race([import(`${s}?${n}`), wait(3000)]);
+    if (helps) for (const s of scripts) await run(Promise.race([import(`${s}?${n}`), wait(3000)]));
   } catch (e) { wrong = e; }
   // A script that needs more of a browser than there is here: then without it.
   if (!root.childNodes.length) try {
     helps = false;
-    root = page(it);
+    root = page(it, n + 1);
     instance = undefined;
-    await (await import(runtime)).mount(root, bytes, { data: it.data, offline });
+    await run((await import(runtime)).mount(root, bytes, { data: it.data, offline }));
   } catch (e) { wrong = e; }
   // What the app is told at once: its address, what is kept in the browser, the size of a list.
-  await wait(60);
+  await run();
   // The first page decides; another one that fails here waits for both parts.
   if (!n && !root.childNodes.length) { process.stderr.write(String(wrong)); process.exit(1); }
   if (instance) for (const [k, v] of Object.entries(instance.exports)) if (k.startsWith("ran ") && v.value) ran.add(Number(k.slice(4)));
 }
-own.log(JSON.stringify([...ran]), () => process.exit(0));
+own.log(JSON.stringify([...ran].sort((a, b) => a - b)), () => process.exit(0));

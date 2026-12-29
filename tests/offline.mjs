@@ -26,8 +26,11 @@ for (const f of ["sw.js", "offline.js", "app.webmanifest"]) assert.ok(made.inclu
 const manifest = JSON.parse(readFileSync(join(dist, "app.webmanifest"), "utf8"));
 assert.deepEqual([manifest.name, manifest.display, manifest.start_url], ["todos", "standalone", "/"]);
 const first = readFileSync(join(dist, "sw.js"), "utf8");
-run("build", "--plain-names");
-assert.equal(readFileSync(join(dist, "sw.js"), "utf8"), first, "the same files are the same version");
+// Several times: what the first part holds once depended on chance and on how busy the machine was.
+for (let i = 0; i < 4; i++) {
+  run("build", "--plain-names");
+  assert.equal(readFileSync(join(dist, "sw.js"), "utf8"), first, "the same files are the same version");
+}
 
 // --- a server ---
 const KINDS = { js: "text/javascript", wasm: "application/wasm", css: "text/css", html: "text/html; charset=utf-8", webmanifest: "application/manifest+json" };

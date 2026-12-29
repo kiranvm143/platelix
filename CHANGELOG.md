@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.23.1
+
+- **The same app always builds the same files.** For large apps, which load in two parts, `platelix build` could choose slightly different parts each time. The app worked either way, but an offline app could tell people that a new version was there when nothing had changed. The choice no longer depends on chance, on the clock or on how busy your computer is.
+- The page about [working with an AI agent](docs/agents.md) is new: how to start, what your agent can check by itself, and how to look over its work.
+
 ## 0.23.0
 
 Large apps open sooner, and the last larger gaps are closed: search details, events and live sound.
@@ -415,7 +420,7 @@ Not yet tried with a real screen reader. The words "Notifications" and "Close" a
 
 ## 0.7.0
 
-Made for agents. We gave coding agents only a new project and a plain request, let them finish, and tested what they built in a real browser. The results are in [docs/agents.md](docs/agents.md), and most of what follows is what they ran into.
+Made for agents. We gave coding agents only a new project and a plain request, let them finish, and tested what they built in a real browser. The results are in [bench/agents](bench/agents/README.md), and most of what follows is what they ran into.
 
 - **Tests without a browser** with `platelix.Page`: press, type and read by the names a person sees. When something is missing, the page is printed. `platelix test` runs them.
 - **One file with everything**, [docs/PLATELIX.md](docs/PLATELIX.md): the rules, three complete apps and every function. It is made from the source, and a test fails when it is out of date. Each new project gets a copy and an `AGENTS.md`.
