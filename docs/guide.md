@@ -415,6 +415,16 @@ This writes a folder called `dist/`. Put it on any host that serves a folder. Th
 
 Lines of your own go in `public/_headers`. They are added. A header that you name there for the whole site, under `/*`, is left out of ours.
 
+**In two parts.** A large app does not have to arrive in full before the first page shows. The build runs your app's first pages, sees which functions they use, and puts the others in a file of their own, `app-rest.wasm`. The browser shows the page with the first file and brings the second one right after it.
+
+There is nothing to do for this, and the app does not notice. If somebody presses a button that needs the second file a moment too early, the press waits and then happens. If the file does not arrive, the browser asks for it again until it does.
+
+The build does this by itself when the first page then waits for at least 15 KB less. The todo app stays in one file. Over a slow phone connection (1.6 megabits a second), the first page of three larger examples was there 12 to 16% sooner, and over a very slow one (0.4 megabits) 16 to 23%. On a good connection it makes hardly any difference. The app in full takes a little longer, as there are two files to ask for.
+
+- `platelix build --whole` keeps it in one file.
+- `platelix dev` and pages with islands always use one file.
+- Has `mount` been given data that differs from visitor to visitor, and does that lead to another first page? Then that page may wait for both files. Try `--whole` and see which is quicker.
+
 **In a folder.** For a site at `https://example.org/shop/`:
 
 ```sh
@@ -1258,7 +1268,9 @@ let start = cx.start()
 State { at: cx.route(start.address), note: read(start.data) }
 ```
 
-The files are made from `public/index.html`. Each gets its own title, `v.meta`, language and direction in place of those there. `/notes/tea` becomes `notes/tea/index.html`, and `/404` becomes `404.html`, which most hosts show for an address that is not there. With an address in `Site.new` there is a `sitemap.xml` too.
+The files are made from `public/index.html`. Each gets its own title, `v.meta`, language and direction in place of those there. `/notes/tea` becomes `notes/tea/index.html`, and `/404` becomes `404.html`, which most hosts show for an address that is not there. With an address in `Site.new` there are a `sitemap.xml` and a `robots.txt` that names it. A file of that name in `public/` is kept, and a site in a folder gets no `robots.txt`, as nobody reads it there.
+
+To fade from one of these pages to the next, one line in the style sheet is enough: `@view-transition { navigation: auto; }`. A browser that does not know it changes pages as before.
 
 - `site` runs on your computer, during the build. It cannot read files or use the network, so fetch what it needs into `content.json` first.
 - Between static pages use ordinary links, `v.a`, so that each brings its own data. `v.link` stays within the page that is open.
@@ -1523,7 +1535,44 @@ v.meta("canonical") { s, r => "https://example.com${path(s, mut r)}" }
 v.meta("og:title") { s, r => title(s, mut r) }
 ```
 
-Put them beside `v.title` at the top of the app and have them follow the address. `""` takes a tag away.
+Put them beside `v.title` at the top of the app and have them follow the address. `""` takes a tag away. Any name works, such as `robots` with `noindex` for a page that searches should leave out.
+
+`v.preview` writes the usual ones at once: the text, the page's full address, the picture and what it shows.
+
+```blood
+v.preview { s, r => platelix.Preview {
+    title: title(s, mut r)
+    description: about(s, mut r)
+    address: "https://example.com${path(s, mut r)}"
+    image: "https://example.com/photos/hill.jpg"
+    image_alt: "A green hill after rain"
+} }
+```
+
+### Facts for search engines
+
+A search engine can show the price of a thing, the date of an event or the answers to questions, if the page states them in a form it can read, called JSON-LD. The names are at [schema.org](https://schema.org).
+
+```blood
+v.structured_data("tea") { s, r =>
+    platelix.facts("Product")
+        .with("name", r.get(s.name))
+        .with_part("offers", platelix.facts("Offer").with_number("price", 4.5).with("priceCurrency", "INR"))
+        .json()
+}
+```
+
+`"tea"` is a name of your own, so that a page can have several. The closure may give any JSON. Text from a person cannot end the tag that it stands in.
+
+### Files the page is about to need
+
+| | |
+| --- | --- |
+| `v.preload("photo", "image") { s, r => "/hill.webp" }` | Fetched at once, before anything on the page asks for it. Also `"font"`, `"style"`, `"script"` and `"module"` |
+| `v.alternate("hi") { s, r => "https://example.com/hi" }` | The same page in another language |
+| `v.head_link("report", "rel=stylesheet") { s, r => … }` | Any other `<link>`: a style sheet that only one page needs, a feed, an icon |
+
+All of these work in the browser, on a server, and on the pages of a site that `platelix build` writes. A preload helps most on the last two, where the browser sees it before it has the app. A style sheet that comes and goes is loaded when it is first wanted, so preload it a page earlier.
 
 The programs that make previews rarely run an app, so without a server they see only what `index.html` says. On a server, `platelix.render_page(...)` has these tags and the title as `head`; put that in `<head>`, with no other `<title>`.
 
@@ -1540,13 +1589,34 @@ These are for what an ordinary button or field cannot do, such as dragging. They
 | `v.on_wheel` | The wheel, or a pinch on a touchpad | `cx.wheel()` |
 | `v.on_key` | A key, with those held beside it | `cx.key()` |
 | `v.shortcut("Mod+K")` | A key combination, anywhere on the page | |
+| `v.on_held_keys("ArrowLeft Space")` | One of these keys goes down or up, anywhere on the page: for a game | `cx.held("Space")` |
 | `v.on_drop_files` | Files from outside are dropped | `cx.files()` |
 | `v.on_frame({ s, r => r.get(s.on) })` | Before every picture on the screen, while that holds and the element is in view | `cx.frame()`, in seconds |
 | `v.on_seen` | It comes into view, or goes | `cx.seen()` |
 | `v.on_size`, `v.on_scroll` | Its size changes; it is scrolled | `cx.rect()`, `cx.scrolled_to()` |
+| `v.on_page_scroll` | The whole page is scrolled | `cx.scrolled_to()` |
+| `v.on_window_focus` | The person goes to another window, or comes back | `cx.matches()` |
 | `v.on_media("(orientation: landscape)")` | At the start, and when the answer changes | `cx.matches()` |
 
 Moves, turns of the wheel and scrolling arrive at most once for each picture on the screen, and the last one is never left out.
+
+**Keeping an event from the browser, or from what is around.** Both are said beside the handler and hold for the element and everything in it:
+
+| | |
+| --- | --- |
+| `v.prevent_default("contextmenu")` | The browser does not do its own thing: show its menu, follow a link, tick a box. Your handlers still run |
+| `v.stop_propagation("click")` | Handlers further out do not hear it. For a button on a card that can be pressed as a whole |
+
+```blood
+v.li { v =>
+    v.on_click { s, cx => cx.go("/tasks/$id") }
+    v.on("contextmenu") { s, cx => cx.choose(mut s.menu, id) }
+    v.prevent_default("contextmenu")
+    v.button { v => v.stop_propagation("click"); v.on_click { s, cx => remove(mut s, mut cx, id) }; v.text("Remove") }
+}
+```
+
+Several events go in one text, as in `"dragover drop"`. Some cases need neither: a form is never sent by the browser, `v.link` never loads a page, and for keys `v.attr("data-keys", "ArrowUp ArrowDown")` names those that the app uses, so that Tab goes on working. A right click has no equal on many phones and on the keyboard, so offer a button too. In a test, `p.event("Buy tea", "contextmenu", "")` sends any event.
 
 **To drag something from one place to another**, name the places:
 
@@ -1574,11 +1644,13 @@ r.screen(s.screen).dark                                     // also width, heigh
 
 A server knows none of it, so the first page has the width 0 and light colours.
 
+`cx.mark_page("data-theme", "dark")` writes an attribute on the page's `<html>` element, where CSS can read it as `[data-theme=dark]`.
+
 **Asking the browser for something:** `cx.scroll_to(id)`, `cx.select_text(id)`, `cx.show_popover(id)` and `cx.hide_popover(id)`, and `cx.broadcast(topic, text)`, which the app's other tabs hear with `v.on_broadcast(topic)`. Four have an answer, in `v.on_reply(tag)`: `cx.measure`, `cx.share`, `cx.fullscreen` and `cx.await_fonts`. Sharing and full screen work only from a click, and many desktop browsers cannot share.
 
 **Things that open.** `v.popover("filters", "Filters") { v => ... }` is a button and what it opens. `v.disclosure("Details") { v => ... }` is a line that shows and hides what is under it.
 
-In a test: `p.drag`, `p.drag_to("Tea", "Done")`, `p.hover`, `p.wheel`, `p.shortcut`, `p.frames`, `p.see`, `p.resize`, `p.scroll_in`, `p.set_screen`, `p.set_media`, `p.broadcast`, `p.drop_file`, and `p.did()` for what the app asked for. `examples/board` uses all of this.
+In a test: `p.drag`, `p.drag_to("Tea", "Done")`, `p.hover`, `p.wheel`, `p.shortcut`, `p.hold_keys`, `p.frames`, `p.see`, `p.resize`, `p.scroll_in`, `p.set_screen`, `p.set_media`, `p.broadcast`, `p.drop_file`, and `p.did()` for what the app asked for. `examples/board` uses all of this.
 
 ## Copying
 
@@ -1672,6 +1744,51 @@ cx.stop_sound(mut s.sounds, "song", 500)
 ```
 
 Browsers allow no sound before the person has pressed something. Until then short sounds are skipped, and one that repeats begins at the first press. Offer `cx.mute` wherever there is more than a click, and never let a sound be the only sign of something.
+
+### Sound that your code makes
+
+For an engine that follows the speed, or an instrument that someone plays, the samples themselves can come from Blood, a few hundred times a second. That code is a second, small program in the project's `sound/` folder. The browser runs it beside the page, in its audio thread, so a busy page does not make it stutter.
+
+It has three functions:
+
+```blood
+namespace sound
+
+pub struct Synth { priv rate: f64, priv pitch: f64, priv at: f64 }
+
+/// `rate` is how many samples the browser wants for each second.
+pub fn init(rate: f64) -> Synth { Synth { rate: rate, pitch: 0.0, at: 0.0 } }
+
+/// What the app says.
+pub fn hear(mut s: Synth, what: str, values: [f64]) { if what == "pitch" { s.pitch = values[0] } }
+
+/// The next samples, from -1 to 1, for the left and the right.
+pub fn fill(mut s: Synth, mut left: [f32], mut right: [f32]) {
+    for i in 0..left.len() {
+        s.at = (s.at + s.pitch / s.rate) % 1.0
+        left[i] = (0.2 * std.f64.sin(s.at * 2.0 * std.f64.PI)).to_f32()
+        right[i] = left[i]
+    }
+}
+```
+
+The app starts it and tells it things:
+
+```blood
+cx.start_instrument(mut s.sounds, "engine", "/sound.wasm")
+cx.tell_instrument(mut s.sounds, "engine", "pitch", [110.0])
+cx.change_sound(mut s.sounds, "engine", 0.5, 1.0, 200)          // half as loud
+cx.stop_sound(mut s.sounds, "engine", 500)
+```
+
+To set it up, copy `package.blood` and `exports.blood` from `examples/synth_sound` to `sound/`, write `sound` for `synth_sound` in both, and add `"sound"` to the members in `workspace.blood`. `platelix dev` and `platelix build` then make `/sound.wasm`. `start.js` needs `platelix-sound.js`, as above.
+
+- **Make no texts and no lists in `fill`.** It has about three thousandths of a second for each call.
+- **Test it by its samples.** `fill` is an ordinary function: `examples/synth_sound` counts the waves in a second and looks for clicks.
+- **When it cannot play**, because the page is not on `https`, the browser is too old or the program failed, the console says why. `v.on_trouble { s, cx => ... cx.input() ... }` on an element around `v.sounds` hears it too.
+- It works under the content policy that `platelix build` writes. It has been tested in Chromium only.
+
+`examples/synth` is a keyboard with it.
 
 ### In a test
 

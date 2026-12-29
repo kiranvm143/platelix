@@ -28,6 +28,7 @@ platelix mcp [PATH]     the same tools and more for an agent, as an MCP server
 platelix build          write dist/, ready for a web server
     --base /shop/       the folder that the site will be in; also for dev
     --most 60kb         fail if the front page needs more than this, with gzip
+    --whole             keep the app in one file, where it would come in two parts
     --plain-names       leave out the hash in file names, for a server that names them itself
 platelix upgrade [PATH] give a project the version of Platelix that this command has; undone if its tests then fail
     --keep              leave the new version in place even then
@@ -35,7 +36,7 @@ platelix --version      say which version this is`;
 
 /** Take the options that `command` knows out of `args`. */
 function options(command, args) {
-  const said = {}, left = [], known = { build: ["--base", "--most", "--plain-names"], dev: ["--base"], bug: ["--save"], review: ["--html", "--json", "--no-size"], look: ["--json"], upgrade: ["--keep"], see: ["--picture"], do: ["--enter"] }[command] ?? [];
+  const said = {}, left = [], known = { build: ["--base", "--most", "--plain-names", "--whole"], dev: ["--base"], bug: ["--save"], review: ["--html", "--json", "--no-size"], look: ["--json"], upgrade: ["--keep"], see: ["--picture"], do: ["--enter"] }[command] ?? [];
   for (let i = 0; i < args.length; i++) {
     const [name, given] = args[i].split(/=([^]*)/);
     if (!known.includes(name)) { left.push(args[i]); continue; }

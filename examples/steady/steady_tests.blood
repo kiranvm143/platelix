@@ -114,4 +114,6 @@ test "link previews follow the page" {
     p.press("Report")
     assert p.meta("description") == "" && p.meta("og:title") == "Report"
     assert p.meta("canonical") == "https://tasks.example/report"
+    assert p.meta("app") == "{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Report\",\"url\":\"https://tasks.example/report\"}"
+    assert p.meta("report") == "/css/report.css" && p.meta("report soon") == ""
 }

@@ -1,0 +1,9 @@
+Package {
+    name: "table"
+    src: "."
+    entry: "table.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

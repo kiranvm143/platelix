@@ -1,0 +1,81 @@
+namespace synth_sound
+
+/// One key that is down, or still dying away.
+@derive(Copy)
+struct Voice {
+    pitch: f64
+    /// Where in its wave it is, from 0 to 1.
+    at: f64
+    loud: f64
+    held: bool
+    /// What the filter let through last.
+    low: f64
+}
+
+pub struct Synth {
+    priv rate: f64
+    priv voices: Vec<Voice>
+    /// How bright it is, from 0 to 1.
+    priv bright: f64
+    /// How much of the echo is heard, from 0 to 1.
+    priv echo: f64
+    /// The last third of a second, for the echo, and where in it we are.
+    priv past: Vec<f64>
+    priv now: u64
+}
+
+/// `rate` is how many samples the browser wants for each second, usually 44100 or 48000.
+pub fn init(rate: f64) -> Synth {
+    let past: Vec<f64> = []
+    for _ in 0..(rate / 3.0).to_u64() { past.push(0.0) }
+    Synth { rate: rate, voices: [], bright: 0.4, echo: 0.0, past: move past, now: 0 }
+}
+
+/// What the app says, between two blocks.
+pub fn hear(mut s: Synth, what: str, values: [f64]) {
+    if values.len() == 0 { return }
+    let x = values[0]
+    match what {
+        "press" => {
+            // The same key again starts anew, and the oldest makes room.
+            let rest = s.voices.filter { v => v.pitch != x }
+            s.voices = move rest
+            if s.voices.len() >= 8 { let _ = try s.voices.remove(0) }
+            s.voices.push(Voice { pitch: x, at: 0.0, loud: 0.0, held: true, low: 0.0 })
+        }
+        "release" => { for i in 0..s.voices.len() { if s.voices[i].pitch == x { s.voices[i].held = false } } }
+        "bright" => { s.bright = std.f64.max(0.0, std.f64.min(1.0, x)) }
+        "echo" => { s.echo = std.f64.max(0.0, std.f64.min(1.0, x)) }
+        _ => {}
+    }
+}
+
+/// The next samples, each from -1 to 1, for the left and the right. This runs several hundred times
+/// a second, so nothing here makes a text or a list.
+pub fn fill(mut s: Synth, mut left: [f32], mut right: [f32]) {
+    let up = 1.0 / (0.005 * s.rate)
+    let fade = 1.0 - 1.0 / (0.15 * s.rate)
+    let through = 0.02 + 0.6 * s.bright * s.bright
+    for i in 0..left.len() {
+        let sum = 0.0
+        for n in 0..s.voices.len() {
+            let v = s.voices[n]
+            let loud = if v.held { std.f64.min(1.0, v.loud + up) } else { v.loud * fade }
+            let at = v.at + v.pitch / s.rate
+            let next = if at >= 1.0 { at - 1.0 } else { at }
+            // A wave like the teeth of a saw, and a filter that takes the edge off it.
+            let low = v.low + through * (next * 2.0 - 1.0 - v.low)
+            s.voices[n] = Voice { pitch: v.pitch, at: next, loud: loud, held: v.held, low: low }
+            sum += low * loud * 0.2
+        }
+        let back = s.past[s.now]
+        s.past[s.now] = sum + back * 0.5 * s.echo
+        s.now = if s.now + 1 == s.past.len() { 0 } else { s.now + 1 }
+        left[i] = std.f64.max(-1.0, std.f64.min(1.0, sum + back * s.echo * 0.8)).to_f32()
+        right[i] = std.f64.max(-1.0, std.f64.min(1.0, sum + back * s.echo * 0.4)).to_f32()
+    }
+    if s.voices.any({ v => !v.held && v.loud < 0.0001 }) {
+        let rest = s.voices.filter { v => v.held || v.loud >= 0.0001 }
+        s.voices = move rest
+    }
+}

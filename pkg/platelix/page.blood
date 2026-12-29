@@ -693,6 +693,11 @@ priv fn Page.press_node<S: std.Storable>(mut p: Page<S>, at: u32, name: str) nee
     }
     let role = p.dom.role(at)
     p.fire(at, "click", "")
+    let up = at
+    while up != 0 {
+        if p.dom.says(up, "+prevent ", "click") { return }
+        up = p.dom.nodes[up.to_u64()].parent
+    }
     p.toggle(at)
     if role == "checkbox" || role == "radio" {
         let n = at.to_u64()
@@ -770,6 +775,7 @@ fn Page.fire<S: std.Storable>(mut p: Page<S>, from: u32, event: str, carried: st
     let at = from
     loop {
         for h in p.dom.nodes[at.to_u64()].hooks { if h.name == event { hooks.push((at, h.clone())) } }
+        if p.dom.says(at, "+keep ", event) { break }
         if at == 0 || event == "cancel" { break }
         at = p.dom.nodes[at.to_u64()].parent
     }
@@ -784,6 +790,15 @@ fn Page.fire<S: std.Storable>(mut p: Page<S>, from: u32, event: str, carried: st
             else { p.dom.value_of(n) }
         p.run(h, input, 0)
     }
+}
+
+/// Does [[View.prevent_default]] or [[View.stop_propagation]] on this element name `event`?
+priv fn Dom.says(d: Dom, at: u32, what: str, event: str) -> bool {
+    let name = if event == "+key" { "keydown" } else if event == "+wheel" { "wheel" } else if event == "+drag" { "pointerdown" } else { event.clone() }
+    for h in d.nodes[at.to_u64()].hooks {
+        if h.name.starts_with(what) && " ${h.name[what.len()..]} ".contains(" $name ") { return true }
+    }
+    false
 }
 
 priv fn has_value(tag: str) -> bool { tag == "input" || tag == "textarea" || tag == "select" || tag == "button" }

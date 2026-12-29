@@ -156,6 +156,16 @@ pub fn Cx.key(cx: Cx) -> Key {
 /// taken while the person types in a field, or while a dialog is open that the element is not in.
 pub fn View.shortcut<S>(mut v: View<S>, keys: str, run: (mut S, mut Cx) -> ()) { v.on("+keys $keys", run) }
 
+/// The keys that are held now, anywhere on the page, for a game: runs when one goes down or up.
+/// `codes` names those that count by their place on the keyboard, and the browser does nothing with
+/// them, except while the person types in a field. All are let go when the person leaves the window.
+///
+/// `v.on_held_keys("ArrowLeft ArrowRight Space") { s, cx => cx.set(mut s.left, cx.held("ArrowLeft")) }`
+pub fn View.on_held_keys<S>(mut v: View<S>, codes: str, run: (mut S, mut Cx) -> ()) { v.on("+held $codes", run) }
+
+/// Whether this key is held, in [[View.on_held_keys]].
+pub fn Cx.held(cx: Cx, code: str) -> bool { cx.input.split(" ").contains(code) }
+
 // --- time, places and sizes ---
 
 /// Runs before every picture the screen shows, about 60 times a second, while `on` holds and the
@@ -197,6 +207,17 @@ pub fn View.on_size<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+size
 /// The element was scrolled, by its own scroll bar; put it on the element that has one. At most once a
 /// frame. [[Cx.scrolled_to]] says how far.
 pub fn View.on_scroll<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+scroll", run) }
+
+/// The whole page was scrolled. At most once a frame. [[Cx.scrolled_to]] says how far.
+pub fn View.on_page_scroll<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+page", run) }
+
+/// The person went to another window, or came back, where [[Cx.matches]] is true. To pause a game,
+/// for example. A tab that cannot be seen is `hidden` in [[Reader.screen]].
+pub fn View.on_window_focus<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.on("+window", run) }
+
+/// Write an attribute on the page's `<html>` element for the style sheet to read, such as
+/// `cx.mark_page("data-theme", "dark")`. The name begins with `data-`.
+pub fn Cx.mark_page(mut cx: Cx, name: str, value: str) { cx.do_in_browser("mark", "", name, value, "") }
 
 /// How far an element is scrolled, in [[View.on_scroll]].
 @derive(Eq)
@@ -359,3 +380,17 @@ fn css_value(move value: str) -> str {
     if low.contains("url") || low.contains("image") || low.contains("src") { return "" }
     value
 }
+
+/// The browser does not do its own thing for these events on this element or inside it: open a link,
+/// tick a box, show its own menu, drop a file into the page. Handlers still run. Several events go in one text with a space between.
+///
+/// `v.on("contextmenu") { s, cx => cx.set(mut s.menu, true) }; v.prevent_default("contextmenu")`
+///
+/// Forms are never sent by the browser, so `submit` needs none of this. For keys, list in
+/// `data-keys` those that the app uses, and leave the others, Tab above all, to the browser.
+pub fn View.prevent_default<S>(mut v: View<S>, events: str) { v.on("+prevent $events") { _, _ => } }
+
+/// These events stay with this element: handlers on it and inside it run, those on what is around it do not.
+/// For a button on a card that can be pressed as a whole: `v.stop_propagation("click")`.
+/// A link around it is still followed, unless `v.prevent_default("click")` stands here too.
+pub fn View.stop_propagation<S>(mut v: View<S>, events: str) { v.on("+keep $events") { _, _ => } }

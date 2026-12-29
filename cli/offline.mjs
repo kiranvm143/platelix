@@ -38,7 +38,7 @@ export async function keeper(dir, base = "") {
   const html = await readFile(join(dir, "index.html"), "utf8"), files = {};
   for (const { path, file } of await filesIn(dir)) {
     const body = await readFile(file);
-    if (!FOR_HOST.has(path) && (/^\/app\.(\w+\.)?wasm$/.test(path) || body.length <= LARGEST)) files[base + path] = createHash("sha256").update(body).digest("hex");
+    if (!FOR_HOST.has(path) && (/^\/app(-rest)?\.(\w+\.)?wasm$/.test(path) || body.length <= LARGEST)) files[base + path] = createHash("sha256").update(body).digest("hex");
   }
   const server = ["/api/"];
   for (const [tag] of html.matchAll(/<meta\b[^>]*>/gi)) if (attr(tag, "name") === "platelix-server") server.push(...(attr(tag, "content") ?? "").split(/\s+/).filter(Boolean));

@@ -1,0 +1,70 @@
+namespace platelix
+
+struct Tile { heard: Signal<str>, menu: Signal<bool>, sure: Signal<bool> }
+fn tile_init(mut cx: Cx) -> Tile { Tile { heard: cx.signal(""), menu: cx.signal(false), sure: cx.signal(false) } }
+fn note(mut s: Tile, mut cx: Cx, what: str) { cx.update(mut s.heard) { t => t.push("$what ") } }
+
+fn tile(mut v: View<Tile>) {
+    v.div { v =>
+        v.attr("aria-label", "Card")
+        v.on_click { s, cx => note(mut s, mut cx, "card") }
+        v.on("contextmenu") { s, cx => cx.set(mut s.menu, true) }
+        v.prevent_default("contextmenu")
+        v.p { v => v.show { s, r => "Heard: ${r.get(s.heard)}" } }
+        v.button { v => v.text("Open"); v.on_click { s, cx => note(mut s, mut cx, "open") } }
+        v.span { v =>
+            v.stop_propagation("click dblclick")
+            v.on_click { s, cx => note(mut s, mut cx, "tools") }
+            v.button { v => v.text("Delete"); v.on_click { s, cx => note(mut s, mut cx, "delete") } }
+        }
+        v.link("/away") { v => v.prevent_default("click"); v.text("Later") }
+        v.label { v =>
+            v.text("Sure")
+            v.input { v => v.attr("type", "checkbox"); v.prevent_default("click") }
+        }
+        v.when({ s, r => r.get(s.menu) }) { v => v.p { v => v.text("A menu of our own") } }
+    }
+}
+
+test "an event can stay with an element" {
+    let p = Page.open(tile_init, tile, "/")
+    p.press("Open")
+    p.press("Delete")
+    p.expect("Heard: open card delete tools")
+    assert !p.sees("tools card")
+}
+
+test "the browser can be kept from doing its own thing" {
+    let p = Page.open(tile_init, tile, "/")
+    p.press("Later")
+    assert p.address() == "/"
+    p.press("Sure")
+    assert !p.ticked("Sure")
+    p.event("Card", "contextmenu", "")
+    p.expect("A menu of our own")
+}
+
+struct Game { left: Signal<bool>, paused: Signal<bool>, far: Signal<i64> }
+fn game_init(mut cx: Cx) -> Game { Game { left: cx.signal(false), paused: cx.signal(false), far: cx.signal(0) } }
+fn game(mut v: View<Game>) {
+    v.main { v =>
+        v.on_held_keys("ArrowLeft Space") { s, cx => cx.set(mut s.left, cx.held("ArrowLeft")) }
+        v.on_window_focus { s, cx => cx.set(mut s.paused, !cx.matches()) }
+        v.on_page_scroll { s, cx => cx.set(mut s.far, cx.scrolled_to().y) }
+        v.p { v => v.show { s, r => "left ${r.get(s.left)}, paused ${r.get(s.paused)}, ${r.get(s.far)} down" } }
+        v.button { v => v.text("Dark"); v.on_click { _, cx => cx.mark_page("data-theme", "dark") } }
+    }
+}
+
+test "held keys, the window and the page" {
+    let p = Page.open(game_init, game, "/")
+    p.hold_keys("ArrowLeft KeyQ")
+    p.focus_window(false)
+    p.scroll_page(300)
+    p.expect("left true, paused true, 300 down")
+    p.hold_keys("")
+    p.focus_window(true)
+    p.expect("left false, paused false")
+    p.press("Dark")
+    assert p.did() == ["mark data-theme dark"]
+}

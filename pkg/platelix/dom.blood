@@ -64,7 +64,7 @@ struct DomMeta { tag: str, by: str, name: str, to: str, value: str }
 /// Take in what `ask` says of the head, if anything. "" takes a tag away.
 fn dom_meta(mut all: Vec<DomMeta>, ask: DomAsk) {
     if ask is .Meta { tag, by, name, to, value } {
-        let kept = all.filter { m => m.name != name }
+        let kept = all.filter { m => m.name != name || m.by != by }
         all = move kept
         if value.len() > 0 { all.push(DomMeta { tag: tag.clone(), by: by.clone(), name: name.clone(), to: to.clone(), value: value.clone() }) }
     }

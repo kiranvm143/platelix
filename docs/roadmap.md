@@ -26,6 +26,7 @@ One theme for each release. The order may change with what people ask for. A rel
 | 0.20 | Agents: every page in the states that people forget (empty, loading, failed, very long, on a phone) on one sheet, the running app as an agent sees it, `platelix upgrade` | Released. We still have to measure agents again, with new tasks |
 | 0.21 | Good looks from the start, one command to install, a plainer guide | Released |
 | 0.22 | Data that is fetched again when it is old, lists that load as you scroll, pictures and fonts that load quickly | Released |
-| Later | An entry in the public js-framework-benchmark. Parts of an app loaded when needed: measured, and not worth it while whole apps are 30 to 100 KB | Results are published by someone other than us |
+| 0.23 | Large apps in two parts, search details for each page, events of the browser stopped, sound made by your own code | Released |
+| Later | An entry in the public js-framework-benchmark, which is ready in `bench/`. Headers for each request, light or dark before the page is first drawn, row templates for faster lists | Results are published by someone other than us |
 
 **1.0** follows when Blood itself promises compatibility, three apps by other people run on Platelix, and the API has gone two releases without a breaking change.

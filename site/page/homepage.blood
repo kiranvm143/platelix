@@ -126,7 +126,7 @@ pub fn app(mut v: platelix.View<State>) {
                         ("Offline", "People can install your app and use it without internet."),
                         ("Long lists", "Show 100,000 rows and scroll smoothly, or load more as people go."),
                         ("Animation", "Things fade, slide and move into place."),
-                        ("Graphics and sound", "Make charts, games and 3D scenes, with sound."),
+                        ("Graphics and sound", "Make charts, games and 3D scenes, and sound that your own code plays."),
                         ("Languages", "Offer your app in several languages, and hear about a missing translation before your users do."),
                         ("Styles", "Use the CSS you know. Misspelt class names are caught for you."),
                         ("Your favourite libraries", "Add maps, charts and other JavaScript libraries."),

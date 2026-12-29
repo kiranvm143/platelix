@@ -140,6 +140,14 @@ fn card(mut v: platelix.View<State>, id: u64) {
             cx.set(mut s.over, if done { "" } else { p.over.clone() })
             if p.phase == .End && p.over.len() > 0 { put(mut s, mut cx, id, p.over) }
         }
+        // Pressed as a whole, a card tells of itself. The arrows on it do only what they say.
+        v.on_click { s, cx =>
+            let c = card_of(cx.peek(s.cards), id)
+            cx.set(mut s.notes, "${c.text} is in ${c.column}.")
+        }
+        // The other mouse button finishes it, in place of the browser's own menu.
+        v.on("contextmenu") { s, cx => put(mut s, mut cx, id, "Done") }
+        v.prevent_default("contextmenu")
         v.p { v => v.show { s, r => card_of(r.get(s.cards), id).text } }
         arrow(mut v, id, false)
         arrow(mut v, id, true)
@@ -150,6 +158,7 @@ fn card(mut v: platelix.View<State>, id: u64) {
 fn arrow(mut v: platelix.View<State>, id: u64, right: bool) {
     v.button { v =>
         v.attr("type", "button")
+        v.stop_propagation("click")
         v.attr("id", if right { "right-$id" } else { "left-$id" })
         v.bind("aria-label") { s, r => "Move ${card_of(r.get(s.cards), id).text} ${if right { "right" } else { "left" }}" }
         v.flag("disabled") { s, r => card_of(r.get(s.cards), id).column == (if right { "Done" } else { "To do" }) }
@@ -284,6 +293,9 @@ fn senses(mut v: platelix.View<State>) {
         }
         v.p { v => v.show { s, r => "Key: ${r.get(s.key)}" } }
         v.p { v =>
+            v.on_window_focus { s, cx => if !cx.matches() { cx.set(mut s.running, false) } }
+            v.on_held_keys("ArrowLeft ArrowRight") { s, cx => cx.set(mut s.notes, if cx.held("ArrowLeft") { "Left is held." } else if cx.held("ArrowRight") { "Right is held." } else { "No key is held." }) }
+            v.on_page_scroll { _, cx => cx.mark_page("data-scrolled", if cx.scrolled_to().y > 0 { "yes" } else { "no" }) }
             v.on_media("(orientation: landscape)") { s, cx => cx.set(mut s.lying, cx.matches()) }
             v.show { s, r => if r.get(s.lying) { "The window is wider than it is tall." } else { "The window is taller than it is wide." } }
         }

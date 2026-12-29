@@ -1,6 +1,6 @@
 {
   "name": "platelix",
-  "version": "0.22.1",
+  "version": "0.23.0",
   "description": "The Blood UI framework agents get right the first time",
   "keywords": ["blood", "blood-lang", "ui", "framework", "web", "wasm", "webassembly", "cli"],
   "type": "module",
@@ -37,6 +37,9 @@
     "examples/todo/exports.blood",
     "examples/live_server/exports.blood",
     "examples/worker/exports.blood",
+    "examples/synth_sound/package.blood",
+    "examples/synth_sound/exports.blood",
+    "examples/synth_sound/synth.blood",
     "docs/PLATELIX.md",
     "docs/PLATELIX-API.md",
     "CHANGELOG.md",

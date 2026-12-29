@@ -68,10 +68,20 @@ priv fn head_html(title: str, metas: Vec<DomMeta>) -> str {
         out.push("</title>")
     }
     for m in metas {
-        out.push("<${m.tag}")
+        // The tag's name, and attributes that never change.
+        let parts = m.tag.split(" ")
+        out.push("<${parts[0]}")
         ssr_write_attr(m.by, m.name, mut out)
-        ssr_write_attr(m.to, m.value, mut out)
-        out.push(">")
+        for i in 1..parts.len() {
+            let key = parts[i].split("=")[0].clone()
+            ssr_write_attr(key, if parts[i].len() > key.len() { parts[i][key.len() + 1..] } else { "" }, mut out)
+        }
+        if m.to.is_empty() {
+            out.push(">${harmless(m.value)}</${parts[0]}>")
+        } else {
+            ssr_write_attr(m.to, m.value, mut out)
+            out.push(">")
+        }
     }
     out
 }

@@ -21,6 +21,7 @@ node tests/connect.mjs
 node tests/steady.mjs
 node tests/languages.mjs
 node tests/draw.mjs
+node tests/synth.mjs
 node tests/components.mjs
 node tests/browser.mjs
 node tests/static.mjs
@@ -38,6 +39,7 @@ node tests/security.mjs
 node tests/cli.mjs
 node tests/start.mjs
 node tests/host.mjs
+node tests/parts.mjs
 node tests/tools.mjs
 node tests/bug.mjs
 node tests/rewind.mjs

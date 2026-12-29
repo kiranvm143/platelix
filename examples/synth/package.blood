@@ -1,0 +1,10 @@
+/// A keyboard for a synthesiser whose sound is made by code, a block of samples at a time.
+Package {
+    name: "synth"
+    src: "."
+    entry: "synth.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

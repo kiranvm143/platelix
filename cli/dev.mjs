@@ -13,6 +13,7 @@ import { door } from "./agent.mjs";
 import { moved, placed } from "./host.mjs";
 import { remover } from "./offline.mjs";
 import { BROWSER, PARTS, check, compile, findApp, findServer, folders, offlineRuntime, pages, runtime, sheet } from "./project.mjs";
+import { buildInstrument, instrumentOf } from "./instrument.mjs";
 import { fileOf } from "./site.mjs";
 
 const TYPES = {
@@ -41,7 +42,7 @@ function client(shown) {
 }
 
 // What `dev` answers itself, also when the project has a server half.
-const OURS = /^\/(?:__platelix\/|(?:app\.wasm|app\.css|sw\.js|offline\.js|platelix(?:-\w+)?\.js)(?:\?|$))/;
+const OURS = /^\/(?:__platelix\/|(?:app\.wasm|sound\.wasm|app\.css|sw\.js|offline\.js|platelix(?:-\w+)?\.js)(?:\?|$))/;
 
 /** The package in server/, built and running, with `env` from server/dev.mjs. What that file made stays until it changes. */
 async function serverHalf(root, old, log, file, base) {
@@ -88,6 +89,7 @@ export async function dev(root, port, log = console.log, { base = "", extra = nu
         if (code) {
           const t = performance.now();
           try { error = await check(root, { typing: true }) || await inspected(root, entry, wasm, log);
+            if (!error) error = await buildInstrument(root, join(root, ".platelix", "sound.wasm"), compile);
             if (!error) site = await pages(root, entry, pub, base);
             if (!error) half = await serverHalf(root, half, log, (path) => given(path), base); } catch (e) { error = e.message; }
           if (error) { log(`\n${error}\n\n${good ? "Still showing the last version that worked." : "Waiting for a fix."}`); tell(); continue; }
@@ -104,6 +106,7 @@ export async function dev(root, port, log = console.log, { base = "", extra = nu
 
   async function find(path) {
     if (path === "/app.wasm") return wasm;
+    if (path === "/sound.wasm" && instrumentOf(root)) return join(root, ".platelix", "sound.wasm");
     if (path === "/__platelix/inspector.js") return PAGE_SCRIPT;
     const file = resolve(pub, "." + path);
     if (file !== pub && !file.startsWith(pub + sep)) return null;

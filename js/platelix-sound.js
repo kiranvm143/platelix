@@ -48,6 +48,7 @@ function sounds(el) {
   }
 
   function stop(name, fade) {
+    if (name) instruments.delete(name); else instruments.clear();
     for (const [key, v] of voices) if (!name || v.name === name) {
       voices.delete(key);
       const end = audio.currentTime + Math.max(fade, 5) / 1000;
@@ -121,10 +122,62 @@ function sounds(el) {
     node.onended = () => { voices.delete(key); side.disconnect(); };
   }
 
+  // An instrument: a module that makes the samples itself, in the audio thread. See
+  // platelix-worklet.js and pkg/platelix/instrument.blood.
+  const instruments = new Map(); // name -> { mail, port }
+  let worklet;
+  const encoder = new TextEncoder();
+  function complain(name, e) {
+    if (gone) return;
+    const what = `the instrument ${name} cannot play: ${e?.message ?? e}`;
+    trouble(what);
+    instruments.delete(name);
+    el.dataset.value = what;
+    el.dispatchEvent(new Event("trouble", { bubbles: true }));
+  }
+  function start(name, url) {
+    const mine = { mail: [] };
+    stop(name, 0);
+    wanted.set(name, mine);
+    instruments.set(name, mine);
+    if (!globalThis.AudioWorkletNode) return complain(name, isSecureContext ? "this browser has no AudioWorklet" : "the browser allows this only over https");
+    // Fetched at once, and started when sounds are allowed.
+    const module = fetch(under(url)).then(async (r) => {
+      if (!r.ok) throw new Error(`the server said ${r.status} to ${url}`);
+      return WebAssembly.compile(await r.arrayBuffer());
+    });
+    module.catch(() => {});
+    const go = async () => {
+      if (!open()) return complain(name, "this browser cannot play sounds");
+      audio.resume().catch(() => {});
+      try {
+        const [made] = await Promise.all([module, worklet ??= audio.audioWorklet.addModule(new URL("platelix-worklet.js", import.meta.url)).catch((e) => { worklet = undefined; throw e; })]);
+        if (gone || instruments.get(name) !== mine) return;
+        const node = new AudioWorkletNode(audio, "platelix", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { module: made } });
+        const gain = audio.createGain(), key = ++count;
+        const end = () => { voices.delete(key); node.disconnect(); gain.disconnect(); };
+        node.port.onmessage = ({ data }) => { end(); if (instruments.get(name) === mine) complain(name, data); };
+        gain.gain.value = 1;
+        node.connect(gain).connect(level);
+        voices.set(key, { name, gain, from: { stop(at) { node.port.postMessage(at); setTimeout(end, (at - audio.currentTime) * 1000 + 50); } } });
+        mine.port = node.port;
+        for (const told of mine.mail.splice(0)) node.port.postMessage(told);
+      } catch (e) { if (instruments.get(name) === mine) complain(name, e); }
+    };
+    if (allowed()) go(); else waiting.push(Object.assign(go, { voice: name }));
+  }
+  function tellInstrument(name, what, values) {
+    const it = instruments.get(name), told = [encoder.encode(what), values];
+    if (!it) trouble(`no instrument is called ${name}`);
+    else if (it.port) it.port.postMessage(told);
+    else if (it.mail.push(told) > 1000) it.mail.shift();
+  }
+
   function change(name, loud, rate, fade) {
     for (const v of voices.values()) if (v.name === name) {
       const now = audio.currentTime, end = now + Math.max(fade, 5) / 1000, speed = v.from.playbackRate ?? v.from.frequency;
       for (const [p, to] of [[v.gain.gain, loud], [speed, v.from.playbackRate ? rate : v.pitch * rate]]) {
+        if (!p) continue; // an instrument has no speed
         p.cancelScheduledValues(now);
         p.setValueAtTime(p.value, now);
         p.linearRampToValueAtTime(to, end);
@@ -166,6 +219,8 @@ function sounds(el) {
         }
         case 5: { const fade = num(); if (fresh) { wanted.delete(name); if (audio) stop(name, fade); else stop(name, 0); } break; }
         case 6: { const n = nums(3); if (fresh) change(name, ...n); break; }
+        case 7: { const url = str(); if (fresh) start(name, url); break; }
+        case 8: { const what = str(), values = nums(bits()); if (fresh) tellInstrument(name, what, values); break; }
         default: throw new Error("Platelix: unknown sound command. Do platelix-sound.js and the app come from the same version?");
       }
     }

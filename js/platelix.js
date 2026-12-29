@@ -98,9 +98,10 @@ export async function mount(root, source, { data = document.getElementById("plat
   // memory, and `since` the events after it. The page was not touched, as changes come at the end.
   let since = [], weight = 0, saved, failures = 0, over = false;
   const tell = ([scope, slot, text, status]) => give(text, (p, n) => x.platelix_event(handle, scope, slot, status, p, n));
-  function start(instance) {
+  function start(instance = new WebAssembly.Instance(module, {})) {
     x = instance.exports;
     out = cap = 0;
+    if (rest) new WebAssembly.Instance(rest, { m: x });
     x.__wasm_call_ctors?.();
     if (saved) {
       x.memory.grow((saved.length - x.memory.buffer.byteLength) / 65536);
@@ -113,7 +114,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   function recover(cause) {
     const why = whyOf(x);
     failures++;
-    try { start(new WebAssembly.Instance(module, {})); } catch { over = true; }
+    try { start(); } catch { over = true; }
     // Copy the memory before the next event: failures come in rows, and this keeps each one cheap.
     weight = Infinity;
     // Seen in the console and by whatever collects errors, while the page goes on.
@@ -121,7 +122,60 @@ export async function mount(root, source, { data = document.getElementById("plat
     if (over) setTimeout(() => confirm(stopped) && location.reload());
   }
 
-  try { far || start(instance); } catch (e) { throw broken("failed to start", e); }
+  // `platelix build` can take an app apart into what its first page runs and the rest. The first
+  // part says what the other is called, and is all that the first page waits for. What needs more
+  // than that fails until the rest is here: then it is done again on a new instance, as above, and
+  // `held` keeps the events after it waiting. So nothing is lost, and the order stays.
+  const note = (name, of = module) => WebAssembly.Module.customSections(of, "platelix." + name).map((b) => decoder.decode(b))[0];
+  const second = !far && note("rest"), after = [];
+  let rest, missing = !!second, held = false, lost = 0, again;
+  async function bring() {
+    for (let tries = 0; !rest; tries++) {
+      try {
+        const res = await fetch(new URL(second, import.meta.url), tries ? { cache: "no-cache" } : { priority: "low" });
+        const body = await res.arrayBuffer(), it = res.ok && await WebAssembly.compile(body).catch(() => {});
+        if (!it || note("whole", it) !== note("whole")) {
+          // Most likely from a newer release, whose files have other names.
+          if (res.status < 500) lost ||= 1;
+          throw new Error(`${res.status} ${res.url}`);
+        }
+        rest = it;
+      } catch (e) {
+        if (tries > 1) lost ||= 1;
+        if (!tries) reportError(new Error("Platelix: the rest of the app did not arrive. It is asked for again until it does.", { cause: e }));
+        waits();
+        await new Promise((ok) => { again = ok; setTimeout(ok, Math.min(30000, 1000 * 2 ** tries)); addEventListener("online", ok, { once: true }); });
+      }
+    }
+  }
+  // Somebody waits for the rest. Asked once, as it may still arrive.
+  function waits() {
+    if (!held || lost !== 1) return;
+    lost = 2;
+    setTimeout(() => missing && confirm(stopped) && location.reload());
+  }
+  function arrived() {
+    missing = false;
+    if (!held) { new WebAssembly.Instance(rest, { m: x }); return; }
+    held = false;
+    try { start(); } catch (e) { over = true; reportError(broken("stopped", e)); }
+    drain();
+    for (const f of after.splice(0)) f();
+  }
+  const coming = second && bring();
+
+  let size;
+  try {
+    if (!far) try { start(instance); size = look(); } catch (e) {
+      if (!missing) throw e;
+      held = true;
+      await early(root, () => coming);
+      missing = held = false;
+      start();
+      size = look();
+    }
+  } catch (e) { throw broken("failed to start", e); }
+  if (missing) coming.then(arrived);
 
   // What has to look at the page both before and after a change: long lists, to hold the reading
   // place, and lists whose rows slide.
@@ -170,7 +224,8 @@ export async function mount(root, source, { data = document.getElementById("plat
     if (!fadePages || still.matches || path === location.pathname || !document.startViewTransition) { change(); return; }
     document.startViewTransition(change).ready.catch(() => {});
   }
-  function draw() {
+  // What the app has to change on the page: how many bytes, at `out`.
+  function look() {
     let n = x.platelix_frame(handle, out, cap) >>> 0;
     if (n > cap) {
       if (cap) x.blood_free(out, cap);
@@ -178,8 +233,7 @@ export async function mount(root, source, { data = document.getElementById("plat
       out = alloc(cap);
       n = x.platelix_frame(handle, out, cap) >>> 0;
     }
-    if (!n) return;
-    around(() => apply(new DataView(x.memory.buffer, out, n)));
+    return n;
   }
 
   // Changing the page can itself fire events (removing a focused field blurs it), so
@@ -192,9 +246,10 @@ export async function mount(root, source, { data = document.getElementById("plat
     if (busy || over) return;
     busy = true;
     try {
-      while (queue.length) {
-        const [i, node, ...rest] = queue.shift();
+      while (queue.length && !held) {
+        const event = queue.shift(), [i, node, ...rest] = event;
         if (node && nodes[i] === node) far ? far.send(rest, node) : deliver(...rest);
+        if (held) queue.unshift(event);
       }
     } finally { busy = false; }
   }
@@ -377,12 +432,15 @@ export async function mount(root, source, { data = document.getElementById("plat
 
   const here = () => (location.pathname.slice(BASE.length) || "/") + "\n" + location.search.slice(1);
   // Open the address in the app. If that fails, the app is still on the page before, so go back to
-  // its address. Answers whether it went well.
+  // its address. `then` is what to do once the page is there.
   let opened, returning, sure = false;
-  function routed(to = routes) {
+  function routed(then, to = routes) {
     const before = failures;
     for (const r of [...to]) send(r.id, r.scope, r.slot, here());
-    if (before === failures) { opened = [nth, step, location.href]; return true; }
+    if (held) after.push(() => went(before, then)); else went(before, then);
+  }
+  function went(before, then) {
+    if (before === failures) { opened = [nth, step, location.href]; then(); return; }
     if (!opened) return;
     const by = opened[0] - nth;
     [nth, step] = opened;
@@ -480,9 +538,10 @@ export async function mount(root, source, { data = document.getElementById("plat
 
   // What search engines and link previews read. The server's own is found again and changed.
   function describe(tag, by, key, to, value) {
-    const n = [...document.head.children].find((n) => n.getAttribute(by) === key) ?? document.createElement(tag);
+    const n = [...document.head.children].find((n) => n.getAttribute(by) === key) ?? document.createElement(tag.split(" ")[0]);
     n.setAttribute(by, key);
-    n.setAttribute(to, based(to, value));
+    for (const x of tag.split(" ").slice(1)) n.setAttribute(...x.split("="));
+    if (to) n.setAttribute(to, based(to, value)); else n.textContent = value;
     if (value) document.head.append(n); else n.remove();
   }
 
@@ -508,7 +567,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         if (!replace) { step = newStep(); nth++; }
         history[replace ? "replaceState" : "pushState"](mark(), "", to);
       }
-      queueMicrotask(() => turn(() => { if (routed()) { if (!replace) aim(); focus(); } }, path));
+      queueMicrotask(() => turn(() => routed(() => { if (!replace) aim(); focus(); }), path));
     };
     if (replace || to.pathname === location.pathname) move(); else leave(move);
   }
@@ -528,7 +587,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     nth = to;
     if (!e.state?.platelix) history.replaceState(mark(), "");
     const focus = turned(), place = places[step];
-    turn(() => { if (routed()) { aim(place); focus(); } }, lastPath);
+    turn(() => routed(() => { aim(place); focus(); }), lastPath);
   });
   root.addEventListener("click", (e) => {
     const a = e.target.closest?.("a[data-platelix-link]");
@@ -543,7 +602,8 @@ export async function mount(root, source, { data = document.getElementById("plat
     // Rarely, so that neither the copying nor the list of events costs much.
     if (weight > 1e6) { saved = new Uint8Array(x.memory.buffer.slice()); since = []; weight = 0; }
     let n;
-    try { n = tell(event); } catch (e) {
+    try { n = tell(event) && look(); } catch (e) {
+      if (missing) { held = true; again?.(); waits(); return; }
       recover(e);
       // For `v.on_crash`. Status 1 marks it, so that its own failure is not reported to itself.
       if (event[3] !== 1) reply("!", "", 1);
@@ -551,7 +611,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     }
     since.push(event);
     weight += event[2].length + 5000;
-    if (n) draw();
+    if (n) around(() => apply(new DataView(x.memory.buffer, out, n)));
   }
 
   // What only some apps need is in a file of its own, loaded when one first uses it.
@@ -623,6 +683,8 @@ export async function mount(root, source, { data = document.getElementById("plat
   function dispatch(e, n, slot) {
     // Keys that are still composing a letter are not for the app yet.
     if (e.isComposing && e.type.startsWith("key")) return;
+    // Something inside keeps this event to itself: `v.stop_propagation`.
+    if (e.$kept && e.$kept !== n && n.contains(e.$kept)) return;
     // `data-keys` lists the keys that do something here in place of what the browser does.
     if (e.type === "submit" || (e.type === "keydown" && n.dataset.keys?.split(" ").includes(e.key))) e.preventDefault();
     const text = e.type.startsWith("key") ? e.key
@@ -729,14 +791,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     return n;
   }
   function first() {
-    let built = far?.first;
-    if (!far) {
-      const n = x.platelix_frame(handle, out, cap) >>> 0;
-      cap = Math.max(n, 4096);
-      out = alloc(cap);
-      x.platelix_frame(handle, out, cap);
-      built = new Uint8Array(x.memory.buffer, out, n);
-    }
+    const built = far?.first ?? new Uint8Array(x.memory.buffer, out, size);
     const frame = () => apply(new DataView(built.buffer, built.byteOffset, built.length));
     if (![...root.childNodes].some((c) => c.nodeType === 1 || (c.nodeType === 3 && c.data.trim()))) {
       root.replaceChildren();
@@ -829,8 +884,7 @@ export async function mount(root, source, { data = document.getElementById("plat
           followHistory();
           queueMicrotask(() => {
             if (nodes[r.id] !== node) return;
-            routed([r]);
-            if (first && (places[step] || location.hash)) aim(places[step]);
+            routed(() => { if (first && (places[step] || location.hash)) aim(places[step]); }, [r]);
           });
           break;
         }

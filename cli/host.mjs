@@ -6,11 +6,12 @@ import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { gzipSync } from "node:zlib";
 import { settled } from "../js/platelix-server.js";
+import { calls } from "./parts.mjs";
 
 /** Files that tell the host something, and that it does not serve. */
 export const FOR_HOST = new Set(["/_headers", "/_redirects", "/.nojekyll", "/CNAME"]);
 /** The framework's files, in an order in which each comes after those that it names. */
-const OURS = ["app.wasm", "app.css", "platelix-browser.js", "platelix.js", "platelix-islands.js", "platelix-draw.js", "platelix-sound.js", "platelix-plain.js", "offline.js"];
+const OURS = ["app-rest.wasm", "app.wasm", "app.css", "platelix-browser.js", "platelix.js", "platelix-islands.js", "platelix-draw.js", "platelix-worklet.js", "platelix-sound.js", "platelix-plain.js", "offline.js"];
 
 /** "/shop/" as "/shop", and "" for the top. Throws the reason if it cannot be a folder. */
 export function baseOf(text) {
@@ -82,6 +83,7 @@ export async function settle(dir, { base = "", hashed = true }) {
     const file = join(dir, name);
     if (!existsSync(file)) continue;
     let data = await readFile(file);
+    if (name === "app.wasm" && names["/app-rest.wasm"]) data = calls(data, names["/app-rest.wasm"].slice(1));
     if (name.endsWith(".css")) data = Buffer.from(styled(data.toString(), base));
     if (name.endsWith(".js")) {
       let text = placed(data.toString(), name, base);

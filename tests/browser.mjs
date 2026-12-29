@@ -57,6 +57,16 @@ try {
   await page.mouse.up();
   await until("the card moves over", async () => (await inside("Done")).includes("Sharpen pencils"));
   assert.equal(await page.locator(".column.on, .held").count(), 0);
+  // The app's own answer to the other mouse button, and an arrow that does not press its card.
+  await page.evaluate(() => { window.told = []; for (const t of ["click", "contextmenu"]) document.addEventListener(t, (e) => told.push(`${t} ${e.defaultPrevented}`)); });
+  const cover = page.getByRole("listitem", { name: "Choose a title" });
+  await cover.locator("button").last().click();
+  await cover.locator("p").click({ button: "right" });
+  await until("the card is finished", async () => (await inside("Done")).includes("Choose a title"));
+  assert.equal(await page.getByText("Choose a title is in").count(), 0);
+  await cover.locator("p").click();
+  await page.getByText("Choose a title is in Done.").waitFor();
+  assert.deepEqual(await page.evaluate("told"), ["contextmenu true", "click false"], "the arrow's click stayed with it");
   // The browser takes the pointer away: everything goes back.
   const second = page.getByRole("listitem", { name: "Sketch the cover" });
   await second.evaluate((n) => {
@@ -191,6 +201,16 @@ try {
   });
   await page.getByText("tea list.txt").waitFor();
   assert.equal(await page.evaluate(() => window.lit), true);
+
+  // --- keys that are held, the window and the page ---
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.down("ArrowLeft");
+  await page.getByText("Left is held.").waitFor();
+  await page.evaluate(() => dispatchEvent(new Event("blur")));
+  await page.getByText("No key is held.").waitFor();
+  await page.keyboard.up("ArrowLeft");
+  await page.evaluate(() => scrollTo(0, 200));
+  await until("the page says that it is scrolled", () => page.evaluate(() => document.documentElement.dataset.scrolled === "yes"));
 
   // --- what may be missing ---
   await page.evaluate(() => { navigator.share = undefined; });
