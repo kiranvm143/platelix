@@ -7,7 +7,7 @@
 
 Platelix is a free toolkit for building web apps in [Blood](https://github.com/anomalyco/blood), a new programming language from the makers of OpenCode. Your AI agent writes the app, and you get code that is easy to read and check.
 
-[Website](https://kiranvm143.github.io/platelix/) · [Your first app](docs/start.md) · [Guide](docs/guide.md) · [Examples](examples) · [For coding agents](docs/PLATELIX.md) · [Roadmap](docs/roadmap.md)
+[Website](https://kiranvm143.github.io/platelix/) · [Your first app](docs/start.md) · [Guide](docs/guide.md) · [Examples](examples) · [Working with an agent](docs/agents.md) · [For coding agents](docs/PLATELIX.md) · [Roadmap](docs/roadmap.md)
 
 Here is a whole app, a button that counts its clicks:
 
@@ -34,7 +34,7 @@ pub fn app(mut v: platelix.View<State>) {
 
 - **Simple.** You say what the page shows, and Platelix keeps it up to date. Everything is in one language, with no JavaScript to write.
 - **Small and fast.** There is less to download than with Blood Web, the official framework, and big lists are quicker. [See the benchmark](docs/benchmark.md).
-- **Made for AI agents.** Each project has a short guide that teaches your agent Platelix. It can test its own work, and errors say how to fix them. [See how agents did in our test](docs/agents.md).
+- **Made for AI agents.** Each project has a short guide that teaches your agent Platelix. It can test its own work, and errors say how to fix them. [Working with an agent](docs/agents.md).
 - **Everything included.** Ready-made components, pages, forms, data, offline use and languages, in one package.
 
 ## Quick start
