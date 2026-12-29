@@ -99,6 +99,10 @@ pub fn app(mut v: platelix.View<State>) {
         v.meta("og:title") { s, r => title(s, mut r) }
         v.meta("description") { s, r => if r.at(s.at, "/").is_some() { "What is left to do." } else { "" } }
         v.meta("canonical") { s, r => "$SITE${path(s, mut r)}" }
+        v.structured_data("app") { s, r => platelix.facts("WebPage").with("name", title(s, mut r)).with("url", "$SITE${path(s, mut r)}").json() }
+        // The report has a style sheet of its own, which is fetched while the list is read.
+        v.preload("report soon", "style") { s, r => if r.at(s.at, "/").is_some() { "/css/report.css" } else { "" } }
+        v.head_link("report", "rel=stylesheet") { s, r => if r.at(s.at, "/report").is_some() { "/css/report.css" } else { "" } }
 
         v.nav { v =>
             v.link("/") { v => v.text("All tasks") }

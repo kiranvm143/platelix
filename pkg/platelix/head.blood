@@ -1,0 +1,121 @@
+namespace platelix
+
+// What stands in the `<head>` beside the title and the tags of [[View.meta]]: facts for search
+// engines, links to other forms of the page, and files that the page is about to need. All of it
+// travels as OP_META does, with fixed attributes after the name of the tag.
+
+/// What a link preview and a search engine should say of the page. See [[View.preview]].
+@derive(Eq)
+pub struct Preview {
+    pub title: str
+    pub description: str = ""
+    /// The page's one full address, with `https://`.
+    pub address: str = ""
+    /// The full address of a picture. 1200 by 630 suits most sites.
+    pub image: str = ""
+    /// What the picture shows, in words.
+    pub image_alt: str = ""
+    pub site_name: str = ""
+    /// "website", "article", "product", …
+    pub kind: str = "website"
+}
+
+/// Everything a shared link needs in one go: the tags "description", "canonical", "og:…" and
+/// "twitter:card". What is "" is left out. The title of the tab is [[View.title]].
+///
+/// `v.preview { s, r => platelix.Preview { title: r.get(s.title), image: "https://example.com/hill.jpg" } }`
+pub fn View.preview<S>(mut v: View<S>, read: (S, mut Reader) -> Preview) {
+    v.meta("description") { s, r => read(s, mut r).description }
+    v.meta("canonical") { s, r => read(s, mut r).address }
+    v.meta("og:title") { s, r => read(s, mut r).title }
+    v.meta("og:description") { s, r => read(s, mut r).description }
+    v.meta("og:url") { s, r => read(s, mut r).address }
+    v.meta("og:type") { s, r => read(s, mut r).kind }
+    v.meta("og:site_name") { s, r => read(s, mut r).site_name }
+    v.meta("og:image") { s, r => read(s, mut r).image }
+    v.meta("og:image:alt") { s, r =>
+        let p = read(s, mut r)
+        if p.image.is_empty() { "" } else { p.image_alt }
+    }
+    v.meta("twitter:card") { s, r => if read(s, mut r).image.is_empty() { "summary" } else { "summary_large_image" } }
+}
+
+/// Facts about the page in the form that search engines read (JSON-LD), such as the price of a
+/// thing or the date of an event. Give JSON: from [[facts]], or from `std.json.encode`. Text in it
+/// cannot end the tag that it stands in. `name` is yours and tells one set of facts from another. "" takes it away.
+///
+/// `v.structured_data("note") { s, r => platelix.facts("Article").with("headline", r.get(s.title)).json() }`
+pub fn View.structured_data<S>(mut v: View<S>, name: str, read: (S, mut Reader) -> str) {
+    v.head_part("script type=application/ld+json", "data-head", name, "", read)
+}
+
+/// Has the browser fetch a file now that the page needs in a moment, such as its large picture.
+/// `kind` is "image", "font", "style", "script" or "module". One that is not used is a waste.
+/// `name` is yours. "" takes it away.
+///
+/// `v.preload("photo", "image") { s, r => "/photos/${r.get(s.id)}.webp" }`
+pub fn View.preload<S>(mut v: View<S>, name: str, kind: str, read: (S, mut Reader) -> str) {
+    let how = if kind == "module" { "rel=modulepreload" } else if kind == "font" { "rel=preload as=font crossorigin=anonymous" } else { "rel=preload as=$kind" }
+    v.head_link(name, how, read)
+}
+
+/// The full address of this same page in another language, such as "hi", or "x-default" for
+/// everyone else. Name every language, the page's own too.
+pub fn View.alternate<S>(mut v: View<S>, language: str, read: (S, mut Reader) -> str) {
+    v.head_link("in $language", "rel=alternate hreflang=$language", read)
+}
+
+/// Any other `<link>` in the page's head. `how` holds its fixed attributes with a space between, and
+/// `read` gives the address. `name` is yours. "" takes the link away.
+///
+/// - A feed: `v.head_link("feed", "rel=alternate type=application/rss+xml") { s, r => "/feed.xml" }`
+/// - A style sheet for a part of the app: `v.head_link("chart", "rel=stylesheet") { s, r => if r.get(s.charts) { "/chart.css" } else { "" } }`
+pub fn View.head_link<S>(mut v: View<S>, name: str, how: str, read: (S, mut Reader) -> str) {
+    v.head_part("link $how", "data-head", name, "href", read)
+}
+
+fn View.head_part<S>(mut v: View<S>, tag: str, by: str, name: str, to: str, read: (S, mut Reader) -> str) {
+    let at = v.slot(0)
+    if v.refresh(at, read) {
+        v.ops.op(OP_META)
+        v.ops.str(tag)
+        v.ops.str(by)
+        v.ops.str(name)
+        v.ops.str(to)
+        v.push_last(at)
+    }
+}
+
+/// Facts about one thing, for [[View.structured_data]]. Made by [[facts]].
+pub struct Facts { priv inside: str }
+
+/// Facts about a thing of `kind`, one of the names at schema.org such as "Article", "Product" or
+/// "Event". The other names are found there too.
+///
+/// ```
+/// platelix.facts("Product")
+///     .with("name", "Tea")
+///     .with_part("offers", platelix.facts("Offer").with_number("price", 4.5).with("priceCurrency", "INR"))
+///     .json()
+/// ```
+pub fn facts(kind: str) -> Facts { Facts { inside: "\"@type\":${std.json.encode(kind)}" } }
+
+priv fn Facts.put(f: Facts, name: str, value: str) -> Facts { Facts { inside: "${f.inside},${std.json.encode(name)}:$value" } }
+
+/// The same with one more text: a name, a date such as "2026-01-31", an address. "" adds nothing.
+pub fn Facts.with(f: Facts, name: str, value: str) -> Facts { if value.is_empty() { f.clone() } else { f.put(name, std.json.encode(value)) } }
+/// With a number.
+pub fn Facts.with_number(f: Facts, name: str, value: f64) -> Facts { f.put(name, std.json.encode(value)) }
+/// With yes or no.
+pub fn Facts.with_flag(f: Facts, name: str, value: bool) -> Facts { f.put(name, if value { "true" } else { "false" }) }
+/// With another thing inside, such as an article's author.
+pub fn Facts.with_part(f: Facts, name: str, part: Facts) -> Facts { f.put(name, "{${part.inside}}") }
+/// With a list of things, such as questions and their answers.
+pub fn Facts.with_parts(f: Facts, name: str, parts: Vec<Facts>) -> Facts {
+    let all = ["{${p.inside}}" for p in parts]
+    f.put(name, "[${std.text.join(all, ",")}]")
+}
+/// With a list of texts, such as several pictures.
+pub fn Facts.with_list(f: Facts, name: str, texts: Vec<str>) -> Facts { f.put(name, std.json.encode(texts)) }
+/// As JSON.
+pub fn Facts.json(f: Facts) -> str { "{\"@context\":\"https://schema.org\",${f.inside}}" }

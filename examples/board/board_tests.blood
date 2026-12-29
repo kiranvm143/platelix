@@ -13,6 +13,16 @@ test "a card goes where it is dropped, and nowhere else" {
     assert !p.html().contains("held")
 }
 
+test "a card can be pressed as a whole, and its arrows do not press it" {
+    let p = opened()
+    p.press("Move Sharpen pencils right")
+    assert !p.sees("Sharpen pencils is in")
+    p.event("Sharpen pencils", "contextmenu", "")
+    assert p.said() == ["Sharpen pencils is now in Doing", "Sharpen pencils is now in Done"]
+    p.event("Sharpen pencils", "click", "")
+    p.expect("Sharpen pencils is in Done.")
+}
+
 test "the wheel zooms, and lines are drawn at that size" {
     let p = opened()
     p.drag("A drawing of 0 lines", 40, 20)

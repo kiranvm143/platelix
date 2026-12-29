@@ -1,0 +1,31 @@
+namespace platelix
+
+// Sound that code makes while it plays. The samples come from a second, small program in Blood,
+// which runs beside the page in the browser's audio thread, so that a busy page does not make it
+// stutter. The guide has its three functions.
+
+const SOUND_START: u8 = 7
+const SOUND_TELL: u8 = 8
+
+/// Start the instrument at `url`, a program whose `fill` makes the samples, and play it under
+/// `name` until [[Cx.stop_sound]]. Another sound of that name ends. Like every sound it begins when
+/// the person has pressed something on the page.
+///
+/// If the browser cannot, or the program is not there or fails, the console says why, and
+/// [[View.on_trouble]] on an element around [[View.sounds]] runs with the reason in `cx.input()`.
+pub fn Cx.start_instrument(mut cx: Cx, mut s: Sounds, name: str, url: str) {
+    let p = cx.cue(s, SOUND_START, name)
+    p.str(url)
+    cx.keep_cue(mut s, move p)
+}
+
+/// Tell an instrument something: its `hear` gets `what` and the numbers before it makes the next
+/// samples. What is told before it has started waits for it. Its volume is [[Cx.change_sound]].
+///
+/// `cx.tell_instrument(mut s.sounds, "synth", "press", [440.0])`
+pub fn Cx.tell_instrument(mut cx: Cx, mut s: Sounds, name: str, what: str, values: Vec<f64>) {
+    let p = cx.cue(s, SOUND_TELL, name)
+    p.str(what)
+    p.list(values)
+    cx.keep_cue(mut s, move p)
+}

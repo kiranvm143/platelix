@@ -1,0 +1,24 @@
+namespace synth_sound
+
+// The three functions that `js/platelix-worklet.js` calls. Every instrument has this file; only the
+// names `Synth`, `init`, `hear` and `fill` matter to it.
+
+@export("sound_open")
+pub fn sound_open(rate: f64) -> u64 { std.hot.box_new<Synth>(init(rate)) }
+
+@export("sound_hear")
+pub fn sound_hear(handle: u64, what: [u8], values: [f64]) {
+    let .Some(s) = std.hot.try_box_take<Synth>(handle) else { return }
+    hear(mut s, std.text.from_utf8_lossy(what), values)
+    let _ = std.hot.try_box_put<Synth>(handle, move s)
+}
+
+@export("sound_fill")
+pub fn sound_fill(handle: u64, mut left: [f32], mut right: [f32]) {
+    let .Some(s) = std.hot.try_box_take<Synth>(handle) else { return }
+    fill(mut s, mut left, mut right)
+    let _ = std.hot.try_box_put<Synth>(handle, move s)
+}
+
+@export("sound_root")
+pub fn root() -> u32 { 1 }

@@ -117,6 +117,8 @@ export function siteFiles(site, template, taken = () => false, base = "") {
       const xml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/'/g, "&apos;");
       files.set("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${listed.map((l) => `  <url><loc>${xml(`${at.origin}${base}/${l.split("/").map(encodeURIComponent).join("/")}`)}</loc></url>\n`).join("")}</urlset>\n`);
     }
+    // Read only at the top of a site.
+    if (!base && !taken("robots.txt", false)) files.set("robots.txt", `User-agent: *\nAllow: /\nSitemap: ${at.origin}/sitemap.xml\n`);
   }
   return { files, notes };
 }

@@ -1,0 +1,99 @@
+namespace synth
+
+const SOUND: str = "/dist/synth_sound.wasm"
+
+pub struct State {
+    pub sounds: platelix.Sounds
+    /// The keys that are down, by their place.
+    pub down: platelix.Signal<Vec<u64>>
+    pub on: platelix.Signal<bool>
+    pub bright: platelix.Signal<str>
+    pub echo: platelix.Signal<str>
+    pub trouble: platelix.Signal<str>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { sounds: cx.sounds(), down: cx.signal([]), on: cx.signal(false), bright: cx.signal("40"), echo: cx.signal("0"), trouble: cx.signal("") }
+}
+
+/// Each key's name and how many waves it makes in a second.
+fn keys() -> Vec<(str, f64)> { [("C", 261.63), ("D", 293.66), ("E", 329.63), ("F", 349.23), ("G", 392.0), ("A", 440.0), ("B", 493.88), ("High C", 523.25)] }
+
+fn turn(mut s: State, mut cx: platelix.Cx) {
+    if cx.peek(s.on) {
+        cx.stop_sound(mut s.sounds, "synth", 200)
+        cx.set(mut s.on, false)
+        cx.set(mut s.down, [])
+        return
+    }
+    cx.start_instrument(mut s.sounds, "synth", SOUND)
+    cx.set(mut s.on, true)
+    let (bright, echo) = (cx.peek(s.bright).clone(), cx.peek(s.echo).clone())
+    say(mut s, mut cx, "bright", bright)
+    say(mut s, mut cx, "echo", echo)
+}
+
+fn say(mut s: State, mut cx: platelix.Cx, what: str, percent: str) {
+    cx.tell_instrument(mut s.sounds, "synth", what, [(std.num.parse_u64(percent) ?? 0).to_f64() / 100.0])
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.title { _, _ => "A small synthesiser" }
+        // What went wrong comes out of `v.sounds` and up to here.
+        v.on_trouble { s, cx =>
+            let why = cx.input()
+            cx.set(mut s.trouble, why)
+            cx.set(mut s.on, false)
+        }
+        v.sounds({ s, r => r.sounds(s.sounds) }) { s, cx => cx.sounded(mut s.sounds) }
+        v.h1 { v => v.text("A small synthesiser") }
+        v.p { v => v.text("Every sound here is worked out by code while you listen. Press a key to hold it, and again to let it go.") }
+        v.button { v =>
+            v.on_click { s, cx => turn(mut s, mut cx) }
+            v.show { s, r => if r.get(s.on) { "Turn off" } else { "Turn on" } }
+        }
+        v.p { v => v.attr("role", "status"); v.show { s, r => r.get(s.trouble) } }
+        v.div { v =>
+            v.attr("class", "keys")
+            let all = keys()
+            // platelix: fixed
+            for i in 0..all.len() { key(mut v, i, all[i].0, all[i].1) }
+        }
+        slider(mut v, "Brightness", "bright")
+        slider(mut v, "Echo", "echo")
+    }
+}
+
+fn key(mut v: platelix.View<State>, i: u64, name: str, pitch: f64) {
+    v.button { v =>
+        v.flag("disabled") { s, r => !r.get(s.on) }
+        v.bind("aria-pressed") { s, r => if r.get(s.down).contains(i) { "true" } else { "false" } }
+        v.on_click { s, cx =>
+            let held = cx.peek(s.down).contains(i)
+            cx.tell_instrument(mut s.sounds, "synth", if held { "release" } else { "press" }, [pitch])
+            cx.update(mut s.down) { d =>
+                if held {
+                    let rest = d.filter { k => k != i }
+                    d = move rest
+                } else { d.push(i) }
+            }
+        }
+        v.text(name)
+    }
+}
+
+fn slider(mut v: platelix.View<State>, label: str, what: str) {
+    v.label { v =>
+        v.text(label)
+        v.input { v =>
+            v.attr("type", "range")
+            v.value { s, r => if what == "bright" { r.get(s.bright) } else { r.get(s.echo) } }
+            v.on_input { s, cx =>
+                let now = cx.input()
+                if what == "bright" { cx.set(mut s.bright, now.clone()) } else { cx.set(mut s.echo, now.clone()) }
+                say(mut s, mut cx, what, now)
+            }
+        }
+    }
+}

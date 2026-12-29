@@ -1,0 +1,23 @@
+namespace synth
+
+test "the keys and the sliders reach the instrument" {
+    let p = platelix.Page.open(init, app, "/")
+    assert p.disabled("A")
+    p.press("Turn on")
+    p.press("A")
+    p.fill("Echo", "50")
+    p.press("A")
+    p.press("Turn off")
+    let all = [line.clone() for line in p.sounds() if !line.starts_with("volume")]
+    assert all == ["start \"synth\" \"/dist/synth_sound.wasm\"", "tell \"synth\" \"bright\" [0.4]", "tell \"synth\" \"echo\" [0]",
+        "tell \"synth\" \"press\" [440]", "tell \"synth\" \"echo\" [0.5]", "tell \"synth\" \"release\" [440]", "stop \"synth\" 200"]
+    assert p.disabled("A")
+}
+
+test "a browser that cannot do it says so" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Turn on")
+    p.event("A small synthesiser", "trouble", "this browser cannot")
+    p.expect("this browser cannot")
+    assert p.has("Turn on")
+}

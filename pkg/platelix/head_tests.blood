@@ -1,0 +1,41 @@
+namespace platelix
+
+struct Hill { at: Signal<str>, name: Signal<str> }
+fn hill_init(mut cx: Cx) -> Hill { Hill { at: cx.signal("/"), name: cx.signal(cx.start().data.clone()) } }
+
+fn hill(mut v: View<Hill>) {
+    v.div { v =>
+        v.title { s, r => r.get(s.name) }
+        v.preview { s, r => Preview { title: r.get(s.name), address: "https://hills.example${r.get(s.at)}", image: if r.get(s.at) == "/" { "" } else { "https://hills.example/a.jpg" }, image_alt: "A hill" } }
+        v.structured_data("hill") { s, r =>
+            facts("Place").with("name", r.get(s.name)).with("telephone", "").with_number("rating", 4.5).with_flag("publicAccess", true)
+                .with_part("geo", facts("GeoCoordinates").with_number("latitude", 18.0)).with_parts("event", [facts("Event").with("name", "Walk")]).with_list("image", ["a", "b"]).json()
+        }
+        v.preload("photo", "image") { s, r => if r.get(s.at) == "/" { "/hill.webp" } else { "" } }
+        v.preload("letters", "font") { s, r => "/a.woff2" }
+        v.alternate("hi") { s, r => "https://hills.example/hi" }
+        v.head_link("feed", "rel=alternate type=application/rss+xml") { s, r => "/feed.xml" }
+        v.button { v => v.text("Go"); v.on_click { s, cx => cx.set(mut s.at, "/far") } }
+    }
+}
+
+test "the server's page says what search engines read, and text cannot get out of it" {
+    let page = render_page(hill_init, "</script><b>\"x", hill)
+    let facts = "{\"@context\":\"https://schema.org\",\"@type\":\"Place\",\"name\":\"\\u003c/script>\\u003cb>\\\"x\",\"rating\":4.5,\"publicAccess\":true,\"geo\":{\"@type\":\"GeoCoordinates\",\"latitude\":18.0},\"event\":[{\"@type\":\"Event\",\"name\":\"Walk\"}],\"image\":[\"a\",\"b\"]}"
+    assert page.head.contains("<script data-head=\"hill\" type=\"application/ld+json\">$facts</script>")
+    assert page.head.contains("<link data-head=\"photo\" rel=\"preload\" as=\"image\" href=\"/hill.webp\">")
+    assert page.head.contains("<link data-head=\"letters\" rel=\"preload\" as=\"font\" crossorigin=\"anonymous\" href=\"/a.woff2\">")
+    assert page.head.contains("<link data-head=\"in hi\" rel=\"alternate\" hreflang=\"hi\" href=\"https://hills.example/hi\">")
+    assert page.head.contains("<link rel=\"canonical\" href=\"https://hills.example/\">")
+    assert page.head.contains("<meta name=\"twitter:card\" content=\"summary\">")
+    assert !page.head.contains("og:image")
+}
+
+test "all of it follows the page" {
+    let p = Page.open_with(hill_init, "Fuji", hill, "/")
+    assert p.meta("photo") == "/hill.webp" && p.meta("hill").contains("\"Fuji\"")
+    p.press("Go")
+    assert p.meta("photo") == "" && p.meta("og:url") == "https://hills.example/far"
+    assert p.meta("og:image") == "https://hills.example/a.jpg" && p.meta("og:image:alt") == "A hill"
+    assert p.meta("twitter:card") == "summary_large_image"
+}

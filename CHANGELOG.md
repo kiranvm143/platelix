@@ -1,5 +1,32 @@
 # Release notes
 
+## 0.23.0
+
+Large apps open sooner, and the last larger gaps are closed: search details, events and live sound.
+
+**Large apps show their first page sooner.** `platelix build` runs the first pages of your app, sees which code they use, and puts the rest in a second file. The browser shows the page with the first file and brings the other one right after it. You do not have to change anything.
+
+- A press that needs the second file before it is there waits, and then happens. A file that does not arrive is asked for again.
+- It is done only where it helps: when the first page then waits for at least 15 KB less. Small apps stay in one file, and `platelix build --whole` keeps any app in one.
+- On a slow phone connection, the first page of our `kit`, `tasks` and `office` examples was there 12 to 16% sooner, and on a very slow one 16 to 23%. On a good connection you will hardly see it, and the app in full arrives a little later than before.
+- Apps with islands stay in one file, and so does `platelix dev`.
+- `app.wasm` gets 2 to 3% smaller for every app, as the build now writes the numbers in it as short as they can be. `platelix.js` grew by 0.8 KB for the second file, so a small app weighs the same as before.
+- An app that fails while it hands over a change to the page now goes back to before the event, as with any other failure.
+
+To get this, run `platelix upgrade`: it needs the new `platelix.js`.
+
+### Search details, events and sound
+
+- **Search engines and shared links.** `v.preview` writes the text, address and picture that a shared link shows. `v.structured_data` states facts, such as a price or a date, in the form that search engines read. `v.preload`, `v.alternate` and `v.head_link` cover the rest of the page's head: a file fetched early, the same page in another language, a style sheet that only one page needs. All work in the browser, on a server and in the pages that `platelix build` writes.
+- **Events.** `v.prevent_default("contextmenu")` keeps the browser from doing its own thing, so you can show a menu of your own. `v.stop_propagation("click")` lets a button sit on a card that can be pressed as a whole.
+- **Sound from your own code.** An instrument or an engine can make its samples in Blood while it plays. It runs beside the page, so a busy page does not make it stutter. Put it in a `sound/` folder and `platelix build` does the rest. `examples/synth` is a small keyboard.
+- **For games and small needs.** `v.on_held_keys` knows which keys are down, `v.on_window_focus` when the person has left, `v.on_page_scroll` how far the page is scrolled. `cx.mark_page` writes an attribute that a style sheet can read.
+- **Sites** get a `robots.txt` that names the sitemap, unless `public/` has one.
+
+**When you upgrade**: nothing to change. Copy the new `platelix.js`, `platelix-browser.js` and `platelix-sound.js` with the package, or run `platelix upgrade`. A project that has a folder called `sound/` with a `package.blood` of its own will now have it built to `/sound.wasm`.
+
+Tested on Linux with Chromium. Sound from your own code has not been tried in Firefox or Safari.
+
 ## 0.22.1
 
 Small things that stood in the way of newcomers. We had three apps made by AI agents that had never seen Platelix, and put right what they ran into.

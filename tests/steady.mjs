@@ -17,6 +17,7 @@ const server = http.createServer((q, r) => {
   if (path.startsWith("/api/")) { held.push({ is: `${q.method} ${path}`, answer: (code) => r.writeHead(code).end() }); return; }
   if (path === "/start.js") return r.writeHead(200, { "content-type": KINDS.js }).end(`${spoil}
     import { mount } from "/js/platelix.js"; window.app = await mount(document.getElementById("app"), "/dist/steady.wasm");`);
+  if (path === "/css/report.css") return r.writeHead(200, { "content-type": KINDS.css }).end("h1 { letter-spacing: 3px }");
   if (path === "/away") return r.writeHead(200, { "content-type": "text/html" }).end("<title>Away</title>");
   if (/^\/(js|dist|css)\/[\w.]+$/.test(path)) return r.writeHead(200, { "content-type": KINDS[path.split(".").pop()] }).end(readFileSync(at(path)));
   r.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'" })
@@ -231,6 +232,14 @@ try {
   await link("Report").click();
   await heading("Report");
   assert.deepEqual(await says(), { "og:title": "Report", canonical: "https://tasks.example/report" });
+  const more = () => page.evaluate(() => [...document.head.querySelectorAll("[data-head]")].map((n) => [n.localName, n.dataset.head, n.rel ?? JSON.parse(n.textContent).name, n.getAttribute("as") ?? n.type, n.getAttribute("href")]));
+  assert.deepEqual(await more(), [["script", "app", "Report", "application/ld+json", null], ["link", "report", "stylesheet", "", "/css/report.css"]]);
+  const spread = () => page.evaluate(() => getComputedStyle(document.querySelector("h1")).letterSpacing);
+  await until("the report's own style", async () => (await spread()) === "3px");
+  await link("All tasks").click();
+  await heading("Tasks");
+  assert.equal(await spread(), "normal");
+  assert.deepEqual(await more(), [["script", "app", "Tasks", "application/ld+json", null], ["link", "report soon", "preload", "style", "/css/report.css"]]);
 
   // --- when even a new start fails, the page says so once and offers to load again ---
   spoil = "const I = WebAssembly.Instance; window.spoil = () => { WebAssembly.Instance = function () { throw new RangeError('no memory'); }; };";

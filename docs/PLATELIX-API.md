@@ -35,6 +35,8 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `GridStep`: What a person did in a grid that the app must act on. Columns count from 1.
 - `Grid`: The state of a `View.grid`.
 - `GridView`: What a `View.grid` needs to know.
+- `Preview`: What a link preview and a search engine should say of the page. See `View.preview`. Fields: `title: str`, `description: str = ""`, `address: str = ""`, `image: str = ""`, `image_alt: str = ""`, `site_name: str = ""`, `kind: str = "website"`.
+- `Facts`: Facts about one thing, for `View.structured_data`. Made by `facts`.
 - `Wake`: When an island starts. Whichever it is, a press on it starts it at once, and is not lost.
 - `Islands`: Goes through the islands of an app to find one by its name. See `Islands.add`.
 - `Picker`: The state of a `View.menu` or a `View.combobox`.
@@ -111,6 +113,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Any key while the cursor is in the element. `cx.key()` is the whole of it, where `View.on_keydown` gives the name alone. List in `data-keys` what the browser should not do itself.
 - `v.shortcut(keys: str, run: (mut S, mut Cx) -> ())`  
   A key combination that works anywhere on the page while the element is there: `v.shortcut("Mod+K") { s, cx => ... }`. `Mod` is Cmd on a Mac and Ctrl elsewhere; there are also `Ctrl`, `Alt`, `Shift` and `Meta`. The browser does not act on it. One without Mod, Ctrl, Alt or Meta is not taken while the person types in a field, or while a dialog is open that the element is not in.
+- `v.on_held_keys(codes: str, run: (mut S, mut Cx) -> ())`  
+  The keys that are held now, anywhere on the page, for a game: runs when one goes down or up. `codes` names those that count by their place on the keyboard, and the browser does nothing with them, except while the person types in a field. All are let go when the person leaves the window.  `v.on_held_keys("ArrowLeft ArrowRight Space") { s, cx => cx.set(mut s.left, cx.held("ArrowLeft")) }`
 - `v.on_frame(on: (S, mut Reader) -> bool, run: (mut S, mut Cx) -> ())`  
   Runs before every picture the screen shows, about 60 times a second, while `on` holds and the element is in view: for games, drawings that move and clocks. `Cx.frame` says how long the last one took. It rests while the tab is hidden. For moving things from one place to another, CSS is cheaper.
 - `v.on_seen(run: (mut S, mut Cx) -> ())`  
@@ -119,6 +123,10 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The size of the element, at the start and when it changes. `Cx.rect` has it. For layout alone, use container queries in CSS.
 - `v.on_scroll(run: (mut S, mut Cx) -> ())`  
   The element was scrolled, by its own scroll bar; put it on the element that has one. At most once a frame. `Cx.scrolled_to` says how far.
+- `v.on_page_scroll(run: (mut S, mut Cx) -> ())`  
+  The whole page was scrolled. At most once a frame. `Cx.scrolled_to` says how far.
+- `v.on_window_focus(run: (mut S, mut Cx) -> ())`  
+  The person went to another window, or came back, where `Cx.matches` is true. To pause a game, for example. A tab that cannot be seen is `hidden` in `Reader.screen`.
 - `v.follow_screen(run: (mut S, mut Cx) -> ())`  
   Keep a `Screen` up to date: `v.follow_screen { s, cx => cx.screened(mut s.screen) }`, once, on `v.main`. Prefer media queries in CSS where they are enough: they also work before the app has started.
 - `v.on_media(query: str, run: (mut S, mut Cx) -> ())`  
@@ -131,6 +139,10 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A line that shows and hides what is below it. It is a `<details>`, so it works before the app has started, and the browser's own search opens it.
 - `v.css_var(name: str, read: (S, mut Reader) -> str)`  
   Set a CSS variable on the element, for what only the app knows, such as where something was dragged to: `v.css_var("--x") { s, r => "${r.get(s.x)}px" }`, with `translate: var(--x)` in the CSS. The value may hold letters, digits, spaces and `# % . , + - ( )`, and not `url`; anything else is left out. A server does not print it, as a strict content policy forbids styles in HTML, so give the CSS a fallback. On a page without any script, use `v.bind("style")`.
+- `v.prevent_default(events: str)`  
+  The browser does not do its own thing for these events on this element or inside it: open a link, tick a box, show its own menu, drop a file into the page. Handlers still run. Several events go in one text with a space between.  `v.on("contextmenu") { s, cx => cx.set(mut s.menu, true) }; v.prevent_default("contextmenu")`  Forms are never sent by the browser, so `submit` needs none of this. For keys, list in `data-keys` those that the app uses, and leave the others, Tab above all, to the browser.
+- `v.stop_propagation(events: str)`  
+  These events stay with this element: handlers on it and inside it run, those on what is around it do not. For a button on a card that can be pressed as a whole: `v.stop_propagation("click")`. A link around it is still followed, unless `v.prevent_default("click")` stands here too.
 - `v.date_picker(label: str, read: (S, mut Reader) -> DateView, act: (mut S, mut Cx) -> ())`  
   A field for a date, which can be typed, and a button that opens a calendar.  `v.date_picker("Due", { s, r => r.date_picker(s.due) }) { s, cx => let _ = cx.pick_date(mut s.due) }`  In the calendar the arrow keys move by a day or a week, Home and End to the ends of the week, and Page Up and Page Down by a month.
 - `v.on_called(f: ServerFn<Q, A>, run: (mut S, mut Cx, move Called<A>) -> ())`  
@@ -167,6 +179,16 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   A `<table>` in which the arrow keys go from cell to cell, and Enter, F2 or a second press changes one. `columns` are the names of the columns, which the headings show too.  ``` v.grid("Stock", ["Item", "Price"], { s, r => r.grid(s.stock) }, { s, cx => stock_step(mut s, mut cx) }) { v =>     v.thead { v => ... }     v.tbody { v => v.each({ s, r => r.get(s.ids) }) { v, id =>         v.tr { v =>             v.grid_cell(id, 1) { s, r => name(s, mut r, id) }             v.grid_cell(id, 2) { s, r => price(s, mut r, id) }         }     } } } ```  It needs `Cx.grid_rows` in a `derive`. The headings can be `View.sort_heading`, and the body `View.long_rows`, and then the handler also calls `Cx.grid_follow`.
 - `v.grid_cell(row: u64, column: u64, text: (S, mut Reader) -> str)`  
   One cell of a `View.grid`, in the row with this key and the column with this number, from 1. Give every column one, or the arrow keys stop short.
+- `v.preview(read: (S, mut Reader) -> Preview)`  
+  Everything a shared link needs in one go: the tags "description", "canonical", "og:…" and "twitter:card". What is "" is left out. The title of the tab is `View.title`.  `v.preview { s, r => platelix.Preview { title: r.get(s.title), image: "https://example.com/hill.jpg" } }`
+- `v.structured_data(name: str, read: (S, mut Reader) -> str)`  
+  Facts about the page in the form that search engines read (JSON-LD), such as the price of a thing or the date of an event. Give JSON: from `facts`, or from `std.json.encode`. Text in it cannot end the tag that it stands in. `name` is yours and tells one set of facts from another. "" takes it away.  `v.structured_data("note") { s, r => platelix.facts("Article").with("headline", r.get(s.title)).json() }`
+- `v.preload(name: str, kind: str, read: (S, mut Reader) -> str)`  
+  Has the browser fetch a file now that the page needs in a moment, such as its large picture. `kind` is "image", "font", "style", "script" or "module". One that is not used is a waste. `name` is yours. "" takes it away.  `v.preload("photo", "image") { s, r => "/photos/${r.get(s.id)}.webp" }`
+- `v.alternate(language: str, read: (S, mut Reader) -> str)`  
+  The full address of this same page in another language, such as "hi", or "x-default" for everyone else. Name every language, the page's own too.
+- `v.head_link(name: str, how: str, read: (S, mut Reader) -> str)`  
+  Any other `<link>` in the page's head. `how` holds its fixed attributes with a space between, and `read` gives the address. `name` is yours. "" takes the link away.  - A feed: `v.head_link("feed", "rel=alternate type=application/rss+xml") { s, r => "/feed.xml" }` - A style sheet for a part of the app: `v.head_link("chart", "rel=stylesheet") { s, r => if r.get(s.charts) { "/chart.css" } else { "" } }`
 - `v.class(name: str)`  
   The same as `v.attr("class", name)`. For a class that changes, `v.bind("class")`.
 - `v.on_click(run: (mut S, mut Cx) -> ())`  
@@ -367,10 +389,14 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   In `View.on_wheel`.
 - `cx.key() -> Key`  
   In `View.on_key`.
+- `cx.held(code: str) -> bool`  
+  Whether this key is held, in `View.on_held_keys`.
 - `cx.frame() -> f64`  
   In `View.on_frame`: seconds since the frame before, at most 0.1, so that nothing leaps after a pause. Multiply speeds by it.
 - `cx.seen() -> bool`  
   In `View.on_seen`: is any of it in view?
+- `cx.mark_page(name: str, value: str)`  
+  Write an attribute on the page's `<html>` element for the style sheet to read, such as `cx.mark_page("data-theme", "dark")`. The name begins with `data-`.
 - `cx.scrolled_to() -> Scrolled`  
   In `View.on_scroll`.
 - `cx.measure(tag: str, id: str)`  
@@ -511,6 +537,10 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The handler of a `View.grid`.  `match cx.grid_step(mut s.stock) { .Some(.Edit { row, column }) => ..., .Some(.Save { row, column, text }) => ..., .None => {} }`
 - `cx.grid_follow(g: Grid, mut rows: LongList)`  
   After `Cx.grid_step`, when the rows are a long list: see that the row a key led to exists.  `cx.grid_follow(s.stock, mut s.log)`
+- `cx.start_instrument(mut s: Sounds, name: str, url: str)`  
+  Start the instrument at `url`, a program whose `fill` makes the samples, and play it under `name` until `Cx.stop_sound`. Another sound of that name ends. Like every sound it begins when the person has pressed something on the page.  If the browser cannot, or the program is not there or fails, the console says why, and `View.on_trouble` on an element around `View.sounds` runs with the reason in `cx.input()`.
+- `cx.tell_instrument(mut s: Sounds, name: str, what: str, values: Vec<f64>)`  
+  Tell an instrument something: its `hear` gets `what` and the numbers before it makes the next samples. What is told before it has started waits for it. Its volume is `Cx.change_sound`.  `cx.tell_instrument(mut s.sounds, "synth", "press", [440.0])`
 - `cx.tell(island: str, text: str)`  
   Send `text` to every island called `island` on this page, or to all with "". One that has not started yet gets it when it does. JavaScript on the page can hear it as the event `platelix-tell` of `document`, and send the same.
 - `cx.picker(start: str) -> Picker`  
@@ -875,6 +905,8 @@ What `make` makes has a name, and `draw` uses it.
   The day of the week: 0 for Sunday to 6 for Saturday.
 - `date_text(day: Date) -> str`  
   "2026-12-28", which sorts by date and which `date_of` reads.
+- `facts(kind: str) -> Facts`  
+  Facts about a thing of `kind`, one of the names at schema.org such as "Article", "Product" or "Event". The other names are found there too.  ``` platelix.facts("Product")     .with("name", "Tea")     .with_part("offers", platelix.facts("Offer").with_number("price", 4.5).with("priceCurrency", "INR"))     .json() ```
 - `island_script() -> str`  
   The `<script>` that starts the islands of a page, for a server that makes its pages itself. Put it after the HTML if `ServerPage``.islands` holds. `platelix build` does so by itself.
 - `plain_script() -> str`  
@@ -979,6 +1011,14 @@ The page an app shows, used by the names a person sees.
   Another tab of the app calls `cx.broadcast`.
 - `p.drop_file(name: str, file: str, size: u64, kind: str)`  
   Drop a file from outside on the element called `name`, which has `v.on_drop_files`.
+- `p.event(name: str, event: str, text: str)`  
+  Any other event that the app hears with `View.on`, such as "contextmenu" or "dblclick", on the element called `name`, or whose text begins with it. `text` is what `cx.input()` gives, "" for what the browser would say.
+- `p.hold_keys(codes: str)`  
+  These keys are held now, and no others, for `View.on_held_keys`: `p.hold_keys("ArrowLeft Space")`. "" lets go of all.
+- `p.scroll_page(down: i64)`  
+  The page is scrolled down by `down` pixels in all, for `View.on_page_scroll`.
+- `p.focus_window(on: bool)`  
+  The person leaves the window (`false`) or comes back, for `View.on_window_focus`.
 - `p.serve(mut cookie: str, handle: (WebRequest) -> WebAnswer, others: (Request) -> WebReply)`  
   Have `handle`, the server's own handler, answer the calls that are waiting. `cookie` is what the browser sends, such as "session=ann", so it says who is asking; a `set-cookie` in an answer changes it. `others` stands in for the servers that `handle` asks, such as a database.  `p.serve(mut cookie, tasks_server.handle) { ask => store.reply(ask) }`
 - `Page.open_saved<S>(init: (mut Cx) -> S, saved: Vec<(str, str)>, app: fn(mut View<S>) -> (), address: str) -> Page<S>`  

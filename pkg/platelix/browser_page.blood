@@ -232,3 +232,32 @@ priv fn Page.everywhere<S: std.Storable>(mut p: Page<S>, event: str, text: str, 
     if !any { p.fail("There is no $made on the page.") }
     p.settle()
 }
+
+/// Any other event that the app hears with [[View.on]], such as "contextmenu" or "dblclick", on the
+/// element called `name`, or whose text begins with it. `text` is what `cx.input()` gives, "" for what the browser would say.
+pub fn Page.event<S: std.Storable>(mut p: Page<S>, name: str, event: str, text: str) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, event, "v.on(\"$event\")") else { return }
+    p.fire(at, event, text)
+    p.settle()
+}
+
+/// These keys are held now, and no others, for [[View.on_held_keys]]: `p.hold_keys("ArrowLeft Space")`. "" lets go of all.
+pub fn Page.hold_keys<S: std.Storable>(mut p: Page<S>, codes: str) needs { std.test.Asserts } {
+    let want = codes.split(" ")
+    let all: Vec<str> = []
+    for at in p.dom.under(0) {
+        for h in p.dom.nodes[at.to_u64()].hooks { if h.name.starts_with("+held ") && !all.contains(h.name) { all.push(h.name.clone()) } }
+    }
+    if all.is_empty() { p.fail("Nothing on the page has v.on_held_keys.") }
+    for name in all {
+        let mine = " ${name[6..]} "
+        let down = [c.clone() for c in want if c.len() > 0 && mine.contains(" $c ")]
+        p.everywhere(name, std.text.join(down, " "), "v.on_held_keys")
+    }
+}
+
+/// The page is scrolled down by `down` pixels in all, for [[View.on_page_scroll]].
+pub fn Page.scroll_page<S: std.Storable>(mut p: Page<S>, down: i64) needs { std.test.Asserts } { p.everywhere("+page", "0 $down 1000 5000 1000 800", "v.on_page_scroll") }
+
+/// The person leaves the window (`false`) or comes back, for [[View.on_window_focus]].
+pub fn Page.focus_window<S: std.Storable>(mut p: Page<S>, on: bool) needs { std.test.Asserts } { p.everywhere("+window", if on { "true" } else { "false" }, "v.on_window_focus") }

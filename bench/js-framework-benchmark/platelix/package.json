@@ -1,0 +1,24 @@
+{
+  "name": "js-framework-benchmark-keyed-platelix",
+  "version": "1.0.0",
+  "description": "Benchmark for Platelix",
+  "license": "ISC",
+  "js-framework-benchmark": {
+    "frameworkVersion": "0.22.1",
+    "frameworkHomeURL": "https://github.com/kiranvm143/platelix",
+    "issues": [
+      1139
+    ],
+    "language": "Blood",
+    "repoURL": "https://github.com/kiranvm143/platelix",
+    "includeInBuild": "bundled-dist"
+  },
+  "scripts": {
+    "build-prod": "echo The WebAssembly is in bundled-dist, because few machines have a Blood compiler. To build it again use: npm run build-prod-force",
+    "build-prod-force": "sh build.sh"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/krausest/js-framework-benchmark.git"
+  }
+}

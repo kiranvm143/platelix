@@ -6,7 +6,7 @@ namespace platelix
 // of numbers, `d` raw data, `t` stops of colour, `p` a drawing inside this one.
 const DRAW_WORDS: str = "size:nn clear_rect:nnnn fill_rect:nnnn stroke_rect:nnnn begin_path: close_path: move_to:nn line_to:nn quadratic_curve_to:nnnn bezier_curve_to:nnnnnn arc:nnnnn ellipse:nnnnnnn rect:nnnn round_rect:nnnnn fill: stroke: clip: save: restore: translate:nn rotate:n scale:nn transform:nnnnnn fill_style:s stroke_style:s line_width:n line_cap:s line_join:s line_dash:l alpha:n blend:s font:s text_align:s text_baseline:s fill_text:snn stroke_text:snn shadow:snnn fill_linear:nnnnt fill_radial:nnnt draw_image:snnnn draw_image_part:snnnnnnnn pixels:nnnnnnd fill_rects:l layer:snnp use_layer:snnnn reset_transform:"
 const SCENE_WORDS: str = "program:sss screen_program:ss buffer:sl indices:sl texture:snnsd picture:sss volume:snnnsd target:snns clear:nnnn use_program:s attribute:ssnnnn uniform:sl uniform_int:sn uniform_matrix:sl uniform_array:snl sampler:ss blend:s depth:n draw:snnn draw_indices:ssn draw_screen: draw_to:s viewport:nnnn"
-const SOUND_WORDS: str = "volume:n load:is play:isssnnnnnnnn make:isnl stop:isn change:isnnn"
+const SOUND_WORDS: str = "volume:n load:is play:isssnnnnnnnn make:isnl stop:isn change:isnnn start:iss tell:issl"
 
 struct Unpack { at: u64 }
 

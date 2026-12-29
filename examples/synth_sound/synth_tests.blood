@@ -1,0 +1,64 @@
+namespace synth_sound
+
+/// `n` samples, in blocks of 128 as a browser asks for them, and of these the left ones.
+fn play(mut s: Synth, blocks: u64) -> Vec<f64> {
+    let all: Vec<f64> = []
+    for _ in 0..blocks {
+        let left: Vec<f32> = []
+        let right: Vec<f32> = []
+        for _ in 0..128 { left.push(0.0); right.push(0.0) }
+        fill(mut s, mut left, mut right)
+        for x in left { all.push(x.to_f64()) }
+    }
+    all
+}
+
+fn loudest(all: Vec<f64>) -> f64 {
+    let most = 0.0
+    for x in all { most = std.f64.max(most, std.f64.abs(x)) }
+    most
+}
+
+/// How often the wave comes up through nought.
+fn waves(all: Vec<f64>) -> u64 {
+    let n = 0
+    for i in 1..all.len() { if all[i - 1] < 0.0 && all[i] >= 0.0 { n += 1 } }
+    n
+}
+
+test "nothing pressed is silence, to the last sample" {
+    let s = init(48000.0)
+    assert loudest(play(mut s, 20)) == 0.0
+}
+
+test "a key has its pitch, begins without a click and dies away" {
+    let s = init(48000.0)
+    hear(mut s, "press", [440.0])
+    let first = play(mut s, 1)
+    assert std.f64.abs(first[0]) < 0.001
+    let _ = play(mut s, 10)
+    // 375 blocks are one second.
+    let n = waves(play(mut s, 375))
+    assert n >= 439 && n <= 441
+    hear(mut s, "release", [440.0])
+    let _ = play(mut s, 750)
+    assert loudest(play(mut s, 10)) == 0.0
+}
+
+test "the echo comes back a third of a second later" {
+    let s = init(48000.0)
+    hear(mut s, "echo", [1.0])
+    hear(mut s, "press", [200.0])
+    let _ = play(mut s, 20)
+    hear(mut s, "press", [200.0])
+    hear(mut s, "release", [200.0])
+    let _ = play(mut s, 100)
+    assert loudest(play(mut s, 20)) > 0.02
+}
+
+test "ten keys at once stay within what a loudspeaker takes" {
+    let s = init(44100.0)
+    hear(mut s, "bright", [1.0])
+    for i in 1..11 { hear(mut s, "press", [100.0 * i.to_f64()]) }
+    assert loudest(play(mut s, 400)) <= 1.0
+}

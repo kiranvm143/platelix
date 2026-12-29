@@ -22,6 +22,8 @@ pub fn app(mut v: platelix.View<State>) {
         v.language { s, r => "${r.get(s.x).replace(" ", "_")} ltr" }
         v.meta("description") { s, r => r.get(s.x) }
         v.meta("canonical") { s, r => r.get(s.x) }
+        v.structured_data("x") { s, r => platelix.facts("Thing").with("name", r.get(s.x)).json() }
+        v.preload("x", "image") { s, r => r.get(s.x) }
         v.bind("title") { s, r => r.get(s.x) }
         v.bind("class") { s, r => r.get(s.x) }
         v.p { v => v.show { s, r => r.get(s.x) } }

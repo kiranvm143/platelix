@@ -30,10 +30,11 @@ try {
   const said = execFileSync(process.execPath, [cli, "build", "--plain-names"], { cwd: root, encoding: "utf8" });
   assert.match(said, /^6 pages as HTML\n[^]*\nWrote dist\/\n$/);
   const read = (f) => readFileSync(join(dist, f), "utf8");
-  for (const f of ["about/index.html", "404.html"]) assert.doesNotMatch(read(f), /<script/i, f);
+  for (const f of ["about/index.html", "404.html"]) assert.doesNotMatch(read(f), /<script(?! data-head)/i, f);
   assert.match(read("index.html"), /<script type="module" src="\/start\.js">/);
   assert.match(read("sitemap.xml"), /<loc>https:\/\/example\.org\/notes\/first-rain\/<\/loc>/);
   assert.doesNotMatch(read("sitemap.xml"), /404/);
+  assert.equal(read("robots.txt"), "User-agent: *\nAllow: /\nSitemap: https://example.org/sitemap.xml\n");
 
   // A plain file server: folders have an index.html, and an address without its slash is sent on.
   const asked = [];
@@ -72,6 +73,7 @@ try {
     assert.equal(answer.status(), path === "/nowhere/at/all" ? 404 : 200);
     assert.deepEqual(await told(off), want, path);
     assert.equal(await off.locator("title").count(), 1);
+    assert.equal(JSON.parse(await off.locator("script[type='application/ld+json']").textContent()).name, "Notes from the hills", "facts are in the file, also of a page without scripts");
   }
   await off.goto(site);
   await off.getByRole("link", { name: "पहिला पाऊस" }).click();
@@ -85,6 +87,7 @@ try {
     await until("the start", () => on.evaluate(() => !!window.done));
     assert.equal(await on.evaluate(() => { const now = [...document.querySelectorAll("#app, #app *")]; return done.tookOver && now.length === before.length && now.every((n, i) => n === before[i]); }), true, `${path} is taken over as it stands`);
     assert.deepEqual(await told(on), pages[path]);
+    assert.equal(await on.locator("script[type='application/ld+json']").count(), 1);
   }
   await on.getByRole("button").click();
   await on.getByText("Clap (1)").waitFor();

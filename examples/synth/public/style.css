@@ -1,0 +1,9 @@
+:root { color-scheme: light dark; }
+body { font: 18px/1.5 system-ui, sans-serif; margin: 0; }
+main { max-width: 40rem; margin: 6vh auto; padding: 0 1.25rem 4rem; }
+button { font: inherit; padding: .5rem 1rem; }
+.keys { display: flex; flex-wrap: wrap; gap: .25rem; margin: 1rem 0; }
+.keys button { min-width: 4rem; min-height: 6rem; }
+.keys button[aria-pressed="true"] { background: #c3152d; color: #fff; }
+label { display: block; margin: .5rem 0; }
+label input { display: block; width: 100%; }

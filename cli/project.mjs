@@ -6,11 +6,14 @@ import { cp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/pro
 import { homedir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { copies, fonts, photos } from "./pictures.mjs";
 import { links } from "./links.mjs";
 import { lint, shown, signatures } from "./lint.mjs";
 import { allowed, headers, placed, settle, sizes } from "./host.mjs";
 import { installable, keeper, wanted as wantsOffline } from "./offline.mjs";
+import { PLAYER, buildInstrument, instrumentOf } from "./instrument.mjs";
+import { needed, shorter, split } from "./parts.mjs";
 import { hasSite, runSite, siteFiles } from "./site.mjs";
 import { beside, styles } from "./styles.mjs";
 import { makeWords } from "./words.mjs";
@@ -241,7 +244,7 @@ export function runtime(root, name = "platelix.js") {
 }
 
 /** Browser files that only some apps need. The build adds those that a script or page in public/ names. */
-export const PARTS = ["platelix-draw.js", "platelix-sound.js", "platelix-islands.js", "platelix-plain.js"];
+export const PARTS = ["platelix-draw.js", PLAYER, "platelix-sound.js", "platelix-islands.js", "platelix-plain.js"];
 
 async function wanted(pub) {
   let all = "";
@@ -258,7 +261,7 @@ export async function sheet(root) {
   return (await Promise.all(all.map(async (p) => `/* ${shown(root, p)} */\n${(await readFile(p, "utf8")).trim()}\n`))).join("\n");
 }
 
-const MADE = ["app.wasm", "platelix.js"];
+const MADE = ["app.wasm", "platelix.js"], REST = "app-rest.wasm";
 /** The browser half: the file every app loads, and one for what only some use. */
 export const BROWSER = ["platelix.js", "platelix-browser.js"];
 
@@ -279,12 +282,13 @@ export async function pages(root, entry, holds, base = "") {
 /**
  * Write a folder any web server can host. `base` is the folder the site will be in, such as "/shop",
  * `hashed` gives each file a name that changes with its contents, and `most` is how many bytes with
- * gzip the front page may need. `sized` is given what everything weighs.
+ * gzip the front page may need. `whole` keeps the app in one file. `sized` is given what everything
+ * weighs.
  */
-export async function build(root, log = () => {}, { base = "", hashed = true, most = Infinity, sized } = {}) {
+export async function build(root, log = () => {}, { base = "", hashed = true, most = Infinity, whole = false, sized } = {}) {
   const entry = findApp(root), pub = join(root, "public"), dist = join(root, "dist"), next = join(root, ".platelix", "dist");
   const apart = await wantsOffline(pub);
-  for (const name of [...MADE, ...BROWSER, ...PARTS, "app.css", ...(apart ? ["offline.js", "sw.js", "app.webmanifest"] : [])]) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
+  for (const name of [...MADE, REST, ...BROWSER, ...PARTS, "app.css", ...(apart ? ["offline.js", "sw.js", "app.webmanifest"] : [])]) if (existsSync(join(pub, name))) throw new Stop(`public/${name} would be overwritten by the build. Rename it.`);
   if (existsSync(dist)) {
     const inside = await readdir(dist);
     if (inside.length && !MADE.every((n) => inside.some((f) => f === n || (f.startsWith(n.replace(/\.\w+$/, ".")) && /^\.[0-9a-f]{10}\.(wasm|js)$/.test(f.slice(n.lastIndexOf("."))))))) throw new Stop("dist/ holds files this command did not put there. Move them away first.");
@@ -297,17 +301,25 @@ export async function build(root, log = () => {}, { base = "", hashed = true, mo
   await writeFile(join(next, "app.css"), await sheet(root));
   const failed = await compile(root, entry, join(next, "app.wasm"), true);
   if (failed) throw new Stop(failed);
+  if (instrumentOf(root)) {
+    if (existsSync(join(pub, "sound.wasm"))) throw new Stop("public/sound.wasm would be overwritten by the build of sound/. Rename it.");
+    await cp(runtime(root, PLAYER), join(next, PLAYER));
+    const mute = await buildInstrument(root, join(next, "sound.wasm"), compile, true);
+    if (mute) throw new Stop(mute);
+  }
   const site = await pages(root, entry, next, base);
   for (const [name, text] of site?.files ?? []) {
     await mkdir(dirname(join(next, name)), { recursive: true });
     await writeFile(join(next, name), text);
   }
   for (const name of PARTS) if ([...(site?.files.values() ?? [])].some((t) => t.includes(`src="/${name}`))) await cp(runtime(root, name), join(next, name));
-  if (site) log([`${site.files.size - (site.files.has("sitemap.xml") ? 1 : 0)} pages as HTML`, ...site.notes].join("\n"));
+  if (site) log([`${[...site.files.keys()].filter((f) => f.endsWith(".html")).length} pages as HTML`, ...site.notes].join("\n"));
   let size, half;
   try {
     for (const note of [...await copies(next, await Promise.all((await sources(root)).map((f) => readFile(f, "utf8")))), ...await fonts(next)]) log(note);
     if (apart) await installable(next, await readFile(offlineRuntime(root), "utf8"), entry.split(".")[0], base);
+    const parted = await inParts(next, site, whole);
+    if (parted) log(parted);
     const now = await settle(next, { base, hashed });
     // It lists every file there is.
     if (apart) await keeper(next, base);
@@ -327,6 +339,30 @@ export async function build(root, log = () => {}, { base = "", hashed = true, mo
     log(`The server is in ${SERVED}/. Keep it out of the folder that visitors can read.`);
   }
   return dist;
+}
+
+/** How much less the first page has to wait for, with gzip, before it is worth a second file. */
+const WORTH = 15000, PAGES = 20;
+
+/**
+ * Put what the first page does not run in a file of its own, if that is worth it. The first pages
+ * of the site are run to find out. Answers what to say about it, if anything.
+ */
+async function inParts(dir, site, whole) {
+  const file = join(dir, "app.wasm"), bytes = await readFile(file), short = shorter(bytes);
+  if (short) await writeFile(file, short);
+  const weighs = (b) => gzipSync(b, { level: 9 }).length;
+  if (whole || !short || weighs(short) < 2 * WORTH) return;
+  const pages = [{ path: "/", html: await readFile(join(dir, "index.html"), "utf8") }];
+  // Islands start one by one, each with other functions, and an older platelix.js knows no parts.
+  if (existsSync(join(dir, "platelix-islands.js")) || !(await readFile(join(dir, "platelix.js"), "utf8")).includes('note("rest")')) return;
+  for (const [name, html] of site?.files ?? []) if (/(^|\/)index\.html$/.test(name) && name !== "index.html" && html.includes("<script") && pages.length < PAGES) pages.push({ path: `/${name.slice(0, -10)}`, html });
+  const { ran, why } = await needed(dir, pages, bytes), both = why ? { why } : split(bytes, ran, REST, createHash("sha256").update(bytes).digest("hex").slice(0, 16));
+  if (both.why) return `The app stays in one file, because of ${both.why}.`;
+  if (weighs(short) - weighs(both.first) < WORTH) return;
+  await writeFile(file, both.first);
+  await writeFile(join(dir, REST), both.rest);
+  return `The app comes in two parts, as its first page needs only ${both.kept} of its ${both.kept + both.moved} functions.`;
 }
 
 const SERVED = "dist-server", HALVES = ["worker.wasm", "platelix-server.js", "worker.mjs"];

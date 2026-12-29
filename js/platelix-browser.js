@@ -16,14 +16,27 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
     return { later(x) { last = x; due ||= requestAnimationFrame(now); }, now, drop() { cancelAnimationFrame(due); due = 0; } };
   }
 
+  // Does something inside `n` keep this event to itself?
+  const kept = (e, n) => e.$kept && e.$kept !== n && n.contains(e.$kept);
+  const ends = new Set(); // events that may have to end at the app's own element
+
   // Each gets the element, a function that tells the app, one that says whether the element is still
   // there, and what stands after the event's name.
   const events = {
+    "+prevent"(n, tell, live, types) { for (const t of types.split(" ")) n.addEventListener(t, (e) => e.preventDefault(), { passive: false }); },
+    // The app hears most events at its outermost element, so they go on until there. The innermost
+    // that keeps one counts.
+    "+keep"(n, tell, live, types) {
+      for (const t of types.split(" ")) {
+        n.addEventListener(t, (e) => { e.$kept ??= n; });
+        if (!ends.has(t)) { ends.add(t); root.addEventListener(t, (e) => { if (e.$kept) e.stopPropagation(); }); }
+      }
+    },
     "+drag"(n, tell) {
       n.style.touchAction = "none";
       const downs = new Map();
       n.addEventListener("pointerdown", (e) => {
-        if (e.button || downs.has(e.pointerId)) return;
+        if (e.button || downs.has(e.pointerId) || kept(e, n)) return;
         const own = e.target.closest("a, button, input, select, textarea, summary, label, [contenteditable]");
         if (own && own !== n && n.contains(own)) return;
         try { n.setPointerCapture(e.pointerId); } catch { return; }
@@ -77,6 +90,7 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
         dx = dy = 0;
       });
       n.addEventListener("wheel", (e) => {
+        if (kept(e, n)) return;
         e.preventDefault();
         const unit = [1, 16, n.clientHeight][e.deltaMode];
         dx += e.deltaX * unit;
@@ -85,7 +99,7 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
       }, { passive: false });
     },
     "+key"(n, tell) {
-      n.addEventListener("keydown", (e) => { if (!e.isComposing) tell(`${held(e)} ${e.repeat ? 1 : 0} ${e.code || "-"} ${e.key}`); });
+      n.addEventListener("keydown", (e) => { if (!e.isComposing && !kept(e, n)) tell(`${held(e)} ${e.repeat ? 1 : 0} ${e.code || "-"} ${e.key}`); });
     },
     "+keys"(n, tell, live, combo) {
       const parts = combo.toLowerCase().split("+"), key = parts.pop() || "+", has = (k) => parts.includes(k);
@@ -101,6 +115,24 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
         e.preventDefault();
         if (!e.repeat) tell(combo);
       });
+    },
+    // Keys held anywhere on the page. When the window is left, no key-up comes, so all are let go.
+    "+held"(n, tell, live, codes) {
+      const mine = new Set(codes.split(" ")), down = new Set(), say = () => tell([...down].join(" "));
+      whileLive(live, document, "keydown", (e) => {
+        if (!mine.has(e.code) || e.ctrlKey || e.metaKey || e.altKey || inField(e)) return;
+        e.preventDefault();
+        if (!down.has(e.code)) { down.add(e.code); say(); }
+      });
+      whileLive(live, document, "keyup", (e) => { if (down.delete(e.code)) say(); });
+      whileLive(live, window, "blur", () => { if (down.size) { down.clear(); say(); } });
+    },
+    "+window"(n, tell, live) {
+      whileLive(live, window, "blur", () => tell("false"));
+      whileLive(live, window, "focus", () => tell("true"));
+    },
+    "+page"(n, tell, live) {
+      whileLive(live, document, "scroll", calm(() => tell(whole(html.scrollLeft, html.scrollTop, html.scrollWidth, html.scrollHeight, html.clientWidth, html.clientHeight))).later);
     },
     // Only while the app wants them and there is something to see.
     "+frame"(n, tell, live) {
@@ -221,6 +253,8 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
   const find = (id) => { const n = document.getElementById(id); return n && root.contains(n) ? n : null; };
   const does = {
     scroll(tag, id) { (id ? find(id) : html)?.scrollIntoView({ behavior: still.matches ? "auto" : "smooth" }); },
+    // Only what a style sheet reads.
+    mark(tag, name, value) { if (/^data-[a-z0-9-]+$/.test(name)) html.setAttribute(name, value); else console.warn("Platelix: cx.mark_page takes a name that begins with data-"); },
     select(tag, id) { const n = find(id); n?.focus(); n?.select?.(); },
     measure(tag, id) { const n = find(id); reply(tag, n ? place(n) : "", n ? 200 : 0); },
     fullscreen: (tag, id) => attempt(tag, () => (id ? find(id).requestFullscreen() : document.exitFullscreen())),

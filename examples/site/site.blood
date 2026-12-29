@@ -47,6 +47,7 @@ pub fn app(mut v: platelix.View<State>) {
         v.on_route { s, cx => cx.arrive(mut s.at) }
         v.language { s, r => if r.at(s.at, "/notes/*").is_some() && s.notes.len() == 1 { s.notes[0].lang.clone() } else { "en ltr" } }
         v.title { s, r => title(s, mut r) }
+        v.structured_data("site") { _, _ => platelix.facts("WebSite").with("name", "Notes from the hills").json() }
         v.meta("description") { s, r => if s.notes.len() == 1 { s.notes[0].text.clone() } else { "Notes from the hills." } }
         v.nav { v =>
             // Ordinary links: each page is a file, and brings what it needs.
