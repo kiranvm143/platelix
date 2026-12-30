@@ -91,7 +91,10 @@
   .date-line { anchor-name: --kit; }
   .calendar {
     position: fixed; position-anchor: --kit; inset: auto; position-area: block-end span-inline-end;
-    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline; max-width: calc(100vw - 1rem); margin-block: 4px;
+    /* If neither edge fits, centre the calendar above or below the field. Let it scroll on short screens. */
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, block-end span-all, block-start span-all;
+    position-try-order: most-block-size; max-width: calc(100vw - 1rem); margin-block: 4px;
+    max-height: calc(100% - 8px); overflow: auto;
   }
 }
 

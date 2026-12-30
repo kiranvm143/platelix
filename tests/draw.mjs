@@ -1,6 +1,7 @@
 // Drawing, WebGL and sound in real Chromium under a strict content policy: real pixels, and what
 // really reaches the loudspeaker. Run after scripts/build.sh.
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -67,6 +68,11 @@ let slow = null, hums = "";
 const asked = [];
 const server = http.createServer(async (q, r) => {
   const path = new URL(q.url, "http://x").pathname, policy = { "content-security-policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'" };
+  // Playwright inserts this empty rule to sync animations before a WebKit screenshot.
+  if (path === "/" && chromium.name() === "webkit") {
+    const hash = createHash("sha256").update("body {}").digest("base64");
+    policy["content-security-policy"] += `; style-src 'self' 'sha256-${hash}'`;
+  }
   asked.push(path);
   const send = (type, body) => r.writeHead(200, { "content-type": type, ...policy }).end(body);
   if (path === "/lab.js") return send(TYPES.js, LAB);
@@ -124,9 +130,11 @@ try {
   await show(["save"], ["begin_path"], ["rect", 0, 0, 10, 10], ["clip"], ["translate", 5, 5], ["scale", 2, 2], ["fill_style", "#f00"], ["fill_rect", 0, 0, 50, 50], ["restore"],
     ["fill_rect", 90, 40, 10, 10], ["rotate", 1.5708], ["fill_style", "#00f"], ["fill_rect", 20, -60, 5, 10], ["reset_transform"], ["transform", 1, 0, 0, 1, 30, 0], ["fill_rect", 0, 0, 5, 5]);
   await looks("clipping, moving, turning, and back again", [[7, 7, RED], [12, 12, NONE], [2, 2, NONE], [95, 45, [0, 0, 0, 255]], [55, 22, BLUE], [32, 2, BLUE]]);
-  await show(["fill_linear", 0, 0, 100, 0, [[0, "#f00"], [1, "#00f"]]], ["fill_rect", 0, 0, 100, 20], ["fill_radial", 50, 40, 10, [[0, "#f00"], [1, "#00f"]]], ["fill_rect", 0, 30, 100, 20],
+  // The first stop is pure red only at the centre. Put it at the centre of the pixel we read.
+  const centre = (x) => (Math.floor(x * k * 2) + 0.5) / (k * 2);
+  await show(["fill_linear", 0, 0, 100, 0, [[0, "#f00"], [1, "#00f"]]], ["fill_rect", 0, 0, 100, 20], ["fill_radial", centre(50), centre(40), 10, [[0, "#f00"], [1, "#00f"]]], ["fill_rect", 0, 30, 100, 20],
     ["alpha", 0.5], ["fill_style", "#0f0"], ["fill_rect", 0, 22, 10, 6], ["alpha", 1], ["blend", "destination-out"], ["fill_rect", 90, 0, 10, 20]);
-  await looks("colours that run, see-through and blended", [[50, 5, [127, 0, 127, 255]], [50, 40, RED], [70, 40, BLUE], [5, 25, [0, 255, 0, 128]], [95, 5, NONE]]);
+  await looks("colours that run, see-through and blended", [[50, 5, [127, 0, 127, 255]], [50, 40, RED], [55, 40, [127, 0, 127, 255]], [70, 40, BLUE], [5, 25, [0, 255, 0, 128]], [95, 5, NONE]]);
   await show(["shadow", "#f00", 0, 10, 0], ["fill_rect", 0, 0, 10, 10], ["shadow", "", 0, 0, 0], ["fill_rect", 0, 20, 10, 10]);
   await looks("a shadow, as far away as it was told", [[15, 5, RED], [15, 25, NONE]]);
   const ink = () => page.evaluate(() => { const d = a.el.getContext("2d").getImageData(0, 0, a.el.width, a.el.height).data; let n = 0, left = 1e9; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) { n++; left = Math.min(left, (i >> 2) % a.el.width); } return [n, left / a.el.width]; });
@@ -294,9 +302,12 @@ try {
   await hear("load", "/examples/draw/public/bell.wav");
   await silent();
   assert.equal(asked.filter((p) => p.endsWith("bell.wav")).length, 1, "a file is loaded once");
+  const missing = page.waitForResponse(base + "/none.wav");
   await hear("load", "/none.wav");
-  await until(() => errors.length === 2, "a missing file is told");
-  if (chromiumOnly) said(/404/); said(/the sound \/none\.wav did not load: the server said 404/);
+  assert.equal((await missing).status(), 404);
+  await until(() => errors.length === (chromiumOnly ? 2 : 1), "a missing file is told");
+  said(/the sound \/none\.wav did not load: the server said 404/);
+  if (chromiumOnly) said(/404/);
   assert.equal(await page.evaluate(() => { s.destroy(); return new Promise((ok) => setTimeout(() => ok(audio.state), 50)); }), "closed");
   console.log("ok: tones, noise, files and made sounds at the loudspeaker, none before the first press");
 
