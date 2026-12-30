@@ -1,0 +1,137 @@
+namespace switching.todo
+
+/// A title never changes, so only `done` is a signal: ticking a task touches its own row.
+pub struct Item {
+    pub title: str
+    pub done: platelix.Signal<bool>
+}
+
+pub struct State {
+    pub draft: platelix.Signal<str>
+    // Tasks by id, and their order in a signal: the list on the page follows the order.
+    pub items: Map<u64, Item>
+    pub order: platelix.Signal<Vec<u64>>
+    pub next: u64
+    pub show: platelix.Signal<str>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    let s = State { draft: cx.signal(""), items: Map.new(), order: cx.signal([]), next: 1, show: cx.signal("All") }
+    for title in ["Measure bare WASM counter", "Ship keyed reconciler", "Port a landing page"] {
+        add(mut s, mut cx, title)
+    }
+    s
+}
+
+/// What Blood Web's `on` did for `.Add`, as a function that a handler calls.
+pub fn add(mut s: State, mut cx: platelix.Cx, title: str) {
+    let title = title.trim()
+    if title.is_empty() { return }
+    let id = s.next
+    s.next += 1
+    s.items.insert(id, Item { title: title, done: cx.signal(false) })
+    cx.update(mut s.order) { ids => ids.push(id) }
+}
+
+pub fn toggle(mut s: State, mut cx: platelix.Cx, id: u64) {
+    let .Some(item) = s.items.remove(id) else { return }
+    let was = cx.peek(item.done)
+    cx.set(mut item.done, !was)
+    s.items.insert(id, move item)
+}
+
+pub fn remove(mut s: State, mut cx: platelix.Cx, id: u64) {
+    let _ = s.items.remove(id)
+    cx.update(mut s.order) { ids =>
+        let kept = ids.filter { x => x != id }
+        ids = move kept
+    }
+}
+
+pub fn clear_done(mut s: State, mut cx: platelix.Cx) {
+    let all = cx.peek(s.order)
+    for id in all {
+        let done = match s.items.get_view(id) { .Some(i) => cx.peek(i.done), .None => false }
+        if done { remove(mut s, mut cx, id) }
+    }
+}
+
+fn is_done(s: State, mut r: platelix.Reader, id: u64) -> bool {
+    match s.items.get_view(id) { .Some(i) => r.get(i.done), .None => false }
+}
+
+/// The tasks that the filter lets through. A binding may use `if` and `for`; the view may not.
+fn shown(s: State, mut r: platelix.Reader) -> Vec<u64> {
+    let show = r.get(s.show)
+    let ids = r.get(s.order)
+    let out: Vec<u64> = []
+    for id in ids {
+        let done = is_done(s, mut r, id)
+        if show == "All" || (show == "Done") == done { out.push(id) }
+    }
+    out
+}
+
+fn left(s: State, mut r: platelix.Reader) -> u64 {
+    let ids = r.get(s.order)
+    let n: u64 = 0
+    for id in ids { if !is_done(s, mut r, id) { n += 1 } }
+    n
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.h1 { v => v.text("To do") }
+        v.form { v =>
+            v.on_submit { s, cx =>
+                let title = cx.peek(s.draft)
+                add(mut s, mut cx, title)
+                cx.set(mut s.draft, "")
+            }
+            v.input { v =>
+                v.attr("aria-label", "New task")
+                v.attr("placeholder", "Add a task...")
+                v.value { s, r => r.get(s.draft) }
+                v.on_input { s, cx => cx.set(mut s.draft, cx.input()) }
+            }
+            v.button { v =>
+                v.attr("type", "submit")
+                v.text("Add")
+            }
+        }
+        // In place of a `for` with `continue`: `each` over the ids that are shown.
+        v.ul { v =>
+            v.each({ s, r => shown(s, mut r) }) { v, id =>
+                v.li { v =>
+                    v.label { v =>
+                        v.input { v =>
+                            v.attr("type", "checkbox")
+                            v.flag("checked") { s, r => is_done(s, mut r, id) }
+                            v.on_change { s, cx => toggle(mut s, mut cx, id) }
+                        }
+                        v.text(" ")
+                        v.span { v =>
+                            v.show { s, _ => match s.items.get_view(id) { .Some(i) => i.title.clone(), .None => "" } }
+                        }
+                    }
+                    v.text(" ")
+                    v.button { v =>
+                        v.attr("type", "button")
+                        v.on_click { s, cx => remove(mut s, mut cx, id) }
+                        v.text("Remove")
+                    }
+                }
+            }
+        }
+        v.p { v =>
+            v.attr("role", "status")
+            v.show { s, r => "${left(s, mut r)} left" }
+        }
+        v.segments("Show", ["All", "Active", "Done"], { s, r => r.get(s.show) }) { s, cx => cx.set(mut s.show, cx.input()) }
+        v.button { v =>
+            v.attr("type", "button")
+            v.on_click { s, cx => clear_done(mut s, mut cx) }
+            v.text("Clear done")
+        }
+    }
+}

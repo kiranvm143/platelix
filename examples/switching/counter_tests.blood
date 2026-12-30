@@ -1,0 +1,11 @@
+namespace switching.counter
+
+test "the counter goes up, down and back to zero" {
+    let p = platelix.Page.open(init, app, "/")
+    p.press("Increment")
+    p.press("Increment")
+    p.press("Decrement")
+    p.expect("Counter - 1 +")
+    p.press("Reset")
+    p.expect("- 0 +")
+}
