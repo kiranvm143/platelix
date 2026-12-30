@@ -1,3 +1,5 @@
+[![BloodPkg](https://bloodpkg.org/badge/kiranvm143/platelix.svg)](https://bloodpkg.org/pkg/kiranvm143/platelix/)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/platelix-wordmark-dark.svg">
   <img src="brand/platelix-wordmark.svg" alt="Platelix" height="96">
