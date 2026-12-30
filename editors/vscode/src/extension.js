@@ -36,8 +36,14 @@ function activate(context) {
   /** Run `platelix` in a terminal of its own for each kind, so that `dev` keeps running. */
   function inTerminal(root, args) {
     const name = args[0] === "dev" ? "Platelix dev" : "Platelix";
-    let t = terminals.get(name);
-    if (!t || t.exitStatus !== undefined) { t = vscode.window.createTerminal({ name, cwd: root }); terminals.set(name, t); }
+    // A reused terminal may have changed folders since it opened.
+    const deploy = args[0] === "deploy";
+    const key = `${name}:${root}`;
+    let t = deploy ? undefined : terminals.get(key);
+    if (!t || t.exitStatus !== undefined) {
+      t = vscode.window.createTerminal({ name: deploy ? "Platelix deploy" : name, cwd: root });
+      if (!deploy) terminals.set(key, t);
+    }
     t.show(true);
     t.sendText(line(program(), args));
   }

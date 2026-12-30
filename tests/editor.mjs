@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compileFunction } from "node:vm";
 import assert from "node:assert/strict";
 
 const require = createRequire(import.meta.url);
@@ -67,6 +68,46 @@ const platelix = (cwd, ...args) => spawnSync(process.execPath, [cli, ...args], {
 try {
   assert.equal(platelix(tmp, "new", "snips").status, 0);
   const root = join(tmp, "snips"), app = join(root, "app", "snips.blood"), tests = join(root, "app", "snips_tests.blood");
+
+  // Run the registered commands with two real project folders and a stand-in for VS Code.
+  assert.equal(platelix(tmp, "new", "other").status, 0);
+  const other = join(tmp, "other"), commands = new Map(), sent = [];
+  let host = "github";
+  const vscode = {
+    commands: { registerCommand: (id, fn) => commands.set(id, fn) },
+    languages: { createDiagnosticCollection() {}, registerCodeActionsProvider() {} },
+    StatusBarAlignment: { Left: 1 }, CodeActionKind: { QuickFix: "quickfix" },
+    workspace: { onDidSaveTextDocument() {}, getConfiguration: () => ({ get() {} }) },
+    window: {
+      createStatusBarItem: () => ({}),
+      showQuickPick: async (items) => items.find((item) => item.host === host),
+      createTerminal: ({ cwd }) => ({ cwd, show() {}, sendText(text) {
+        sent.push([this.cwd, text]);
+        this.cwd = tmp; // The user changes folders after the command.
+      } }),
+    },
+  };
+  const extension = {}, load = createRequire(here("src/extension.js"));
+  compileFunction(source, ["module", "require"])(extension, (id) => id === "vscode" ? vscode : load(id));
+  extension.exports.activate({ subscriptions: [] });
+  const uri = (fsPath) => ({ fsPath, scheme: "file" });
+  vscode.workspace.workspaceFolders = [root, other].map((dir) => ({ uri: uri(dir) }));
+  const select = (file) => { vscode.window.activeTextEditor = { document: { uri: uri(file) } }; };
+  select(app);
+  commands.get("platelix.build")();
+  select(join(other, "app", "other.blood"));
+  await commands.get("platelix.deploy")();
+  await commands.get("platelix.deploy")();
+  commands.get("platelix.build")();
+  select(app);
+  await commands.get("platelix.deploy")();
+  host = undefined;
+  await commands.get("platelix.deploy")();
+  assert.deepEqual(sent, [
+    [root, "platelix build"], [other, "platelix deploy github"], [other, "platelix deploy github"],
+    [other, "platelix build"], [root, "platelix deploy github"],
+  ], "each command runs in the active project and cancelling deploy sends nothing");
+
   const body = ["plshow", "plbutton", "pleach", "plinput", "plform", "plwhen", "plpage"].map((p) => fill(p, `v.text("${p}")`, "        ")).join("\n        ");
   let code = fill("plapp", body).replace("namespace my_app", "namespace snips");
   code = code.replace("    pub count: platelix.Signal<u64>\n", ["count: platelix.Signal<u64>", "open: platelix.Signal<bool>", "order: platelix.Signal<Vec<u64>>", "name: platelix.Signal<str>", "route: platelix.Route"].map((f) => `    pub ${f}\n`).join(""))

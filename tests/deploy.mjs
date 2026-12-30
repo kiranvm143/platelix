@@ -1,7 +1,7 @@
 // `platelix deploy`: the host is found, dist/ is made right for it, and GitHub Pages gets a branch.
 // No host is reached: the other hosts are tried with --dry-run, and GitHub with a repository on disk.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,7 +72,30 @@ try {
   git(root, "init", "-q");
   git(root, "config", "user.name", "Ann");
   git(root, "config", "user.email", "ann@example.com");
-  git(root, "remote", "add", "origin", origin);
+  // Only the repository name belongs in the site. The preview can show its public Pages address.
+  const remote = "https://fakeuser:fakepassword@github.com/Ann/water_log.git?token=fakequery#fakefragment";
+  const privateParts = /fakeuser|fakepassword|fakequery|fakefragment/;
+  git(root, "remote", "add", "origin", remote);
+  said = run(root, "deploy", "github", "--dry-run");
+  assert.doesNotMatch(said, privateParts);
+  assert.match(said, /https:\/\/ann\.github\.io\/water_log\//);
+  assert.doesNotMatch(readFileSync(join(root, ".platelix", "deploy.json"), "utf8"), privateParts);
+  const site = join(root, "dist");
+  for (const file of readdirSync(site, { recursive: true, withFileTypes: true })) {
+    if (file.isFile()) assert.doesNotMatch(readFileSync(join(file.parentPath, file.name), "latin1"), privateParts, file.name);
+  }
+  assert.match(readFileSync(join(site, "index.html"), "utf8"), /\/water_log\/app\.[0-9a-f]{10}\.css/);
+  git(root, "remote", "set-url", "origin", remote.replace("github.com", "github.com:badport"));
+  const malformed = platelix(root, "deploy", "github", "--dry-run");
+  assert.equal(malformed.status, 1);
+  assert.doesNotMatch(malformed.stdout + malformed.stderr, privateParts);
+  // A missing repository on disk lets git fail without contacting a host.
+  git(root, "remote", "set-url", "origin", join(tmp, "missing.git?token=fakequery"));
+  const refused = platelix(root, "deploy", "github");
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /git push failed/);
+  assert.doesNotMatch(refused.stdout + refused.stderr, privateParts);
+  git(root, "remote", "set-url", "origin", origin);
   said = run(root, "deploy", "github");
   assert.match(said, /Sent to the gh-pages branch/);
   const show = (file) => git(origin, "show", `gh-pages:${file}`);

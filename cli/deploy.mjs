@@ -28,16 +28,31 @@ export function hostOf(root, named) {
 /** The name of the project on the host: the app's name, with "-" for "_". */
 export const siteName = (root) => findApp(root).split(".")[0].replaceAll("_", "-");
 
+/** Keep credentials, query strings and fragments out of the built site and the preview. */
+function repository(remote = "") {
+  if (/^[\w+.-]+:\/\//.test(remote)) {
+    try {
+      const { hostname, pathname } = new URL(remote);
+      return { hostname, pathname };
+    } catch { return {}; }
+  }
+  const path = (remote ?? "").split(/[?#]/, 1)[0];
+  const ssh = /^(?:[^/@:]+@)?github\.com:(.+)$/i.exec(path);
+  return ssh ? { hostname: "github.com", pathname: `/${ssh[1]}` } : { pathname: path };
+}
+
 /** Where a GitHub repository is served: "/NAME" for a project, "" for USER.github.io or a site with its own domain. */
 export function pagesBase(remote, ownDomain = false) {
-  const name = /([^/:]+?)(?:\.git)?\/?$/.exec(remote ?? "")?.[1];
+  const name = /([^/:]+?)(?:\.git)?\/?$/.exec(repository(remote).pathname ?? "")?.[1];
   if (!name) throw new Stop("GitHub Pages needs the address of the repository. Add it with: git remote add origin https://github.com/YOU/REPOSITORY.git");
   return ownDomain || /\.github\.io$/i.test(name) ? "" : `/${name}`;
 }
 
 /** The address of a site on GitHub Pages, if `remote` is on github.com. */
 export function pagesAddress(remote, base) {
-  const m = /github\.com[/:]([^/]+)\//i.exec(remote ?? "");
+  const { hostname, pathname } = repository(remote);
+  if (hostname?.toLowerCase() !== "github.com") return null;
+  const m = /^\/([a-z0-9-]+)\//i.exec(pathname);
   return m ? `https://${m[1].toLowerCase()}.github.io${base}/` : null;
 }
 
@@ -97,7 +112,15 @@ function toPages(root, dist, remote, say) {
   const work = join(root, ".platelix", "pages");
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  const run = (...args) => { const r = git(work, ...args); if (r.status !== 0) throw new Stop(`git ${args.join(" ")} failed:\n${(r.stderr || r.stdout).trim()}`); return r.stdout; };
+  const run = (...args) => {
+    const r = git(work, ...args);
+    if (r.status === 0) return r.stdout;
+    // Both the command and git's own error can quote the address of origin.
+    if (["remote", "push"].includes(args[0]) && /[?#]|:\/\/[^/]*@/.test(remote)) {
+      throw new Stop(`git ${args[0]} failed. Check the address of origin and your access to the repository.`);
+    }
+    throw new Stop(`git ${args.join(" ")} failed:\n${(r.stderr || r.stdout).trim()}`);
+  };
   run("init", "-q");
   run("remote", "add", "origin", remote);
   if (git(work, "fetch", "-q", "--depth", "1", "origin", "gh-pages").status === 0) run("checkout", "-q", "-b", "gh-pages", "FETCH_HEAD");
@@ -136,7 +159,7 @@ export async function deploy(root, named, { base, most, whole, name, dry = false
   writeFileSync(join(root, KEPT), `${JSON.stringify({ host }, null, 1)}\n`);
   if (host === "github") {
     const address = pagesAddress(remote, base ?? "");
-    if (dry) return say(`Would send dist/ to the gh-pages branch of ${remote}${address ? `, for ${address}` : ""}.`);
+    if (dry) return say(`Would send dist/ to the gh-pages branch of origin${address ? `, for ${address}` : ""}.`);
     if (!toPages(root, dist, remote, say)) return say("Nothing has changed since the last deploy.");
     return say(`Sent to the gh-pages branch.${address ? ` It will be at ${address} in a minute or two.` : ""}\nThe first time, turn it on in the repository on GitHub: Settings, Pages, "Deploy from a branch", gh-pages.`);
   }
