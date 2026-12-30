@@ -41,6 +41,8 @@ node tests/kept.mjs
 node tests/security.mjs
 node tests/cli.mjs
 node tests/start.mjs
+node tests/deploy.mjs
+node tests/editor.mjs
 node tests/host.mjs
 node tests/parts.mjs
 node tests/tools.mjs

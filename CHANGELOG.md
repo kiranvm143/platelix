@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- **Platelix in VS Code.** [An extension](editors/vscode) runs `platelix check` when you save and shows what it finds as problems, puts the `// platelix:` comment a finding asks for on the line above with one click, puts the commands in the Command Palette and adds snippets for the usual parts. Deploy opens a fresh terminal in the chosen project folder. See [In your editor](docs/guide.md#in-your-editor).
+- **Online in one command.** `platelix deploy netlify` builds the app and puts it online, and so do `cloudflare`, `vercel` and `github`. Platelix adds what each host needs, such as the headers for Vercel or the `gh-pages` branch for GitHub Pages, and then runs the host's own tool, which does the signing in. Next time `platelix deploy` alone is enough. `--dry-run` says what would run. For GitHub Pages, it keeps credentials in the Git origin URL out of the preview. See [Putting it online](docs/guide.md#putting-it-online).
+- **Coming from Blood Web.** [A new page](docs/from-blood-web.md) shows what each part of a Blood Web app becomes in Platelix, the same counter and to-do list in both, and the steps to move an app across. Its examples are compiled and tested, in `examples/switching`.
+
 ## 0.24.0
 
 Answers kept on the server, pages that are ready before the click, and a fuller component kit. Platelix is now on npm: `npm install -g platelix`.

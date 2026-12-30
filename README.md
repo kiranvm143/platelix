@@ -56,7 +56,7 @@ cd counter
 platelix dev
 ```
 
-Open the address it prints and edit the app. The page reloads when you save, and a mistake shows over the page while the last good version keeps running. `platelix build` writes a `dist/` folder ready for any web server.
+Open the address it prints and edit the app. The page reloads when you save, and a mistake shows over the page while the last good version keeps running. `platelix build` writes a `dist/` folder ready for any web server, and `platelix deploy netlify` puts it online in one step. Cloudflare, Vercel and GitHub Pages work the same way.
 
 ## Features
 
@@ -103,6 +103,8 @@ It is tested on Linux, in full with Chromium and mostly with Firefox and WebKit,
 
 - [Guide](docs/guide.md) and [how it works](docs/how-it-works.md)
 - [Platelix or Blood Web?](docs/benchmark.md#platelix-or-blood-web)
+- [Coming from Blood Web](docs/from-blood-web.md): what each part becomes, and how to move an app across
+- [The VS Code extension](editors/vscode): problems as you save, the commands and snippets
 - [Goals](docs/goals.md) and [roadmap](docs/roadmap.md)
 - [Release notes](CHANGELOG.md)
 

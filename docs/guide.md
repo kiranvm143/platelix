@@ -1,13 +1,13 @@
 # Platelix guide
 
-New here? Make [your first app](start.md) first. It takes about ten minutes, and this guide will make more sense afterwards.
+New here? Make [your first app](start.md) first. It takes about ten minutes, and this guide will make more sense afterwards. Coming from Blood Web? Read [what each part becomes](from-blood-web.md).
 
 You do not have to read this from start to end. The first group is what almost every app needs. Come back for the rest when you need it.
 
 - **The basics:** [What an app is made of](#what-an-app-is-made-of) · [What the page shows](#what-the-page-shows) · [Clicks and typing](#clicks-and-typing) · [Lists, and parts that come and go](#lists-and-parts-that-come-and-go) · [Values worked out from others](#values-worked-out-from-others) · [Forms](#forms) · [Pages](#pages) · [Loading data](#loading-data) · [Styles](#styles) · [Testing without a browser](#testing-without-a-browser) · [Letting your agent use the app](#letting-your-agent-use-the-app) · [Putting it online](#putting-it-online)
 - **Growing your app:** [Parts of a page](#parts-of-a-page) · [Components with their own state](#components-with-their-own-state) · [Ready-made components](#ready-made-components) · [Changes that show at once](#changes-that-show-at-once) · [Unsaved work](#unsaved-work) · [Remembering things in the browser](#remembering-things-in-the-browser) · [When things go wrong](#when-things-go-wrong) · [Long lists](#long-lists) · [Pictures and fonts](#pictures-and-fonts) · [Motion](#motion) · [Languages](#languages) · [Accessibility](#accessibility)
 - **Talking to a server:** [Server functions](#server-functions) · [Sending files](#sending-files) · [Live updates](#live-updates) · [WebSockets](#websockets) · [Request headers](#request-headers) · [Offline](#offline)
-- **Tools for you and your agent:** [When something breaks: a bug becomes a test](#when-something-breaks-a-bug-becomes-a-test) · [Seeing every page at once](#seeing-every-page-at-once) · [Looking over a change](#looking-over-a-change) · [Seeing why something ran](#seeing-why-something-ran) · [A newer Platelix](#a-newer-platelix)
+- **Tools for you and your agent:** [When something breaks: a bug becomes a test](#when-something-breaks-a-bug-becomes-a-test) · [Seeing every page at once](#seeing-every-page-at-once) · [Looking over a change](#looking-over-a-change) · [Seeing why something ran](#seeing-why-something-ran) · [A newer Platelix](#a-newer-platelix) · [In your editor](#in-your-editor)
 - **Other ways to deliver a page:** [Static sites](#static-sites) · [Islands](#islands) · [Rendering on a server](#rendering-on-a-server) · [Forms without JavaScript](#forms-without-javascript) · [Cloudflare Workers](#cloudflare-workers) · [Apps that run on the server](#apps-that-run-on-the-server) · [What link previews read](#what-link-previews-read)
 - **Special things in the browser:** [Pointers, keys and sizes](#pointers-keys-and-sizes) · [Copying](#copying) · [Graphics and sound](#graphics-and-sound) · [Charts, maps and other JavaScript libraries](#charts-maps-and-other-javascript-libraries) · [HTML from text](#html-from-text)
 
@@ -443,6 +443,23 @@ This needs Chrome, Edge or Chromium on your computer. Only a program on your com
 **As an MCP server.** If your agent takes tools that way, give it the command `platelix mcp`, to be run in the project's folder. It has eight tools: `see`, `press`, `type`, `go`, `why`, `check`, `test` and `review`. It uses the `platelix dev` that is running, or starts one itself.
 
 ## Putting it online
+
+One command builds the app and puts it online:
+
+```sh
+platelix deploy netlify
+```
+
+It works with `cloudflare`, `netlify`, `vercel` and `github`. Platelix builds the app, adds what that host needs, and then runs the host's own tool, which asks you to sign in and to pick or make a site the first time. Platelix never sees your password or keys. Next time, `platelix deploy` alone is enough: it remembers the host.
+
+- **Cloudflare Pages** and **Netlify** read the `_headers` that the build writes. On Netlify every address that is not a file gets `index.html`, unless the site has a `404.html`.
+- **Vercel** does not read `_headers`, so the same headers go in `dist/vercel.json`. A `vercel.json` of your own in `public/` is used instead.
+- **GitHub Pages** gets the site on a branch called `gh-pages` of the repository that `origin` points to, in the folder named after the repository. Turn it on once in the repository's settings, under Pages: "Deploy from a branch", `gh-pages`. A site with its own domain has `public/CNAME`, and is served from the top.
+- `--name` gives the site another name on Cloudflare than the app's. `--base`, `--most` and `--whole` are those of `platelix build`.
+- `--dry-run` builds and gets `dist/` ready, and says what it would run, without running it.
+- A project with a server in `server/` has to put that on its own host. See [Cloudflare Workers](#cloudflare-workers) and [Rendering on a server](#rendering-on-a-server).
+
+To put it somewhere else, build it yourself:
 
 ```sh
 platelix build
@@ -1423,6 +1440,12 @@ It brings the new copy, runs your check and your tests, and says what is new and
 It stops before doing anything if a file in `vendor/platelix` was changed, as that would be lost. If you have changed `public/kit.css`, `PLATELIX.md` or `PLATELIX-API.md`, it leaves that file alone and tells you.
 
 Commit your work first, and look at the result with `platelix review`.
+
+## In your editor
+
+The Platelix extension for VS Code, in [`editors/vscode`](../editors/vscode), runs `platelix check` each time you save and shows what it finds as problems, under the line where they are. A finding whose answer is a comment on the line above, such as `// platelix: fixed`, can be put right with one click. The commands of `platelix` are in the Command Palette under Platelix, and snippets that start with `pl` write the usual parts: `plapp` a whole app, `plbutton` a button and its click, `plwhen` a part that comes and goes, `pleach` a list and `pltest` a test.
+
+The extension runs the same `platelix` command you would, so it always says what the command says. [Its page](../editors/vscode/README.md) says how to install it.
 
 ## Static sites
 

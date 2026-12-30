@@ -1,0 +1,36 @@
+namespace switching.counter
+
+/// What can change is a signal. There is no message type: a handler changes the state itself.
+pub struct State {
+    pub count: platelix.Signal<i64>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { count: cx.signal(0) }
+}
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.h1 { v => v.text("Counter") }
+        v.p { v =>
+            v.button { v =>
+                v.attr("aria-label", "Decrement")
+                v.on_click { s, cx => cx.update(mut s.count) { n => n -= 1 } }
+                v.text("-")
+            }
+            v.text(" ")
+            // Only this text is touched when the count changes.
+            v.output { v => v.show { s, r => "${r.get(s.count)}" } }
+            v.text(" ")
+            v.button { v =>
+                v.attr("aria-label", "Increment")
+                v.on_click { s, cx => cx.update(mut s.count) { n => n += 1 } }
+                v.text("+")
+            }
+        }
+        v.button { v =>
+            v.on_click { s, cx => cx.set(mut s.count, 0) }
+            v.text("Reset")
+        }
+    }
+}
