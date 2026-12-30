@@ -320,7 +320,7 @@ test "tasks are added, ticked, filtered and cleared" {
 5. Run `platelix check` until it is happy, then `platelix dev` and look.
 6. Write tests with `platelix.Page` for what the app must do. Tests of your plain functions can stay as they are.
 7. Copy your CSS into `app/my_app.css`, or into `public/style.css` for what the whole page shares. `platelix check` says which classes are not used.
-8. Run `platelix build` and put `dist/` online, as [the guide](guide.md#putting-it-online) says.
+8. Put it online with `platelix deploy` and the name of your host, as [the guide](guide.md#putting-it-online) says.
 
 If your agent does the move, give it this page and [PLATELIX.md](PLATELIX.md). It can run `platelix check` and `platelix test` by itself and fix what they say.
 

@@ -444,6 +444,23 @@ This needs Chrome, Edge or Chromium on your computer. Only a program on your com
 
 ## Putting it online
 
+One command builds the app and puts it online:
+
+```sh
+platelix deploy netlify
+```
+
+It works with `cloudflare`, `netlify`, `vercel` and `github`. Platelix builds the app, adds what that host needs, and then runs the host's own tool, which asks you to sign in and to pick or make a site the first time. Platelix never sees your password or keys. Next time, `platelix deploy` alone is enough: it remembers the host.
+
+- **Cloudflare Pages** and **Netlify** read the `_headers` that the build writes. On Netlify every address that is not a file gets `index.html`, unless the site has a `404.html`.
+- **Vercel** does not read `_headers`, so the same headers go in `dist/vercel.json`. A `vercel.json` of your own in `public/` is used instead.
+- **GitHub Pages** gets the site on a branch called `gh-pages` of the repository that `origin` points to, in the folder named after the repository. Turn it on once in the repository's settings, under Pages: "Deploy from a branch", `gh-pages`. A site with its own domain has `public/CNAME`, and is served from the top.
+- `--name` gives the site another name on Cloudflare than the app's. `--base`, `--most` and `--whole` are those of `platelix build`.
+- `--dry-run` builds and gets `dist/` ready, and says what it would run, without running it.
+- A project with a server in `server/` has to put that on its own host. See [Cloudflare Workers](#cloudflare-workers) and [Rendering on a server](#rendering-on-a-server).
+
+To put it somewhere else, build it yourself:
+
 ```sh
 platelix build
 ```
