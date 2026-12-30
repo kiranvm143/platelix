@@ -1,0 +1,39 @@
+{
+  "name": "platelix",
+  "displayName": "Platelix",
+  "description": "Problems as you save, the Platelix commands, and snippets for Platelix apps in Blood",
+  "version": "0.1.0",
+  "publisher": "kiranvm143",
+  "license": "(MIT OR Apache-2.0)",
+  "icon": "icon.png",
+  "repository": { "type": "git", "url": "https://github.com/kiranvm143/platelix.git", "directory": "editors/vscode" },
+  "homepage": "https://kiranvm143.github.io/platelix/",
+  "bugs": "https://github.com/kiranvm143/platelix/issues",
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Programming Languages", "Snippets", "Linters"],
+  "keywords": ["blood", "platelix", "wasm", "ui", "framework"],
+  "main": "./src/extension.js",
+  "activationEvents": ["workspaceContains:vendor/platelix/platelix.json", "workspaceContains:*/vendor/platelix/platelix.json", "onLanguage:blood"],
+  "contributes": {
+    "languages": [{ "id": "blood", "aliases": ["Blood", "blood"], "extensions": [".blood"], "configuration": "./language-configuration.json" }],
+    "snippets": [{ "language": "blood", "path": "./snippets/blood.json" }],
+    "commands": [
+      { "command": "platelix.check", "title": "Check the project", "category": "Platelix" },
+      { "command": "platelix.dev", "title": "Run the app (dev)", "category": "Platelix" },
+      { "command": "platelix.test", "title": "Run the tests", "category": "Platelix" },
+      { "command": "platelix.look", "title": "See every page at once", "category": "Platelix" },
+      { "command": "platelix.review", "title": "Look over what changed", "category": "Platelix" },
+      { "command": "platelix.build", "title": "Build for the web", "category": "Platelix" },
+      { "command": "platelix.deploy", "title": "Put it online", "category": "Platelix" },
+      { "command": "platelix.upgrade", "title": "Upgrade Platelix in this project", "category": "Platelix" },
+      { "command": "platelix.new", "title": "New app", "category": "Platelix" }
+    ],
+    "configuration": {
+      "title": "Platelix",
+      "properties": {
+        "platelix.command": { "type": "string", "default": "platelix", "description": "The platelix command, or its full path." },
+        "platelix.checkOnSave": { "type": "boolean", "default": true, "description": "Run platelix check when a file of the project is saved, and show what it finds as problems." }
+      }
+    }
+  }
+}
