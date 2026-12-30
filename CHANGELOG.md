@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- **Coming from Blood Web.** [A new page](docs/from-blood-web.md) shows what each part of a Blood Web app becomes in Platelix, the same counter and to-do list in both, and the steps to move an app across. Its examples are compiled and tested, in `examples/switching`.
+
 ## 0.24.0
 
 Answers kept on the server, pages that are ready before the click, and a fuller component kit. Platelix is now on npm: `npm install -g platelix`.

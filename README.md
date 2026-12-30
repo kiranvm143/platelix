@@ -103,6 +103,7 @@ It is tested on Linux, in full with Chromium and mostly with Firefox and WebKit,
 
 - [Guide](docs/guide.md) and [how it works](docs/how-it-works.md)
 - [Platelix or Blood Web?](docs/benchmark.md#platelix-or-blood-web)
+- [Coming from Blood Web](docs/from-blood-web.md): what each part becomes, and how to move an app across
 - [Goals](docs/goals.md) and [roadmap](docs/roadmap.md)
 - [Release notes](CHANGELOG.md)
 

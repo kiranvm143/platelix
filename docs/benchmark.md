@@ -36,3 +36,5 @@ Both apps show the same table, are built with `--opt z --lto full`, and are chec
 | Page addresses | Built in, with nesting and scroll position | Matching helper; apps handle history |
 
 Choose Blood Web for the makers of Blood behind it, ordinary `if` and `for` in views, or sound made live. Platelix is for apps that live in the browser and change often.
+
+Have an app in Blood Web already? [Coming from Blood Web](from-blood-web.md) shows what each part becomes.

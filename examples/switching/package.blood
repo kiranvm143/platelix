@@ -1,0 +1,8 @@
+/// Apps from Blood Web's examples, written again in Platelix. Printed in docs/from-blood-web.md.
+Package {
+    name: "switching"
+    src: "."
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+}

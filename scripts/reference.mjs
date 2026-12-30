@@ -5,6 +5,10 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 const at = (p) => new URL("../" + p, import.meta.url);
 const read = (p) => readFileSync(at(p), "utf8");
 
+// Pages that print compiled examples: a line `<!-- file: PATH -->` and then the file, in a block.
+const PRINTED = ["docs/from-blood-web.md"];
+const printed = (page) => read(page).replace(/(<!-- file: ([\w./-]+) -->\n```blood\n)[^]*?\n```/g, (_, head, file) => `${head}${read(file).trimEnd()}\n\`\`\``);
+
 const files = readdirSync(at("pkg/platelix")).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood") && f !== "package.blood");
 const types = [], fns = new Map(), tags = [];
 for (const f of files) {
@@ -74,6 +78,7 @@ for (const [owner, title, note] of GROUPS) {
 if (process.argv.includes("--check")) {
   const wrong = [];
   for (const [name, text] of [["PLATELIX", guide], ["PLATELIX-API", out]]) if (read(`docs/${name}.md`) !== text) wrong.push(`docs/${name}.md is out of date. Run: node scripts/reference.mjs`);
+  for (const page of PRINTED) if (read(page) !== printed(page)) wrong.push(`${page} does not show the examples as they are. Run: node scripts/reference.mjs`);
   let used = "";
   for (const d of readdirSync(at("examples"))) for (const f of readdirSync(at(`examples/${d}`))) if (f.endsWith(".blood")) used += read(`examples/${d}/${f}`);
   for (const f of files.length ? readdirSync(at("pkg/platelix")).filter((f) => f.endsWith("_tests.blood")) : []) used += read(`pkg/platelix/${f}`);
@@ -84,7 +89,7 @@ if (process.argv.includes("--check")) {
   }
   // What the hand-written pages call has to exist.
   const owners = { v: "View", r: "Reader", cx: "Cx", p: "Page" };
-  for (const page of ["README.md", "docs/guide.md", "docs/reference.head.md", "docs/how-it-works.md"]) {
+  for (const page of ["README.md", "docs/guide.md", "docs/reference.head.md", "docs/how-it-works.md", ...PRINTED]) {
     for (const [, who, name] of read(page).matchAll(/\b(v|r|cx|p)\.(\w+)(?=\(| \{|`)/g)) {
       if (!tags.includes(name) && !fns.get(owners[who]).some((f) => f.name === name) && !(who === "p" && fns.get("Pen").some((f) => f.name === name))) wrong.push(`${page} mentions ${who}.${name}, which does not exist.`);
     }
@@ -92,6 +97,7 @@ if (process.argv.includes("--check")) {
   if (wrong.length) { console.log(wrong.join("\n")); process.exit(1); }
   console.log(`ok: reference covers ${[...fns.values()].flat().length + tags.length} functions, all used in compiled examples or tests`);
 } else {
+  for (const page of PRINTED) writeFileSync(at(page), printed(page));
   writeFileSync(at("docs/PLATELIX.md"), guide);
   writeFileSync(at("docs/PLATELIX-API.md"), out);
 }

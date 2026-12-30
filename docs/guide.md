@@ -1,6 +1,6 @@
 # Platelix guide
 
-New here? Make [your first app](start.md) first. It takes about ten minutes, and this guide will make more sense afterwards.
+New here? Make [your first app](start.md) first. It takes about ten minutes, and this guide will make more sense afterwards. Coming from Blood Web? Read [what each part becomes](from-blood-web.md).
 
 You do not have to read this from start to end. The first group is what almost every app needs. Come back for the rest when you need it.
 

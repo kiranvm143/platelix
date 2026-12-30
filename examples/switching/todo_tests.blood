@@ -1,0 +1,24 @@
+namespace switching.todo
+
+test "tasks are added, ticked, filtered and cleared" {
+    let p = platelix.Page.open(init, app, "/")
+    p.expect("3 left")
+    p.fill("New task", "Write the guide")
+    p.press("Add")
+    p.expect("4 left")
+    p.press("Ship keyed reconciler")
+    assert p.ticked("Ship keyed reconciler")
+    p.expect("3 left")
+
+    p.press("Done")
+    assert p.items() == ["Ship keyed reconciler Remove"]
+    p.press("Active")
+    p.expect_gone("Ship keyed reconciler")
+    p.press("All")
+
+    p.press("Clear done")
+    p.expect_gone("Ship keyed reconciler")
+    p.press_in("Write the guide", "Remove")
+    p.expect_gone("Write the guide")
+    p.expect("2 left")
+}
