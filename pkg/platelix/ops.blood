@@ -84,3 +84,9 @@ fn Ops.named(mut o: Ops, n: u32, s: str) {
     o.num(n)
     if n == 0 { o.str(s) }
 }
+
+fn Ops.fetch(mut o: Ops, tag: str, method: str, url: str, body: str, headers: str) {
+    o.op(if headers.is_empty() { OP_FETCH } else { OP_FETCH_WITH })
+    for s in [tag.clone(), method.clone(), url.clone(), body.clone()] { o.str(s) }
+    if headers.len() > 0 { o.str(headers) }
+}

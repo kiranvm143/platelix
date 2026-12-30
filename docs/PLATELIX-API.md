@@ -29,6 +29,9 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Pen`: What draws in a `View.canvas`: `p` in its closure. Lengths are in the canvas's own units and angles in radians. Every drawing begins empty, with black, a line 1 wide and nothing moved or turned.
 - `Pointing`: 
 - `Point`: Where a pointer is, in the units of the drawing. Fields: `x: f64`, `y: f64`, `what: Pointing`, `held: bool`.
+- `Ahead`: Handed to `View.before_click`. It can only say what will be needed: it changes nothing.
+- `Chips`: The state of a `View.chip_field`: a list of short texts, such as tags.
+- `ChipsView`: What a `View.chip_field` shows. Fields: `id: str`, `all: Vec<str>`, `text: str`, `word: str`.
 - `Field`: One text field: what is in it, what is wrong with it, and whether to say so yet. An error stays hidden until the person leaves the field or tries to submit.
 - `FieldView`: What a `View.field` shows. Fields: `id: str`, `text: str`, `error: str`.
 - `Form`: The state of one submission: whether it is on its way, and what went wrong with it as a whole.
@@ -39,6 +42,8 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Facts`: Facts about one thing, for `View.structured_data`. Made by `facts`.
 - `Wake`: When an island starts. Whichever it is, a press on it starts it at once, and is not lost.
 - `Islands`: Goes through the islands of an app to find one by its name. See `Islands.add`.
+- `Keep`: How long an answer is good, and what else it depends on.
+- `SharedRequest`: What a kept answer may be made from. There is no cookie here, nor who is asking. Fields: `path: str`, `query: str`, `per: str`, `now: u64`, `step: str`, `answers: Vec<WebReply>`.
 - `Picker`: The state of a `View.menu` or a `View.combobox`.
 - `PickerView`: What a `View.menu` or a `View.combobox` shows. Fields: `id: str`, `text: str`, `offered: Vec<str>`, `open: bool`, `at: u64`, `error: str`.
 - `Order`: Which column a table is sorted by, and which way.
@@ -54,6 +59,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `MoreWords`: The texts of `View.load_more`, for an app in another language. Fields: `more: str`, `loading: str`, `failed: str`, `again: str`, `end: str`.
 - `Names`: The names of signals. A signal knows only its number, so its name is the way to it from the app's state, such as `books[3].read`.
 - `Outbox`: Whether there is a connection, and how many changes wait for one. Made with `Cx.outbox`.
+- `Paging`: Where a `View.pagination` is. Fields: `page: u64`, `pages: u64`, `earlier: str`, `later: str`.
 - `Photo`: A picture for `View.photo`.
 - `Route`: Where the app is: a path and the query text after `?`. Kept as two signals, so typing in a search box that lives in the address does not touch parts that only follow the path.
 - `Gpu`: What draws in a `View.scene`: `g` in its closures. What `make` makes has a name, and `draw` uses it by that name.
@@ -66,6 +72,7 @@ Made from the source. Search it for a name; there is no need to read it through.
 - `Part`: One running copy of a component. Only `View.component` makes them.
 - `Parts`: State owned by the running copies of a component. Keep one in the app's state per component, and fill it from `View.component`. A closed part's state is dropped when its place is reused.
 - `Site`: The pages that `platelix build` writes as HTML. An app names them in a function of its own:  `pub fn site(content: str) -> platelix.Site { ... }`  `content` is the text of `app/content.json`, or "" without one.
+- `TestSite`: A site in a test. `handle` is the server's own handler.  `let site = platelix.TestSite.open(shop_server.handle)` `let first = site.get("/prices", "session=ann") { ask => store.reply(ask) }` `assert first.status == 200 && site.made() == 1`
 - `Sounds`: What an app plays, and how loud. Make it with `Cx.sounds`, and put one `View.sounds` in the app.
 - `SoundsView`: What a `View.sounds` plays.
 - `Sound`: A sound, and how to play it: `Sound.file("/hit.mp3").volume(0.5)` or `Sound.tone(440.0, 200)`. Give it to `Cx.play`.
@@ -165,6 +172,22 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Runs at the start if this person has asked their system for less motion, and when that changes. Keep it: `cx.set(mut s.still, cx.still())`, and leave out what moves by itself while it holds.
 - `v.on_trouble(run: (mut S, mut Cx) -> ())`  
   Runs when something cannot be drawn, once for each: an image that does not load, a mistake in a shader, a browser without WebGL 2. `cx.input()` says what, for you and not for the person. The console has it too.
+- `v.before_click(run: (S, mut Ahead) -> ())`  
+  Fetch what the page behind this link or button will need, when a press seems near: the pointer rests on it, a finger comes down, or the cursor arrives. Say the same address as the page does:  `v.link("/item/3") { v => v.before_click { s, soon => soon.want(s.items, "/api/items/3") }; v.text("Tea") }`  The page still asks for itself, and that request gets the answer that is here or on its way, so the server is asked once. An answer is used once and thrown away after 30 seconds, or as soon as the app sends a change. Nothing is fetched early for someone who has asked the browser to save data.
+- `v.check_field(label: str, read: (S, mut Reader) -> bool, change: (mut S, mut Cx) -> ())`  
+  A checkbox with its label.  `v.check_field("Send me news", { s, r => r.get(s.news) }) { s, cx => cx.set(mut s.news, cx.ticked()) }`
+- `v.switch_field(label: str, read: (S, mut Reader) -> bool, change: (mut S, mut Cx) -> ())`  
+  The same, drawn as a switch: for a setting that works at once, without a button to save it.  `v.switch_field("Dark mode", { s, r => r.get(s.dark) }) { s, cx => cx.set(mut s.dark, cx.ticked()) }`
+- `v.segments(label: str, options: Vec<str>, read: (S, mut Reader) -> str, pick: (mut S, mut Cx) -> ())`  
+  Radio buttons drawn as one bar, for two to five short choices.  `v.segments("View", ["List", "Board"], { s, r => r.get(s.view) }) { s, cx => cx.set(mut s.view, cx.input()) }`  It is one stop for the Tab key, and the arrow keys change it.
+- `v.slider(label: str, least: i64, most: i64, step: i64, read: (S, mut Reader) -> i64, change: (mut S, mut Cx) -> ())`  
+  A slider from `least` to `most`, and the number beside its label.  `v.slider("Volume", 0, 100, 5, { s, r => r.get(s.volume) }) { s, cx => cx.set_number(mut s.volume) }`  `set_number` runs all the time while it is moved. For a number that people know, use `View.number_field`.
+- `v.number_field(label: str, least: i64, most: i64, step: i64, read: (S, mut Reader) -> i64, change: (mut S, mut Cx) -> ())`  
+  A field for a whole number, with a button for less and one for more. What is typed is brought between `least` and `most` when the person leaves the field.  `v.number_field("Seats", 1, 8, 1, { s, r => r.get(s.seats) }) { s, cx => cx.set_number(mut s.seats) }`
+- `v.chip_field(label: str, read: (S, mut Reader) -> ChipsView, act: (mut S, mut Cx) -> ())`  
+  A field for several short texts. Enter or a comma adds what was typed, and Backspace in the empty field takes the last one away.  `v.chip_field("Tags", { s, r => r.chips(s.tags) }) { s, cx => cx.edit_chips(mut s.tags) }`
+- `v.file_field(label: str, hint: str, take: (mut S, mut Cx) -> (), extra: (mut View<S>) -> ())`  
+  A place to drop files on, or to press and choose them. `hint` says so. `take` has them in `cx.files()` both ways; show there what was chosen. The last closure adds fixed attributes to the input.  `v.file_field("Photos", "Drop photos here, or press to choose", { s, cx => cx.set(mut s.photos, cx.files()) }) { v => v.attr("accept", "image/*"); v.attr("multiple", "") }`  `accept` and `multiple` do not hold back what is dropped, so check the files in the handler.
 - `v.field(label: str, read: (S, mut Reader) -> FieldView, enter: (mut S, mut Cx) -> (), extra: (mut View<S>) -> ())`  
   A label, its input and its error, tied together for screen readers.  `v.field("Email", { s, r => r.field(s.email) }, { s, cx => cx.enter(mut s.email) }) { v => v.attr("type", "email") }`  The last closure adds fixed attributes to the input; `{ _ => {} }` for none.
 - `v.text_area(label: str, read: (S, mut Reader) -> FieldView, enter: (mut S, mut Cx) -> (), extra: (mut View<S>) -> ())`  
@@ -235,6 +258,20 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Put this after a list, in whatever it scrolls with. It asks for the next page when the person gets near the end, and has a button that does the same. It says when a page is on its way, when it failed, and when that was all.  `v.load_more({ s, r => r.more(s.more) }, { s, cx => cx.load_more(mut s.more) })`
 - `v.on_outbox(run: (mut S, mut Cx) -> ())`  
   Runs at the start, and when the connection, the changes that wait or the version of the app change. Put it on an element that is always there, with a line for each `Cx.offline_cache`:  `v.on_outbox { s, cx => cx.outbox_news(mut s.out); cx.resume(mut s.items, changed) }`
+- `v.drawer(title: str, open: (S, mut Reader) -> bool, body: (mut View<S>) -> ())`  
+  A dialog that comes in from the side, for filters, a menu or details. Everything about `View.dialog` holds here too; put `v.on_dismiss` in the body.
+- `v.confirm(title: str, text: str, yes: str, no: str, open: (S, mut Reader) -> bool, answer: (mut S, mut Cx) -> ())`  
+  A question that must be answered before something is done that cannot be undone. `yes` and `no` are the words on the buttons: say what happens, such as "Delete" and "Keep it".  `v.confirm("Delete this list?", "Its 12 tasks go too.", "Delete", "Keep it", { s, r => r.get(s.asking) }) { s, cx => cx.set(mut s.asking, false); if cx.agreed() { ... } }`  The cursor starts on `no`, and the Escape key means `no`.
+- `v.tooltip(text: str)`  
+  A few words that show beside this element while the pointer or the cursor is on it. Call it inside a button, a link or a field's wrapper, after its attributes: `v.button { v => v.attr("aria-label", "Copy"); v.tooltip("Copies the link"); v.text("⧉") }`  Screen readers read it as a description. On a phone it is easily missed, so what people must know belongs on the page.
+- `v.fold(group: str, label: str, body: (mut View<S>) -> ())`  
+  One line of an accordion: `View.disclosure`, where opening one closes the others with the same `group`. Put them in an element with the class `kit-folds`. The browser does the rest.
+- `v.progress_bar(label: str, read: (S, mut Reader) -> Option<u64>)`  
+  How far something has got, in percent, or `.None` while nobody can say.  `v.progress_bar("Sending photo.jpg") { s, r => .Some(r.get(s.sent)) }`
+- `v.pagination(label: str, read: (S, mut Reader) -> Paging, go: (mut S, mut Cx) -> ())`  
+  Buttons for the pages of a long list: the first, the last, and those around the one that shows.  `v.pagination("Orders", { s, r => platelix.Paging.new(r.get(s.page), 12) }) { s, cx => cx.set(mut s.page, cx.number().to_u64()) }`  To keep the page in the address, read it with `r.query` and use `cx.set_query` in the handler.
+- `v.carousel(label: str, count: u64, read: (S, mut Reader) -> u64, act: (mut S, mut Cx) -> (), slide: (mut View<S>, u64) -> ())`  
+  `count` slides in a row that a finger, a wheel or the arrow keys move, and a dot for each. It never moves by itself.  `v.carousel("Photos", 3, { s, r => r.get(s.slide) }, { s, cx => cx.slide(mut s.slide) }) { v, i => v.img { v => ... } }`  `s.slide` is a `Signal<u64>` that starts at 1, and `i` counts from 1.
 - `v.photo(p: Photo, body: (mut View<S>) -> ())`  
   A picture that keeps its room and loads when the person gets near it. The body is for more attributes, such as a class:  `v.photo(platelix.Photo.new("/tea.jpg", "A cup of tea", 1200, 800)) { _ => {} }`
 - `v.guard(label: str, read: (S, mut Reader) -> str, again: (mut S, mut Cx) -> (), body: (mut View<S>) -> ())`  
@@ -314,6 +351,10 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   The last attempt failed. An older answer may still be there to show.
 - `r.asking(c: Cache<T>, url: str) -> bool`  
   A request for this address is on its way.
+- `r.chips(c: Chips) -> ChipsView`  
+  What `v.chip_field` needs to know.
+- `r.chip_texts(c: Chips) -> Vec<str>`  
+  The texts, in a binding or a `derive`.
 - `r.text(f: Field) -> str`  
   The text, in a binding or a `derive`.
 - `r.changed(f: Field) -> bool`  
@@ -397,6 +438,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   In `View.on_seen`: is any of it in view?
 - `cx.mark_page(name: str, value: str)`  
   Write an attribute on the page's `<html>` element for the style sheet to read, such as `cx.mark_page("data-theme", "dark")`. The name begins with `data-`.
+- `cx.choose_theme(to: str)`  
+  Show the page in "light" or "dark" and remember it, or "" to follow the person's system again. It sets `color-scheme` and `data-theme` on `<html>`, so write colours with `light-dark()`. At the next visit `theme_script` does it before anything is drawn. What was chosen is `cx.saved()` in `v.on_saved("platelix-theme")`, also when it is chosen in another tab.
 - `cx.scrolled_to() -> Scrolled`  
   In `View.on_scroll`.
 - `cx.measure(tag: str, id: str)`  
@@ -453,6 +496,8 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Send this header with every later `cx.fetch`, `cx.request` and request of a cache, until it is set again; "" takes it off. It goes to the page's own origin only: a request that is sent on to another one fails instead. Uploads, `cx.listen` and `cx.connect` do not carry it.
 - `cx.header_for(origin: str, name: str, value: str)`  
   The same for one other origin, such as `https://api.example.com`. Nothing set with `Cx.header` goes there.
+- `cx.request_with(tag: str, method: str, url: str, body: str, headers: Vec<(str, str)>)`  
+  `Cx.request` with headers for this request alone. They come on top of those set with `Cx.header` and `Cx.header_for`, and in place of one with the same name. A server that sends the request on to another site makes it fail, as with those.  `cx.request_with("save", "PUT", "/api/items/3", json, [("If-Match", version)])`
 - `cx.saved() -> Option<str>`  
   In `View.on_saved`: what is saved, or `.None`, also where the browser allows no storage.
 - `cx.save(key: str, text: str)`  
@@ -495,6 +540,20 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   In `View.on_point`.
 - `cx.still() -> bool`  
   In `View.on_still`: this person wants less motion.
+- `cx.ticked() -> bool`  
+  In the handler of a checkbox or a switch: is it on now?
+- `cx.number() -> i64`  
+  The whole number in the field, or 0 if there is none.
+- `cx.set_number(mut to: Signal<i64>)`  
+  The handler of a `View.slider` or a `View.number_field`: keeps the number, and has the field show it.
+- `cx.chips(start: Vec<str>, remove: str) -> Chips`  
+  Chips that start with these. `remove` is the word for taking one away, for screen readers.
+- `cx.chip_texts(mut c: Chips) -> Vec<str>`  
+  The texts, inside a handler. One that was typed and not yet added counts too.
+- `cx.set_chips(mut c: Chips, texts: Vec<str>)`  
+  Put these in, in place of what was there.
+- `cx.edit_chips(mut c: Chips)`  
+  The handler of a `View.chip_field`.
 - `cx.field(start: str) -> Field`  
   A field that starts with this text.
 - `cx.text(f: Field) -> str`  
@@ -609,6 +668,10 @@ Elements: `v.div`, `v.span`, `v.p`, `v.h1`, `v.h2`, `v.h3`, `v.ul`, `v.ol`, `v.l
   Remove every kept answer and every change that waits, whoever's they are. Call it when a person signs out. What was waiting is lost, so ask first if `Reader.unsent` is not 0.
 - `cx.new_id(mut o: Outbox) -> u64`  
   A number for something made without a connection, that nobody else will pick. It is random and fits in a JavaScript number. For handlers, as `View.on_outbox` has to run first.
+- `cx.agreed() -> bool`  
+  In the handler of a `View.confirm`: did the person say yes?
+- `cx.slide(mut at: Signal<u64>)`  
+  The handler of a `View.carousel`.
 - `cx.route(address: str) -> Route`  
   Start at `address`, which may have a query. On a server, pass the address that was asked for.
 - `cx.arrive(mut to: Route)`  
@@ -899,6 +962,10 @@ What `make` makes has a name, and `draw` uses it.
 
 ## Plain functions, called as `platelix.name(...)`
 
+- `theme_script() -> str`  
+  A `<script>` for the page's `<head>`, before the style sheets: it sets what `Cx.choose_theme` or `View.theme_button` has remembered before anything is drawn, so that a dark page does not flash white. `platelix build` puts it in the pages of an app that needs it, and allows it in the content policy. This is for a server that makes its pages itself; allow it there with `theme_policy`.
+- `theme_policy() -> str`  
+  What a content policy needs in its `script-src` for `theme_script`.
 - `days_after(day: Date, n: i64) -> Date`  
   The day that is `n` days after `day`, or before it if `n` is less than 0.
 - `weekday(day: Date) -> u64`  
@@ -1055,6 +1122,10 @@ The page an app shows, used by the names a person sees.
   Use a pointer on the canvas called `label`: `what` is `"down"`, `"move"` or `"up"`, and `x` and `y` are in the units of the drawing.
 - `p.prefer_still(still: bool)`  
   This person now asks for less motion, or no longer does.
+- `p.point_at(name: str)`  
+  The person is about to press what is called `name`, or whose text begins with it, for `View.before_click`. `Page.early` says what is fetched then.
+- `p.early() -> Vec<str>`  
+  The addresses fetched before a click that no page has asked for yet. When one does, the address goes from here to `Page.waiting`, for `Page.answer` as always: it is one request.
 - `p.go_offline()`  
   Lose the connection. Every request that waits for an answer fails, and so does each new one. What is in an outbox waits.
 - `p.go_online()`  

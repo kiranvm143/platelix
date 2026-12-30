@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teas</title>
+<script>try{const t=localStorage.getItem("platelix-theme"),h=document.documentElement;if(/^(light|dark)$/.test(t))h.style.colorScheme=h.dataset.theme=t}catch{}</script>
+<link rel="stylesheet" href="/css/kit.css">
+<link rel="stylesheet" href="/css/start.css">
+<div id="app"></div>
+<script type="module">
+  import { mount } from "/js/platelix.js";
+  await mount(document.getElementById("app"), "/dist/teas.wasm");
+</script>
+</html>

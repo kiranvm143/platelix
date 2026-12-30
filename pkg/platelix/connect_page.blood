@@ -20,9 +20,12 @@ fn PageLinks.new() -> PageLinks {
 }
 
 /// The headers that a request to `url` carries, as `name: value`.
-fn PageLinks.headers_to(l: PageLinks, url: str) -> Vec<str> {
+fn PageLinks.headers_to(l: PageLinks, url: str, own: str) -> Vec<str> {
     let to = origin_of(url)
-    ["${h.name}: ${h.value}" for h in l.headers if h.origin == to]
+    let mine = header_lines(own)
+    let out = ["${h.name}: ${h.value}" for h in l.headers if h.origin == to && !mine.any({ x => x.starts_with("${h.name}: ") })]
+    for x in mine { out.push(x.clone()) }
+    out
 }
 
 fn PageLinks.hang_up(mut l: PageLinks, tag: str) {

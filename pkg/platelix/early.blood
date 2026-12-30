@@ -1,0 +1,44 @@
+namespace platelix
+
+// What the next page will ask for, fetched while the person is about to press. The browser keeps the
+// answer (`early` in js/platelix-browser.js) and hands it to the first request for the same address.
+
+/// Handed to [[View.before_click]]. It can only say what will be needed: it changes nothing.
+pub struct Ahead { priv urls: Vec<str> }
+
+/// Fetch what the page behind this link or button will need, when a press seems near: the pointer
+/// rests on it, a finger comes down, or the cursor arrives. Say the same address as the page does:
+///
+/// `v.link("/item/3") { v => v.before_click { s, soon => soon.want(s.items, "/api/items/3") }; v.text("Tea") }`
+///
+/// The page still asks for itself, and that request gets the answer that is here or on its way, so the
+/// server is asked once. An answer is used once and thrown away after 30 seconds, or as soon as
+/// the app sends a change. Nothing is fetched early for someone who has asked the browser to save data.
+pub fn View.before_click<S>(mut v: View<S>, run: (S, mut Ahead) -> ()) {
+    v.on("+soon") { s, cx =>
+        let ahead = Ahead { urls: [] }
+        run(s, mut ahead)
+        for url in ahead.urls { cx.do_in_browser("early", "", url, "", "") }
+    }
+}
+
+/// In [[View.before_click]]: the page will call [[Cx.want]] with this cache and address. Does nothing if
+/// the answer is here already and not too old.
+pub fn Ahead.want<T>(mut a: Ahead, c: Cache<T>, url: str) {
+    if c.places.lookup(url) is .Some(at) {
+        if !c.all[at].again || c.all[at].busy.value || c.all[at].tries.value.len() > 0 { return }
+    }
+    a.fetch(url)
+}
+
+/// In [[View.before_click]]: the page will call [[Cx.fetch]] with this address.
+pub fn Ahead.fetch(mut a: Ahead, url: str) { if !a.urls.contains(url) { a.urls.push(url.clone()) } }
+
+/// Is this the inside of an `OP_BROWSER` that fetches something early from the app's own server?
+fn is_early(b: [u8]) -> bool {
+    let c = DomCursor { at: 0 }
+    if dom_str(b, mut c) != "early" { return false }
+    let _ = dom_str(b, mut c)
+    let url = dom_str(b, mut c)
+    url.starts_with("/") && !url.starts_with("//")
+}

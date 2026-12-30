@@ -1,0 +1,69 @@
+namespace kept_server
+
+fn minute() -> platelix.Keep { platelix.Keep.seconds(60) }
+fn say(text: str) -> platelix.WebAnswer { platelix.WebAnswer.text(200, "text/plain", text) }
+fn count(path: str) -> platelix.Request { platelix.Request { tag: "", method: "GET", url: "service://COUNT$path", body: "", headers: [] } }
+
+/// Says a number that is never the same twice.
+fn counted(r: platelix.SharedRequest) -> platelix.WebAnswer {
+    if r.step.is_empty() { return platelix.WebAnswer.ask([count(r.address())], "got") }
+    platelix.WebAnswer.text(r.answers[0].status, "text/plain", "${r.per}${r.answers[0].text()}")
+}
+
+pub fn read() -> platelix.ServerFn<u64, str> { .Read("read") }
+pub fn wrong() -> platelix.ServerFn<u64, str> { .Change("wrong") }
+
+pub fn handle(req: platelix.WebRequest) -> platelix.WebAnswer {
+    if req.is_call() {
+        let c = req.calls(10_000)
+        c.keep(read(), minute()) { n, r => 
+            if n == 0 { return platelix.Outcome.refuse(platelix.Refusal.new("Not 0.")) }
+            if n == 1 { return platelix.Outcome.fail() }
+            if n == 2 { return platelix.Outcome.done(r.header("cookie")) }
+            platelix.Outcome.done("$n at ${r.now}")
+        }
+        c.keep(wrong(), minute()) { n, r => platelix.Outcome.done("never") }
+        return c.answer()
+    }
+    match req.path {
+        "/plain" => req.kept("plain", minute().about("numbers")) { r => counted(r) },
+        "/short" => req.kept("short", platelix.Keep.seconds(1).show_old(60)) { r => counted(r) },
+        "/status" => req.kept("status", minute()) { r => counted(r) },
+        "/two" => if req.header("cookie") == "who=ann" { req.kept("member", minute()) { r => say("for members") } } else { req.kept("guest", minute()) { r => say("for guests") } },
+        "/gate" => if req.header("cookie") == "who=ann" { req.kept("gate", minute()) { r => counted(r) } } else { platelix.WebAnswer.redirect(303, "/sign-in") },
+        "/dressed" => req.kept("dressed", minute()) { r => counted(r) }.header("set-cookie", "seen=${req.random}").header("x-who", req.header("cookie")),
+        "/language" => req.kept("language", minute()) { r =>
+            let l = r.header("Accept-Language")
+            let a = counted(r)
+            if r.step.is_empty() { a } else { a.header("x-language", l) }
+        },
+        "/asks" => req.kept("asks", minute()) { r =>
+            if r.step.is_empty() { return platelix.WebAnswer.ask([count("/${r.header("x-one")}")], "got") }
+            say(r.answers[0].text())
+        },
+        // Looks at the second header only for some values of the first.
+        "/deep" => req.kept("deep", minute()) { r => if r.header("x-one") == "a" { say("a ${r.header("x-two")}") } else { say("other") } },
+        "/cookie" => req.kept("cookie", minute()) { r => say("you are ${r.header("Cookie")}") },
+        "/late" => req.kept("late", minute()) { r =>
+            if r.step.is_empty() { return platelix.WebAnswer.ask([count("/late")], "got") }
+            say("you are ${r.header("cookie")}")
+        },
+        "/auth" => req.kept("auth", minute()) { r => say(r.header("authorization")) },
+        "/sets" => req.kept("sets", minute()) { r => say("in").header("Set-Cookie", "session=1") },
+        "/file" => req.kept("file", minute()) { r => platelix.WebAnswer.file() },
+        "/proxy" => req.kept("proxy", minute()) { r => platelix.WebAnswer.proxy("https://x.example/") },
+        "/parts" => req.kept("parts", minute()) { r => say("a").then("b", 10) },
+        "/more" => req.kept("more", minute()) { r => say("a") }.then("b", 10),
+        "/redirect" => req.kept("redirect", minute()) { r => platelix.WebAnswer.redirect(302, "/plain?${r.now}") },
+        "/loose" => req.kept("loose", minute().per(req.random)) { r => say(r.per) },
+        "/member" => req.kept("per", minute().per(req.header("x-group"))) { r => counted(r) },
+        "/mind" => if req.random < "8" { say("mine, ${req.header("cookie")}") } else { req.kept("mind", minute()) { r => say("everyone's") } },
+        "/trap" => req.kept("trap", minute()) { r =>
+            let none: Vec<u64> = []
+            say("${none[r.now]}")
+        },
+        "/change" => say("changed").changed(req.query),
+        "/big" => req.kept("big", minute()) { r => say("x".repeat(100_000)) },
+        _ => platelix.WebAnswer.file(),
+    }
+}

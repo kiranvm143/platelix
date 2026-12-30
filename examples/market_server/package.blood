@@ -1,0 +1,10 @@
+/// A market's server. Everyone sees the same prices, so it keeps the page and the answer.
+Package {
+    name: "market_server"
+    src: "."
+    entry: "market_server.root"
+    deps: [Dep { name: "platelix", caps: [] }, Dep { name: "market", caps: [], allow_ffi: true }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

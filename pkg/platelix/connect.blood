@@ -11,9 +11,10 @@ const OP_SAVE: u8 = 43      // key, "=" and the text, or "" to remove it
 const OP_COPY: u8 = 44      // tag, text
 const OP_SOCKET: u8 = 45    // tag, url
 const OP_SEND: u8 = 46      // tag, text
+const OP_FETCH_WITH: u8 = 47 // as OP_FETCH, and "name: value" lines
 
 fn connect_strings(op: u8) -> u64 {
-    if op == OP_READ { 1 } else if op == OP_HEADER { 3 } else if op == OP_BROWSER { 5 } else { 2 }
+    if op == OP_READ { 1 } else if op == OP_HEADER { 3 } else if op == OP_BROWSER || op == OP_FETCH_WITH { 5 } else { 2 }
 }
 
 fn Cx.browser(mut cx: Cx, op: u8, move all: Vec<str>) { cx.commands.push(.Browser { op: op, all: move all }) }
@@ -64,6 +65,25 @@ pub fn Cx.header_for(mut cx: Cx, origin: str, name: str, value: str) {
     assert origin == origin_of(origin) && origin == std.text.ascii_lower_str(origin)
     cx.browser(OP_HEADER, [origin.clone(), std.text.ascii_lower_str(name), value.clone()])
 }
+
+/// [[Cx.request]] with headers for this request alone. They come on top of those set with [[Cx.header]] and
+/// [[Cx.header_for]], and in place of one with the same name. A server that sends the request on to
+/// another site makes it fail, as with those.
+///
+/// `cx.request_with("save", "PUT", "/api/items/3", json, [("If-Match", version)])`
+pub fn Cx.request_with(mut cx: Cx, tag: str, method: str, url: str, body: str, headers: Vec<(str, str)>) {
+    let lines = [header_line(name, value) for (name, value) in headers]
+    cx.commands.push(.Fetch { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: std.text.join(lines, "\n") })
+}
+
+/// One line, and nothing in it can begin another.
+priv fn header_line(name: str, value: str) -> str {
+    assert name.len() > 0 && !name.contains(":") && !name.contains("\n") && !value.contains("\n") && !value.contains("\r")
+    "${std.text.ascii_lower_str(name)}: $value"
+}
+
+/// What [[Cx.request_with]] put in one text.
+fn header_lines(own: str) -> Vec<str> { if own.is_empty() { [] } else { own.split("\n") } }
 
 /// The `https://host` that an address begins with, or "" when it is on the page's own origin.
 fn origin_of(url: str) -> str {

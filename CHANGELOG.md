@@ -1,5 +1,43 @@
 # Release notes
 
+## 0.24.0
+
+Answers kept on the server, pages that are ready before the click, and a fuller component kit. Platelix is now on npm: `npm install -g platelix`.
+
+### Answers kept on the server
+
+**A server can keep an answer for everyone.** When many people ask for the same page or the same server function, it is made once and sent to all of them for as long as you say: `req.kept("front", platelix.Keep.seconds(60)) { r => ... }`, or `c.keep(...)` in place of `c.on(...)`. [Keeping an answer for everyone](docs/guide.md#keeping-an-answer-for-everyone) has the rest.
+
+- **Nothing is kept unless the code says so,** and nobody gets what belongs to another person. What makes the answer cannot see who is asking: the compiler refuses it, and reading or setting a cookie there is an error that says what to do.
+- It can send the old answer while a new one is made, keep one for each language, and drop what a change has made old, with `.changed("prices")`.
+- It works in Node, under `platelix dev` and in Cloudflare's own runtime. It has not run on Cloudflare itself.
+- `platelix.TestSite` is new: several people ask your server in a test, and you can let time go by.
+
+### Pages and requests
+
+- **The next page's data is there when it opens.** `v.before_click { s, soon => soon.want(s.items, "/api/items/3") }` on a link fetches what its page will need when the pointer rests on it, a finger comes down or the cursor arrives. The page takes that answer, so the server is asked once. Nothing is fetched for people who save data. [How it works](docs/guide.md#the-next-page-at-once).
+- **Headers for one request:** `cx.request_with("save", "PUT", url, json, [("If-Match", version)])`.
+- **Light or dark without a flash.** `cx.choose_theme("dark")` changes the colours and remembers it, and `platelix build` adds a short script that sets it before the page is drawn, also for `v.theme_button`. [Light or dark](docs/guide.md#light-or-dark).
+- For tests: `p.point_at("Tea")` and `p.early()`. New example: `teas`.
+
+### Component kit
+
+**More than twenty new parts in the component kit**, by category in [the guide](docs/guide.md#ready-made-components), and `examples/gallery` shows each one with its code.
+
+- **Fields:** checkbox, switch, segments, slider, number, chips and files to drop.
+- **Over the page:** a drawer from the side, a question before something that cannot be undone, tooltips, and lines where opening one closes the others.
+- **Finding the way:** pages of a list, steps, a path, and a list of pages beside the page.
+- **Telling and showing:** progress, spinner, skeleton, alerts, badges, empty states, cards, avatars, facts and slides.
+- In tests, a switch is found and pressed like a checkbox.
+
+### When you upgrade
+
+- A test that writes out a whole `platelix.WebRequest { ... }` no longer compiles. Use `platelix.TestSite` in its place.
+- `platelix upgrade` brings the new `public/kit.css`, which is 2.6 KB larger with gzip. All new classes begin with `kit-`. Radio buttons look tidier in new projects; to have that too, copy the rules for `fieldset` and `legend` from `css/start.css`.
+- An app grows by about 0.6 KB with gzip.
+
+Tested in Chromium. The new parts have not been tried in Firefox, in Safari or on a real phone.
+
 ## 0.23.2
 
 **Better in Safari and on phones.** Tried in WebKit, the engine of Safari, on Linux. Safari itself and real phones still wait to be tried.

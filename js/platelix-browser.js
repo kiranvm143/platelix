@@ -1,6 +1,6 @@
 // Pointers, sizes, sharing and trusted HTML: what only some apps need. `platelix.js` loads this
 // file the first time an app uses any of it. The names are those in pkg/platelix/browser.blood.
-export function open({ at, root, send, reply, choose, refused, under, based }) {
+export function open({ at, root, send, reply, choose, refused, under, based, carried, ahead, SOON, whole: rest }) {
   const html = document.documentElement;
   const media = (q) => matchMedia(q);
   const still = media("(prefers-reduced-motion: reduce)");
@@ -172,6 +172,16 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
       eye.observe(n);
       new MutationObserver(() => { eye.unobserve(n); eye.observe(n); }).observe(n, { attributeFilter: ["data-near"] });
     },
+    // A press may be near. While the second part of the app is on its way, asking the app would make
+    // everything wait for it.
+    "+soon"(n, tell) {
+      let timer;
+      const now = async () => { clearTimeout(timer); if (!navigator.connection?.saveData) { await rest(); tell(""); } };
+      n.addEventListener("pointerenter", (e) => { if (e.pointerType !== "touch") timer = setTimeout(now, 65); });
+      n.addEventListener("pointerleave", () => clearTimeout(timer));
+      n.addEventListener("pointerdown", now, { passive: true });
+      n.addEventListener("focusin", now);
+    },
     "+size"(n, tell, live) {
       const ruler = new ResizeObserver(() => { if (live()) tell(place(n)); else ruler.disconnect(); });
       ruler.observe(n);
@@ -252,9 +262,16 @@ export function open({ at, root, send, reply, choose, refused, under, based }) {
 
   const find = (id) => { const n = document.getElementById(id); return n && root.contains(n) ? n : null; };
   const does = {
-    scroll(tag, id) { (id ? find(id) : html)?.scrollIntoView({ behavior: still.matches ? "auto" : "smooth" }); },
+    scroll(tag, id, near) { (id ? find(id) : html)?.scrollIntoView({ behavior: still.matches ? "auto" : "smooth", ...(near && { block: "nearest", inline: "start" }) }); },
     // Only what a style sheet reads.
     mark(tag, name, value) { if (/^data-[a-z0-9-]+$/.test(name)) html.setAttribute(name, value); else console.warn("Platelix: cx.mark_page takes a name that begins with data-"); },
+    theme(tag, to) { if (to) html.dataset.theme = to; else delete html.dataset.theme; html.style.colorScheme = to; },
+    early(tag, url) {
+      for (const [old, it] of ahead) if (Date.now() - it.at > SOON) ahead.delete(old);
+      if (ahead.has(url)) return;
+      const extra = carried(url);
+      ahead.set(url, { at: Date.now(), asked: JSON.stringify(extra), res: fetch(under(url), { priority: "low", ...extra }).catch(() => {}) });
+    },
     select(tag, id) { const n = find(id); n?.focus(); n?.select?.(); },
     measure(tag, id) { const n = find(id); reply(tag, n ? place(n) : "", n ? 200 : 0); },
     fullscreen: (tag, id) => attempt(tag, () => (id ? find(id).requestFullscreen() : document.exitFullscreen())),

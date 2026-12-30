@@ -308,8 +308,8 @@ priv fn Visit.settle<S: std.Storable>(mut x: Visit<S>) {
                     let (path, query) = split_address(x.start.address)
                     x.run(hook, "$path\n$query", 0)
                 }
-                .Fetch { tag, method, url, body } => {
-                    if method != "GET" { x.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: [] }) }
+                .Fetch { tag, method, url, body, headers } => {
+                    if method != "GET" { x.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: header_lines(headers) }) }
                 }
                 .Go { path, .. } => {
                     let to = in_ascii(path)

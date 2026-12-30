@@ -14,7 +14,7 @@ import { allowed, headers, placed, settle, sizes } from "./host.mjs";
 import { installable, keeper, wanted as wantsOffline } from "./offline.mjs";
 import { PLAYER, buildInstrument, instrumentOf } from "./instrument.mjs";
 import { needed, shorter, split } from "./parts.mjs";
-import { hasSite, runSite, siteFiles } from "./site.mjs";
+import { chooses, dusk, hasSite, runSite, siteFiles } from "./site.mjs";
 import { beside, styles } from "./styles.mjs";
 import { makeWords } from "./words.mjs";
 
@@ -117,7 +117,7 @@ export async function findings(root) {
   const vendor = join(root, "vendor", "platelix"), from = existsSync(vendor) ? vendor : join(home, "pkg", "platelix");
   const framework = await Promise.all((await readdir(from)).filter((f) => f.endsWith(".blood") && !f.endsWith("_tests.blood")).map((f) => readFile(join(from, f), "utf8")));
   const own = files.filter((f) => !/^\s*namespace platelix\b/m.test(f.text));
-  return [...worded, ...mixed(root), ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...photos(root, own.filter((f) => !f.path.endsWith("_tests.blood")), shown), ...links(root, own.filter((f) => !f.path.endsWith("_tests.blood")), (to) => existsSync(join(root, "public", to))), ...styles(root, { bloods: own, sheets, pages, framework })];
+  return [...worded, ...mixed(root), ...keptTwice(root, own), ...(types.ok ? [] : parse(types.out)), ...shape, ...lost, ...photos(root, own.filter((f) => !f.path.endsWith("_tests.blood")), shown), ...links(root, own.filter((f) => !f.path.endsWith("_tests.blood")), (to) => existsSync(join(root, "public", to))), ...styles(root, { bloods: own, sheets, pages, framework })];
 }
 
 /** Blood's report, one finding for each error. What cannot be read is passed on whole. */
@@ -141,6 +141,7 @@ function parse(text) {
 
 /** What to do about errors that Platelix apps meet often, where Blood's own hint is about something else. */
 function advice(code, message, source) {
+  if (code === "closure" && /\.(kept|keep)\(/.test(source)) return "What is kept goes to everyone, so it cannot use anything from around it. Use the r that it is given, and give what the answer depends on, such as a language, to Keep.per.";
   if (code === "closure" && /captures nothing/.test(message)) return "The closure gives away something it captured. Pass a clone: cx.set(mut s.x, value.clone()).";
   if ((code === "live_view" || code === "call_aliases") && /\bmut r\b/.test(source)) return "r is used twice in one call. Put the inner read in a let first: let id = r.get(s.id), then f(mut r, id).";
   if (code === "call_aliases" || code === "live_view") return "The same thing is changed and read in one call. Put the read in a let on the line before.";
@@ -188,6 +189,18 @@ function mixed(root) {
   }
   const way = seen.get(server.name);
   return way ? [{ code: "platelix_server_in_app", file: `${way.at(-1).dir}/package.blood`, line: 1, message: `the app is built with "${server.name}", so the server's code would go to every visitor.`, fix: `Take ${server.name} out of deps. What both sides need, such as the types, goes in a package of its own.` }] : [];
+}
+
+/** Two kept answers of one name could be taken for each other, and one of them may be for few. */
+function keptTwice(root, own) {
+  const seen = new Map(), found = [];
+  for (const { path, text } of own) if (!path.endsWith("_tests.blood")) for (const m of text.matchAll(/^(?!\s*\/\/).*?\.(?:kept\(\s*("(?:[^"\\]|\\.)*"|[^,)]*)|keep\(\s*(\w+(?:\.\w+)?\(\)))\s*,/gm)) {
+    const line = text.slice(0, m.index + m[0].length).split("\n").length, name = m[1] ?? m[2], at = { file: shown(root, path), line };
+    if (m[1] && !/^"[^$]*"$/.test(name)) found.push({ code: "platelix_kept_name", ...at, message: `the name of a kept answer is put together while it runs: ${name}.`, fix: "Write the name as a text in quotes, and give what it depends on to Keep.per." });
+    else if (seen.has(name)) found.push({ code: "platelix_kept_twice", ...at, message: `${name} is kept in two places, also in ${seen.get(name)}. Someone could be sent the answer that was made for others.`, fix: m[1] ? "Give each req.kept a name of its own." : "Keep it in one place, and check before that who may ask." });
+    else seen.set(name, `${at.file}, line ${line}`);
+  }
+  return found;
 }
 
 /** Other sites that the app asks something of, which the policy in `_headers` would stop. */
@@ -276,7 +289,8 @@ export async function pages(root, entry, holds, base = "") {
   const site = await runSite(root, space, blood);
   if (site.error) throw new Stop(site.error);
   const taken = (path, folder) => existsSync(join(holds, path)) && !(folder && statSync(join(holds, path)).isDirectory());
-  try { return siteFiles(site, await readFile(join(root, "public", "index.html"), "utf8"), taken, base); } catch (e) { throw new Stop(e.message); }
+  const page = await readFile(join(root, "public", "index.html"), "utf8");
+  try { return siteFiles(site, chooses(texts) ? dusk(page) : page, taken, base); } catch (e) { throw new Stop(e.message); }
 }
 
 /**
@@ -307,6 +321,8 @@ export async function build(root, log = () => {}, { base = "", hashed = true, mo
     const mute = await buildInstrument(root, join(next, "sound.wasm"), compile, true);
     if (mute) throw new Stop(mute);
   }
+  const front = join(next, "index.html");
+  if (chooses(await Promise.all((await sources(join(root, "app"))).map((f) => readFile(f, "utf8"))))) await writeFile(front, dusk(await readFile(front, "utf8")));
   const site = await pages(root, entry, next, base);
   for (const [name, text] of site?.files ?? []) {
     await mkdir(dirname(join(next, name)), { recursive: true });

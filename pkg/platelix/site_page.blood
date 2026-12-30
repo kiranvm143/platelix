@@ -1,0 +1,151 @@
+namespace platelix
+
+// A server's handler in a test, asked by several people, with what it keeps between them.
+
+/// A site in a test. `handle` is the server's own handler.
+///
+/// `let site = platelix.TestSite.open(shop_server.handle)`
+/// `let first = site.get("/prices", "session=ann") { ask => store.reply(ask) }`
+/// `assert first.status == 200 && site.made() == 1`
+pub struct TestSite {
+    priv handle: fn(WebRequest) -> WebAnswer
+    priv kept: Vec<TestKept>
+    priv made: u64
+    priv asked: u64
+    priv now: u64
+}
+
+struct TestKept { name: str, per: str, address: str, reads: Vec<(str, str)>, about: Vec<str>, since: u64, seconds: u64, old: u64, answer: WebAnswer }
+
+/// Begin with a server that has kept nothing yet.
+pub fn TestSite.open(handle: fn(WebRequest) -> WebAnswer) -> TestSite { TestSite { handle: handle, kept: [], made: 0, asked: 0, now: 1_800_000_000_000 } }
+
+/// How many times an answer was made that is to be kept.
+pub fn TestSite.made(t: TestSite) -> u64 { t.made }
+
+/// Let time go by.
+pub fn TestSite.pass(mut t: TestSite, seconds: u64) { t.now += seconds * 1000 }
+
+/// Ask for a page, as someone whose browser sends `cookie`, or "". `others` stands in for the
+/// servers that the handler asks. An answer that cannot be kept has status 500 and says why.
+pub fn TestSite.get(mut t: TestSite, url: str, cookie: str, others: (Request) -> WebReply) -> WebReply {
+    t.get_with(url, [("cookie", cookie.clone())], others)
+}
+
+/// The same with other headers, such as `[("accept-language", "mr")]`.
+pub fn TestSite.get_with(mut t: TestSite, url: str, headers: Vec<(str, str)>, others: (Request) -> WebReply) -> WebReply {
+    t.ask(headers, Request { tag: "", method: "GET", url: url.clone(), body: "", headers: [] }, others)
+}
+
+/// Call a server function as the page of someone would.
+pub fn TestSite.call<Q: std.Json, A: std.Json>(mut t: TestSite, f: ServerFn<Q, A>, q: Q, cookie: str, others: (Request) -> WebReply) -> Called<A> {
+    let change = f is .Change(_)
+    let got = t.ask([("cookie", cookie.clone())], Request { tag: "", method: if change { "POST" } else { "GET" }, url: f.at(q), body: if change { f.body(q) } else { "" }, headers: [] }, others)
+    if got.status >= 200 && got.status < 300 { if (try std.json.decode<A>(got.text())) is .Ok(a) { return .Done(move a) } }
+    if got.status == REFUSED { if (try std.json.decode<Refusal>(got.text())) is .Ok(no) { return .Refused(move no) } }
+    .Failed
+}
+
+fn TestSite.ask(mut t: TestSite, headers: Vec<(str, str)>, ask: Request, others: (Request) -> WebReply) -> WebReply {
+    t.asked += 1
+    let r = web_call_of(test_request(headers, t.now, t.asked), ask)
+    let handle = t.handle
+    let a = test_turns(mut r, { x => handle(x).clone_whole() }, others)
+    for what in a.changed {
+        let left: Vec<TestKept> = []
+        let all = std.mem.take(mut t.kept)
+        for k in move all { if k.name != what && !k.about.any({ x => x == what }) { left.push(move k) } }
+        t.kept = move left
+    }
+    if a.kind != 'k' { return test_reply(a) }
+    let one = a.kept[0]
+    let address = "${r.header("host")} ${r.address()}"
+    let found: Option<WebAnswer> = .None
+    for k in t.kept {
+        if k.name != one.name || k.per != one.how.per || k.address != address || t.now >= k.since + (k.seconds + k.old) * 1000 { continue }
+        if !k.reads.any({ x => r.header(x.0) != x.1 }) { found = .Some(k.answer.clone_plain()) }
+        if found.is_some() && t.now < k.since + k.seconds * 1000 { return test_reply(test_dressed(a, k.answer)) }
+    }
+    let (made, reads) = test_make(mut r, a, { x => handle(x).clone_whole() }, others)
+    t.made += 1
+    if made.status >= 200 && made.status < 300 {
+        let left: Vec<TestKept> = []
+        let all = std.mem.take(mut t.kept)
+        for k in move all { if k.name != one.name || k.per != one.how.per || k.address != address || k.reads.any({ x => r.header(x.0) != x.1 }) { left.push(move k) } }
+        left.push(TestKept {
+            name: one.name.clone(), per: one.how.per.clone(), address: address.clone(), reads: [(n.clone(), r.header(n)) for n in reads], about: [x.clone() for x in one.how.about],
+            since: t.now, seconds: one.how.seconds.to_u64(), old: one.how.old.to_u64(), answer: made.clone_plain(),
+        })
+        t.kept = move left
+    }
+    // The old one goes out, and the new one is for the next.
+    match found { .Some(old) => test_reply(test_dressed(a, old)), .None => test_reply(test_dressed(a, made)) }
+}
+
+fn test_request(headers: Vec<(str, str)>, now: u64, turn: u64) -> WebRequest {
+    let all: Vec<(str, str)> = [("host", "test"), ("origin", "http://test"), ("sec-fetch-site", "same-origin"), ("content-type", "application/json")]
+    for (n, v) in headers { all.push((std.text.ascii_lower_str(n), v.clone())) }
+    WebRequest { method: "", path: "", query: "", headers: move all, body: std.bytes.Bytes.new(), settings: [], now: now, random: "random$turn", step: "", answers: [], turn: .None }
+}
+
+/// Have `handle` ask others until it has something to say.
+fn test_turns(mut r: WebRequest, handle: (WebRequest) -> WebAnswer, others: (Request) -> WebReply) -> WebAnswer {
+    for _ in 0..20 {
+        let a = handle(r)
+        if a.kind != 'q' { return a }
+        let got: Vec<WebReply> = []
+        for one in a.asks { got.push(others(one)) }
+        r.answers = move got
+        r.step = a.step.clone()
+    }
+    call_closed(500)
+}
+
+/// Make what `a` asks for, with the headers that were looked at.
+fn test_make(mut r: WebRequest, a: WebAnswer, handle: (WebRequest) -> WebAnswer, others: (Request) -> WebReply) -> (WebAnswer, Vec<str>) {
+    let reads: Vec<str> = []
+    let one = a.kept[0]
+    if one.wrong.len() > 0 { return (WebAnswer.text(500, "text/plain", one.wrong), move reads) }
+    r.turn = .Some(KeptTurn { name: one.name.clone(), per: one.how.per.clone(), step: "", answers: [] })
+    for _ in 0..20 {
+        let next = handle(r)
+        if next.kept.is_empty() { return (WebAnswer.text(500, "text/plain", "the handler no longer asks for \"${one.name}\" when it is to make it"), move reads) }
+        let now = next.kept[0]
+        if now.wrong.len() > 0 { return (WebAnswer.text(500, "text/plain", now.wrong), move reads) }
+        if now.made.is_empty() { return (WebAnswer.text(500, "text/plain", "the handler asks for another kept answer each time"), move reads) }
+        for x in now.reads { if !reads.any({ y => y == x }) { reads.push(x.clone()) } }
+        if now.made[0].kind != 'q' { return (now.made[0].clone_plain(), move reads) }
+        let got: Vec<WebReply> = []
+        for ask in now.made[0].asks { got.push(others(ask)) }
+        r.turn = .Some(KeptTurn { name: one.name.clone(), per: one.how.per.clone(), step: now.made[0].step.clone(), answers: move got })
+    }
+    (call_closed(500), move reads)
+}
+
+/// What was kept, with what the handler added for this person.
+fn test_dressed(a: WebAnswer, made: WebAnswer) -> WebAnswer {
+    let out = made.clone_plain()
+    if a.status != 0 { out.status = a.status }
+    for (n, v) in a.headers { out.headers.push((n.clone(), v.clone())) }
+    out
+}
+
+fn WebAnswer.clone_plain(a: WebAnswer) -> WebAnswer {
+    let out = web_answer(a.kind, a.status, "")
+    out.headers = [(n.clone(), v.clone()) for (n, v) in a.headers]
+    out.body = a.body.clone()
+    out
+}
+
+/// The same, also when it is a question. What comes out of a stored handler may not outlive its request.
+fn WebAnswer.clone_whole(a: WebAnswer) -> WebAnswer {
+    let out = a.clone_plain()
+    out.step = a.step.clone()
+    out.wait = a.wait
+    out.changed = [x.clone() for x in a.changed]
+    out.asks = [Request { tag: r.tag.clone(), method: r.method.clone(), url: r.url.clone(), body: r.body.clone(), headers: [h.clone() for h in r.headers] } for r in a.asks]
+    out.kept = [KeptAnswer { name: k.name.clone(), how: k.how.clone_keep(), made: [m.clone_whole() for m in k.made], reads: [x.clone() for x in k.reads], wrong: k.wrong.clone() } for k in a.kept]
+    out
+}
+
+fn test_reply(a: WebAnswer) -> WebReply { WebReply { status: a.status, headers: [(n.clone(), v.clone()) for (n, v) in a.headers], body: a.body.clone() } }

@@ -1,5 +1,6 @@
 // Islands on plain pages, in real Chromium: what loads and when, presses that come too early, what
 // they send each other, and one that fails. Run after scripts/build.sh.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -9,11 +10,13 @@ import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { dev } from "../cli/dev.mjs";
+import { THEME } from "../cli/site.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const at = (p) => fileURLToPath(new URL("../" + p, import.meta.url));
 const cli = at("cli/platelix.mjs"), base = mkdtempSync(join(tmpdir(), "platelix-islands-"));
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
-const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'";
+// The hash is for light or dark, as the build writes it in _headers.
+const POLICY = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-${createHash("sha256").update(THEME.slice(8, -9)).digest("base64")}'; object-src 'none'; base-uri 'none'`;
 let browser, server, running;
 try {
   const run = (cwd, ...args) => { try { return execFileSync(process.execPath, [cli, ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { return e.stdout + e.stderr; } };
@@ -22,8 +25,8 @@ try {
   for (const f of ["islands.blood", "islands_tests.blood", "exports.blood", "islands.css"]) cpSync(at(`examples/islands/${f}`), join(root, "app", f));
   assert.match(run(root, "build", "--plain-names"), /^2 pages as HTML\n[^]*\nWrote dist\/\n$/);
   const read = (f) => readFileSync(join(dist, f), "utf8");
-  assert.doesNotMatch(read("about/index.html"), /<script/i);
-  assert.equal(read("index.html").match(/<script/g).length, 2);
+  assert.doesNotMatch(read("about/index.html").replace(THEME, ""), /<script/i, "nothing but light or dark, as chosen on the front page");
+  assert.equal(read("index.html").replace(THEME, "").match(/<script/g).length, 2);
   assert.ok(existsSync(join(dist, "platelix-islands.js")) && existsSync(join(dist, "platelix-plain.js")) && !existsSync(join(dist, "platelix-draw.js")));
 
   let asked = [], refuse = "", gate = null;

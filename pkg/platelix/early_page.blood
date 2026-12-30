@@ -1,0 +1,21 @@
+namespace platelix
+
+// The [[Page]] driver's side of `early.blood`.
+
+/// The person is about to press what is called `name`, or whose text begins with it, for [[View.before_click]].
+/// [[Page.early]] says what is fetched then.
+pub fn Page.point_at<S: std.Storable>(mut p: Page<S>, name: str) needs { std.test.Asserts } {
+    let .Some(at) = p.hearer(name, "+soon", "v.before_click") else { return }
+    p.fire(at, "+soon", "")
+    p.settle()
+}
+
+/// The addresses fetched before a click that no page has asked for yet. When one does, the address goes
+/// from here to [[Page.waiting]], for [[Page.answer]] as always: it is one request.
+pub fn Page.early<S: std.Storable>(p: Page<S>) -> Vec<str> { p.links.more.early.clone() }
+
+/// A request that has been made early is made no more. One that changes something ends them all.
+fn Page.early_used<S: std.Storable>(mut p: Page<S>, method: str, url: str) {
+    let left = p.links.more.early.filter { x => method == "GET" && x != url }
+    p.links.more.early = move left
+}

@@ -1,0 +1,10 @@
+/// Every part of the component kit by category, with its states and the code for it.
+Package {
+    name: "gallery"
+    src: "."
+    entry: "gallery.root"
+    deps: [Dep { name: "platelix", caps: [] }]
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["platelix_*"] }
+}

@@ -17,7 +17,7 @@ fn call_desk(r: WebRequest) -> WebAnswer {
 fn call_req(method: str, path: str, query: str, body: str, headers: Vec<(str, str)>) -> WebRequest {
     let b = std.bytes.Bytes.new()
     b.push_str(body)
-    WebRequest { method: method.clone(), path: path.clone(), query: query.clone(), headers: headers.clone(), body: move b, settings: [], now: 0, random: "", step: "", answers: [] }
+    WebRequest { method: method.clone(), path: path.clone(), query: query.clone(), headers: headers.clone(), body: move b, settings: [], now: 0, random: "", step: "", answers: [], turn: .None }
 }
 
 fn call_try(method: str, path: str, query: str, body: str, headers: Vec<(str, str)>) -> str {

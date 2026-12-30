@@ -469,7 +469,8 @@ fn is_inline(tag: str) -> bool {
 
 fn Dom.role(d: Dom, at: u32) -> str {
     if !d.is_element(at) { return "" }
-    if d.get(at, "role") is .Some(r) { return r }
+    // A switch is a checkbox with other looks, and is used as one.
+    if d.get(at, "role") is .Some(r) && r != "switch" { return r }
     let tag = d.nodes[at.to_u64()].text
     if tag == "input" {
         let kind = d.get(at, "type") ?? "text"
@@ -485,7 +486,7 @@ fn Dom.role(d: Dom, at: u32) -> str {
         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "heading",
         "li" => "listitem",
         "dialog" => "dialog",
-        _ => "",
+        _ => d.get(at, "role") ?? "",
     }
 }
 
@@ -881,13 +882,14 @@ fn Page.settle<S: std.Storable>(mut p: Page<S>) {
 
 priv fn Page.grant<S: std.Storable>(mut p: Page<S>, a: DomAsk) {
     match a {
-        .Fetch { tag, method, url, body } => {
+        .Fetch { tag, method, url, body, headers } => {
             p.forget(tag)
             if p.links.net.away {
                 p.reply(tag, "", 0)
                 return
             }
-            p.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: p.links.headers_to(url) })
+            p.early_used(method, url)
+            p.asked.push(Request { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: p.links.headers_to(url, headers) })
         }
         .Upload { file, tag, url, field } => {
             p.forget(tag)

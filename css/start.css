@@ -12,7 +12,7 @@
   --edge: light-dark(#8a7e7f, #8f8385);
   --round: 10px;
   /* The ready-made components follow. */
-  --kit-accent: var(--accent); --kit-on-accent: var(--on-accent); --kit-line: var(--edge); --kit-radius: var(--round);
+  --kit-accent: var(--accent); --kit-on-accent: var(--on-accent); --kit-line: var(--edge); --kit-radius: var(--round); --kit-surface: var(--surface);
 }
 
 @layer base {
@@ -50,7 +50,9 @@
 
   form { display: grid; gap: 1rem; margin: 0 0 2rem; }
   form > button { justify-self: start; }
-  label { font-weight: 600; }
+  label, legend { font-weight: 600; }
+  fieldset { display: flex; flex-wrap: wrap; gap: 0 1.25rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+  legend { padding: 0; }
   .field, label:has(> input:not([type=checkbox], [type=radio]), > select, > textarea) { display: grid; gap: .35rem; }
   label > input, label > select, label > textarea { font-weight: 400; }
   label:has(> input:is([type=checkbox], [type=radio])) { display: inline-flex; gap: .6rem; align-items: center; min-height: 2.75rem; font-weight: 400; cursor: pointer; }

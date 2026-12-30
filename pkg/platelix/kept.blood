@@ -1,0 +1,192 @@
+namespace platelix
+
+// Answers that a server keeps for a while, so that many people who ask for the same get it from
+// memory. Nothing is kept unless the code says so, where the page or function is answered.
+//
+// What must never happen is that one person gets what was made for another. So what makes a kept
+// answer is a `fn`, which the compiler does not let capture anything, and it is given a
+// [[SharedRequest]] in place of the request: that has no cookie to read, and it notes every header
+// that is read, as each becomes part of what the answer is kept under. The handler around it runs
+// for every request, so whom it turns away stays turned away.
+
+/// How long an answer is good, and what else it depends on.
+pub struct Keep { priv seconds: u32, priv old: u32, priv per: str, priv about: Vec<str> }
+
+/// Good for so many seconds.
+pub fn Keep.seconds(n: u32) -> Keep { Keep { seconds: n, old: 0, per: "", about: [] } }
+
+/// For `n` more seconds, send the old answer at once while a new one is made. People do not wait,
+/// and see something that is at most that much older.
+pub fn Keep.show_old(move k: Keep, n: u32) -> Keep {
+    k.old = n
+    k
+}
+
+/// Keep one answer for each text, such as a language, and pass the text on as [[SharedRequest.per]].
+/// It may come from anywhere, also from a cookie. Not for who is asking: that would keep an answer
+/// for each person, and one mistake in the text would show it to another.
+pub fn Keep.per(move k: Keep, what: str) -> Keep {
+    k.per = what.clone()
+    k
+}
+
+/// What it shows, so that [[Outcome.changed]] and [[WebAnswer.changed]] can drop it. More than one
+/// is fine. Its own name always counts.
+pub fn Keep.about(move k: Keep, what: str) -> Keep {
+    k.about.push(what.clone())
+    k
+}
+
+/// What a kept answer may be made from. There is no cookie here, nor who is asking.
+pub struct SharedRequest {
+    /// Without the query, as it was sent.
+    pub path: str
+    /// Without its "?". All of it is part of what the answer is kept under.
+    pub query: str
+    /// The text given to [[Keep.per]], or "".
+    pub per: str
+    /// Milliseconds since 1970, when the answer was made.
+    pub now: u64
+    /// As in a [[WebRequest]], for [[WebAnswer.ask]] in here.
+    pub step: str
+    pub answers: Vec<WebReply>
+    priv headers: Vec<(str, str)>
+    priv settings: Vec<(str, str)>
+    priv reads: Vec<str>
+    priv wrong: str
+}
+
+/// What `kept` asks for: is there one, and if not, this is it.
+struct KeptAnswer {
+    name: str
+    how: Keep
+    /// None, or the answer.
+    made: Vec<WebAnswer>
+    /// The headers that it has looked at.
+    reads: Vec<str>
+    /// Why it cannot be kept, or "".
+    wrong: str
+}
+
+/// What the server sends along when an answer is to be made and not only looked for.
+struct KeptTurn { name: str, per: str, step: str, answers: Vec<WebReply> }
+
+/// The path with its query, for [[start_data]].
+pub fn SharedRequest.address(r: SharedRequest) -> str { if r.query.is_empty() { r.path.clone() } else { "${r.path}?${r.query}" } }
+
+/// A setting, or "". It is the same for everyone.
+pub fn SharedRequest.setting(r: SharedRequest, name: str) -> str { first_of(r.settings, name) }
+
+/// The first header called `name`, or "". One answer is kept for each value it has. For one with
+/// very many values, such as `accept-language`, choose first and use [[Keep.per]]. A header that
+/// says who is asking cannot be read here: the answer is then not sent, and the log says why.
+pub fn SharedRequest.header(mut r: SharedRequest, name: str) -> str {
+    let small = std.text.ascii_lower_str(name)
+    if kept_private(small) {
+        if r.wrong.is_empty() { r.wrong = "it read \"$small\", which says who is asking, so one person could be sent what belongs to another. Read it before, outside of what is kept: answer that person without keeping, or give only what it decides, such as a language, to Keep.per" }
+        return ""
+    }
+    if !r.reads.any({ x => x == small }) { r.reads.push(small.clone()) }
+    first_of(r.headers, small)
+}
+
+fn kept_private(name: str) -> bool {
+    match name { "cookie" | "authorization" | "proxy-authorization" => true, _ => name.starts_with("cf-access-") || name.contains("token") || name.contains("session") || name.contains("-jwt") }
+}
+
+/// An answer that is kept and sent to everyone who asks for the same: the same path, query and host.
+/// `name` tells it from the others and must stand in only one place.
+///
+/// `req.kept("prices", platelix.Keep.seconds(60)) { r => platelix.WebAnswer.page(...) }`
+///
+/// `run` is called only when there is none. It cannot use anything from around it, as the answer is
+/// for everyone; the compiler refuses that. What stands around the call runs for every request, so
+/// check there who may see it. A header added to what this gives back goes to this person only.
+///
+/// Only an answer with a status from 200 to 299 is kept. One that sets a cookie is refused, and so
+/// is one for anything but GET.
+pub fn WebRequest.kept(r: WebRequest, name: str, k: Keep, run: fn(mut SharedRequest) -> WebAnswer) -> WebAnswer {
+    let a = kept_ask(name, k)
+    if r.method != "GET" && r.method != "HEAD" { return (move a).kept_wrong("the request is a ${r.method}, and only what is asked for with GET can be kept") }
+    let .Some(shared) = r.kept_turn(name, k) else { return a }
+    let made = run(mut shared)
+    (move a).kept_made(shared, move made)
+}
+
+/// The question whether there is such an answer.
+fn kept_ask(name: str, k: Keep) -> WebAnswer {
+    let a = web_answer('k', 0, "")
+    a.kept = [KeptAnswer { name: name.clone(), how: k.clone_keep(), made: [], reads: [], wrong: "" }]
+    if name.is_empty() { (move a).kept_wrong("it has no name") } else { move a }
+}
+
+fn Keep.clone_keep(k: Keep) -> Keep { Keep { seconds: k.seconds, old: k.old, per: k.per.clone(), about: [t.clone() for t in k.about] } }
+
+/// What to make it from, if there is none and this request is to make it. If the handler now asks
+/// for another one than before, the server compares the names and does not take it.
+fn WebRequest.kept_turn(r: WebRequest, name: str, k: Keep) -> Option<SharedRequest> {
+    let .Some(turn) = r.turn else { return .None }
+    if turn.name != name || turn.per != k.per { return .None }
+    .Some(SharedRequest {
+        path: r.path.clone(), query: r.query.clone(), per: k.per.clone(), now: r.now, step: turn.step.clone(), answers: [w.clone_reply() for w in turn.answers],
+        headers: [(n.clone(), v.clone()) for (n, v) in r.headers], settings: [(n.clone(), v.clone()) for (n, v) in r.settings], reads: [], wrong: "",
+    })
+}
+
+/// Put what was made in `a`, unless not everyone may have it.
+fn WebAnswer.kept_made(move a: WebAnswer, shared: SharedRequest, move made: WebAnswer) -> WebAnswer {
+    if shared.wrong.len() > 0 { return (move a).kept_wrong(shared.wrong) }
+    if made.headers.any({ h => h.0 == "set-cookie" }) { return (move a).kept_wrong("it sets a cookie, which everyone would get. Add the header to what \"kept\" gives back, and it goes to this person only") }
+    if made.kind != 'a' && made.kind != 'q' { return (move a).kept_wrong("only a whole answer can be kept, and not a file, a proxy, one that is sent in parts, or another kept one") }
+    if made.changed.len() > 0 { return (move a).kept_wrong("it says that something has changed, and it would do so only the first time") }
+    a.kept[0].reads = [x.clone() for x in shared.reads]
+    a.kept[0].made.push(move made)
+    a
+}
+
+fn WebReply.clone_reply(w: WebReply) -> WebReply { WebReply { status: w.status, headers: [(n.clone(), v.clone()) for (n, v) in w.headers], body: w.body.clone() } }
+
+fn WebAnswer.kept_wrong(move a: WebAnswer, why: str) -> WebAnswer {
+    if a.kept[0].wrong.is_empty() { a.kept[0].wrong = "the answer \"${a.kept[0].name}\" cannot be kept: $why." }
+    a
+}
+
+/// What was shown from `what` is old now: drop the kept answers of that name, or that say so with
+/// [[Keep.about]]. The next one who asks gets a new one. It reaches only this server's own memory;
+/// with several servers each other one goes on until its time is over.
+pub fn WebAnswer.changed(move a: WebAnswer, what: str) -> WebAnswer {
+    a.changed.push(what.clone())
+    a
+}
+
+/// As [[WebAnswer.changed]], for a function that has changed something:
+/// `platelix.Outcome.done(price).changed("prices")`.
+pub fn Outcome.changed<A>(move o: Outcome<A>, what: str) -> Outcome<A> { Outcome<A> { web: (move o.web).changed(what) } }
+
+/// Offer `f` as [[Calls.on]] does, and keep what it answers, under the function's own name:
+///
+/// `c.keep(shop_api.prices(), platelix.Keep.seconds(60)) { given, r => ... }`
+///
+/// `run` cannot use anything from around it, so it does not know who is asking: check before this
+/// who may call it. Everyone who gives the same gets the same. Only for a `Read`.
+pub fn Calls.keep<Q: std.Json, A>(mut c: Calls, f: ServerFn<Q, A>, k: Keep, run: fn(Q, mut SharedRequest) -> Outcome<A>) {
+    if c.wrong != 0 || c.web.is_some() || c.name != f.name() { return }
+    if f is .Change(_) {
+        c.web = .Some(kept_ask(f.name(), k).kept_wrong("it is a Change, which has to run each time. Use c.on"))
+        return
+    }
+    if c.method != "GET" { return }
+    match try std.json.decode<Q>(c.given) {
+        .Ok(q) => {
+            let a = kept_ask(f.name(), k)
+            let shared: Option<SharedRequest> = match c.req { .Some(r) => r.kept_turn(f.name(), k), .None => .None }
+            let .Some(now) = shared else {
+                c.web = .Some(move a)
+                return
+            }
+            let done = run(q, mut now)
+            c.web = .Some((move a).kept_made(now, move done.web))
+        }
+        .Err(_) => { c.wrong = 400 }
+    }
+}

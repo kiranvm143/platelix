@@ -76,8 +76,9 @@ fn Page.get_kept<S: std.Storable>(mut p: Page<S>, tag: str, url: str) {
         p.show_kept(tag, url, 0)
         return
     }
+    if copy.is_none() { p.early_used("GET", url) }
     p.links.net.gets.push(tag.clone())
-    p.asked.push(Request { tag: tag.clone(), method: "GET", url: url.clone(), body: "", headers: p.links.headers_to(url) })
+    p.asked.push(Request { tag: tag.clone(), method: "GET", url: url.clone(), body: "", headers: p.links.headers_to(url, "") })
 }
 
 fn Page.show_kept<S: std.Storable>(mut p: Page<S>, tag: str, url: str, status: u32) {
@@ -145,7 +146,7 @@ fn Page.send_next<S: std.Storable>(mut p: Page<S>) {
     if all.is_empty() { return }
     let e = all[0].clone()
     p.links.net.sending = e.id
-    let headers = p.links.headers_to(e.url)
+    let headers = p.links.headers_to(e.url, "")
     headers.push("idempotency-key: ${e.id}")
     p.asked.push(Request { tag: e.tag.clone(), method: e.method.clone(), url: e.url.clone(), body: e.body.clone(), headers: move headers })
 }

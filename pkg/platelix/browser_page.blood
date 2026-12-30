@@ -5,11 +5,13 @@ struct PageBrowser {
     /// What was asked, as [[Page.did]] shows it, and by whom.
     did: Vec<str>
     waiting: Vec<PageAsk>
+    /// From [[View.before_click]].
+    early: Vec<str>
 }
 
 struct PageAsk { what: str, tag: str, about: str }
 
-fn PageBrowser.new() -> PageBrowser { PageBrowser { did: [], waiting: [] } }
+fn PageBrowser.new() -> PageBrowser { PageBrowser { did: [], waiting: [], early: [] } }
 
 /// Closed popovers, and all but the first line of a closed `<details>`.
 fn Dom.is_shut(d: Dom, at: u32) -> bool {
@@ -43,6 +45,7 @@ fn Page.grant_more<S: std.Storable>(mut p: Page<S>, all: Vec<str>) {
     let words = [a.clone() for a in all.slice(2, 5) if a.len() > 0]
     p.links.more.did.push(clean("$what ${std.text.join(words, " ")}"))
     match what {
+        "early" => { if !p.links.more.early.contains(all[2]) { p.links.more.early.push(all[2].clone()) } }
         "popover" => p.popover(all[2], all[3]),
         "select" => { if p.dom.by_id(all[2]) is .Some(at) { p.move_to(at) } }
         "measure" | "fullscreen" | "share" | "fonts" => p.links.more.waiting.push(PageAsk { what: move what, tag: all[1].clone(), about: all[2].clone() }),
@@ -77,7 +80,7 @@ priv fn Page.answer_ask<S: std.Storable>(mut p: Page<S>, what: str, about: str, 
 }
 
 /// The element called `name`, or whose text begins with it, that hears `event`.
-priv fn Page.hearer<S: std.Storable>(p: Page<S>, name: str, event: str, made: str) -> Option<u32> needs { std.test.Asserts } {
+fn Page.hearer<S: std.Storable>(p: Page<S>, name: str, event: str, made: str) -> Option<u32> needs { std.test.Asserts } {
     let names: Vec<str> = []
     let found: Vec<u32> = []
     for at in p.dom.under(p.dom.over()) {

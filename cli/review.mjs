@@ -157,6 +157,8 @@ function blood({ file, text }, out) {
   for (const c of list) {
     if (c.on === "platelix" && c.name === "trust_html_dangerously") add("trusted", tidy(text.slice(c.from, c.to)), c.line, { fixed: c.args && c.args[1] - c.args[0] === 1 && k[c.args[0]].t === "lit" && !k[c.args[0]].raw.includes("${") });
     if (c.name === "trusted_html" && c.view === null && c.on !== "platelix") add("html", tidy(text.slice(c.from, c.to)), c.line);
+    if (c.name === "kept" && c.inside && c.args) add("shared", first(c) ?? "", c.line);
+    if (c.name === "keep" && c.inside && k[c.args?.[0] + 1]?.v === ".") add("shared", k[c.args[0] + 2].v, c.line);
     if (c.name === "save" && c.on === "cx") add("kept", first(c) ?? "a name made while it runs", c.line);
     if (c.name === "widget" && c.args) add("widget", first(c) ?? "", c.line);
     if (/^(page|plain_page)$/.test(c.name) && first(c)?.startsWith("/")) add("page", first(c), c.line);
@@ -187,7 +189,7 @@ function names(text, k, list, add) {
 
 /** Which server functions are offered with `c.on(...)`, and whether what runs then reads who is asking. */
 function offers({ file, text }, bloods, out) {
-  if (!/\.on\(\s*\w+\.\w+\(\)\s*\)/.test(text)) return;
+  if (!/\.(on\(\s*\w+\.\w+\(\)\s*\)|keep\(\s*\w+\.\w+\(\)\s*,)/.test(text)) return;
   const bodies = new Map();
   for (const b of bloods) if (!isTest(b.file) && dirname(b.file) === dirname(file)) {
     const { tokens: k } = tokenize(b.text), close = pairs(k);
@@ -203,7 +205,7 @@ function offers({ file, text }, bloods, out) {
     }
     return false;
   };
-  const { list, tokens: k } = calls(text), on = list.filter((c) => c.name === "on" && c.inside && c.args && k[c.args[0] + 1]?.v === "." && k[c.args[0] + 3]?.v === "(");
+  const { list, tokens: k } = calls(text), on = list.filter((c) => /^(on|keep)$/.test(c.name) && c.inside && c.args && k[c.args[0] + 1]?.v === "." && k[c.args[0] + 3]?.v === "(");
   const close = pairs(k);
   for (const c of on) {
     let around = null;
@@ -240,6 +242,8 @@ function compare(old, fresh, shipped) {
   }
   for (const f of b) if (f.kind === "function" && f.asks && !f.asks.reads && a.some((o) => o.kind === "function" && o.key === f.key && o.asks?.reads)) put(LOOK, "server", `"${f.key}" no longer looks at who is asking`, nobody, { ...f, ...f.asks });
   for (const f of minus("function")) if (!b.some((o) => o.kind === "function" && o.key === f.key)) put(KNOW, "server", `The server function "${f.key}" is gone`, "", { file: f.file, line: 0 });
+
+  for (const f of plus("shared")) put(WORTH, "server", `The server now keeps an answer and sends it to everyone: "${f.key}"`, "It cannot read who is asking. Check that everyone who gets this far may see it, and that whatever changes it says so with .changed(...).", f);
 
   // --- text taken as HTML or as code ---
   for (const f of plus("trusted")) if (f.fixed) put(KNOW, "html", "Fixed HTML goes on the page as it is", "The text is written in the code, so no visitor can change it.", f); else put(LOOK, "html", "HTML goes on the page without being cleaned", "If any of this text comes from a person or another site, it can take over the page. Use platelix.clean_html for that.", f);

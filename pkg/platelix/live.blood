@@ -134,16 +134,17 @@ priv fn Live.take<S>(mut l: Live<S>) {
                 let gone = l.held.remove(dom_u32(b, mut c)) ?? []
                 for key in gone { let _ = l.hooks.remove(key) }
             }
-            OP_FETCH => {
+            OP_FETCH | OP_FETCH_WITH => {
                 let tag = dom_str(b, mut c)
                 let method = dom_str(b, mut c)
                 let url = dom_str(b, mut c)
                 let body = dom_str(b, mut c)
+                let own = if op == OP_FETCH_WITH { dom_str(b, mut c) } else { "" }
                 // A browser reads "/\\host" as another site too.
                 if l.answers && url.starts_with("/") && !url.starts_with("//") && !url.starts_with("/\\") {
                     let kind = family(tag)
                     if !l.ours.contains(kind) { l.ours.push(move kind) }
-                    asked.push(Request { tag: move tag, method: move method, url: move url, body: move body, headers: [] })
+                    asked.push(Request { tag: move tag, method: move method, url: move url, body: move body, headers: header_lines(own) })
                     continue
                 }
             }
@@ -157,6 +158,8 @@ priv fn Live.take<S>(mut l: Live<S>) {
                 for _ in 0..names { if dom_u32(b, mut c) == 0 { let _ = dom_str(b, mut c) } }
                 for _ in 0..strings { let _ = dom_str(b, mut c) }
                 if op == OP_FLAG { c.at += 1 }
+                // The server asks for the data itself, and the browser would do so for nothing.
+                if op == OP_BROWSER && l.answers && is_early(b[from + 1..c.at]) { continue }
             }
         }
         out.push_bytes(b[from..c.at])
@@ -194,7 +197,7 @@ pub fn Live.call<S>(mut l: Live<S>, asked: [u8], app: (mut View<S>) -> ()) {
     l.said.push_byte(if ok { 1 } else { 0 })
     let wait = l.requests()
     l.said.push_u32_le(wait.len().to_u32())
-    for r in wait { for s in [r.tag.clone(), r.method.clone(), r.url.clone(), r.body.clone()] { say_to(mut l.said, s) } }
+    for r in wait { for s in [r.tag.clone(), r.method.clone(), r.url.clone(), r.body.clone(), std.text.join(r.headers, "\n")] { say_to(mut l.said, s) } }
     if asked[0] == 'p' {
         let page = l.page()
         for s in [page.html, page.head, page.html_attrs] { say_to(mut l.said, s) }
@@ -230,7 +233,7 @@ fn op_parts(op: u8) -> Option<(u64, u64, u64)> {
         OP_WIDGET => (1, 1, 1),
         OP_META => (0, 0, 5),
         OP_HEADER => (0, 0, 3),
-        OP_BROWSER => (0, 0, 5),
+        OP_BROWSER | OP_FETCH_WITH => (0, 0, 5),
         OP_READ => (0, 0, 1),
         OP_SAVE | OP_COPY | OP_SOCKET | OP_SEND => (0, 0, 2),
         OP_OUTBOX | OP_CLEAR => (0, 0, 0),

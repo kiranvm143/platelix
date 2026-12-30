@@ -130,7 +130,7 @@ const LIMITS = {
  * - `data(request, address)`: the text that `init` reads with `cx.start().data`, for this visitor.
  *   The request has the visitor's cookies.
  * - `answer(asked, visitor)`: called for each request that the app makes to this site. `asked` is
- *   `{ method, url, body }`, and the answer `{ status, body }` or a text. Without it, the visitor's
+ *   `{ method, url, body, headers }`, and the answer `{ status, body }` or a text. Without it, the visitor's
  *   browser makes these requests.
  * - `who(request)`: a text that says who is asking, from a cookie for example. What opened a page is
  *   refused when it is different later. It is `visitor.who`.
@@ -147,7 +147,7 @@ export function live(module, { data = () => "", answer, who = () => "", at = "/l
     if (!handle) throw new Error("the app did not start");
     const call = (kind, ...rest) => {
       const r = reader(it.said(handle, it.give(join(encoder.encode(kind), ...rest), (p, n) => it.x.platelix_call(handle, p, n))));
-      const ok = r.u8() === 1, asked = Array.from({ length: r.u32() }, () => ({ tag: r.str(), method: r.str(), url: r.str(), body: r.str() }));
+      const ok = r.u8() === 1, asked = Array.from({ length: r.u32() }, () => ({ tag: r.str(), method: r.str(), url: r.str(), body: r.str(), headers: Object.fromEntries([...r.str().matchAll(/^(.+?): (.*)$/gm)].map((m) => m.slice(1))) }));
       return { ok, asked, rest: r };
     };
     return { call, size: () => it.x.memory.buffer.byteLength };
@@ -200,13 +200,13 @@ export function live(module, { data = () => "", answer, who = () => "", at = "/l
     for (const asked of done.asked) reply(v, asked);
     return frame.length > 0;
   }
-  async function reply(v, { tag, method, url, body }) {
+  async function reply(v, { tag, method, url, body, headers }) {
     // As in a browser, a newer request with the same tag takes the place of the older one.
     const turn = {};
     v.turns.set(tag, turn);
     let status = 500, text = "";
     try {
-      const got = await answer({ method, url, body }, { id: v.id, who: v.who });
+      const got = await answer({ method, url, body, headers }, { id: v.id, who: v.who });
       [status, text] = typeof got === "string" ? [200, got] : [got.status ?? 200, String(got.body ?? "")];
     } catch (e) { log(`Platelix: ${method} ${url} failed: ${e.message}`); }
     if (v.turns.get(tag) !== turn) return;
@@ -324,6 +324,138 @@ export function live(module, { data = () => "", answer, who = () => "", at = "/l
   };
 }
 
+// --- answers that are kept ---
+
+const EDGE = globalThis.navigator?.userAgent === "Cloudflare-Workers" || typeof globalThis.WebSocketPair === "function";
+
+/** In memory, at most `most` bytes. What was used longest ago goes first. */
+function memory(most) {
+  const all = new Map(), shapes = new Map();
+  let size = 0;
+  const drop = (key) => {
+    const e = all.get(key);
+    if (!e) return;
+    all.delete(key);
+    size -= e.size;
+    const s = shapes.get(e.place), n = s.get(e.shape) - 1;
+    if (n) s.set(e.shape, n); else if (s.size === 1) shapes.delete(e.place); else s.delete(e.shape);
+  };
+  return {
+    // Which headers were looked at by the answers of this place, the newest first.
+    shapes: (place) => [...(shapes.get(place)?.keys() ?? [])].reverse().map((s) => JSON.parse(s)),
+    get(key) {
+      const e = all.get(key);
+      if (e) { all.delete(key); all.set(key, e); }
+      return e;
+    },
+    drop,
+    put(place, reads, key, e) {
+      drop(key);
+      const shape = JSON.stringify(reads), s = shapes.get(place) ?? new Map();
+      // About what it takes, with something for what stands around it.
+      Object.assign(e, { place, shape, size: e.body.length + 2 * (2 * key.length + place.length + JSON.stringify(e.headers).length) + 1000 });
+      if (e.size > most / 4 || (!s.has(shape) && s.size === 20)) return;
+      s.set(shape, (s.get(shape) ?? 0) + 1);
+      shapes.set(place, s);
+      all.set(key, e);
+      size += e.size;
+      for (const old of all.keys()) { if (size <= most) break; drop(old); }
+    },
+    changed(what) { for (const [key, e] of all) if (e.about.some((x) => what.includes(x))) drop(key); },
+    clear() { all.clear(); shapes.clear(); size = 0; },
+  };
+}
+
+/**
+ * On Cloudflare, in the cache of the data centre, which outlives this instance. There one cannot
+ * ask for all that has a name, so a change leaves a note with its time, and what is older does not count.
+ */
+function edge(cache, log) {
+  let told = false;
+  const quiet = async (run) => { try { return await run(); } catch (e) { if (!told) log(`Platelix: nothing can be kept here: ${e.message}`); told = true; } };
+  const at = async (kind, text) => `https://platelix.invalid/${kind}/${[...new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const read = (kind, text) => quiet(async () => cache.match(await at(kind, text)));
+  const write = (kind, text, seconds, body, headers = {}) => quiet(async () => cache.put(await at(kind, text), new Response(body, { headers: { ...headers, "cache-control": `public, max-age=${seconds}` } })));
+  const shapes = async (place) => (await (await read("shape", place))?.json()) ?? [];
+  return {
+    shapes,
+    async get(key) {
+      const res = await read("kept", key);
+      if (!res) return;
+      const e = JSON.parse(decodeURIComponent(res.headers.get("x-kept")));
+      const notes = await Promise.all(e.about.map(async (x) => Number(await (await read("changed", x))?.text() ?? 0)));
+      if (notes.some((t) => t >= e.since)) { await res.body?.cancel(); return; }
+      return { ...e, body: new Uint8Array(await res.arrayBuffer()) };
+    },
+    drop: (key) => quiet(async () => cache.delete(await at("kept", key))),
+    async put(place, reads, key, { body, ...e }) {
+      const old = (await shapes(place)).filter((s) => JSON.stringify(s) !== JSON.stringify(reads));
+      await write("shape", place, 30 * 86_400, JSON.stringify([reads, ...old].slice(0, 20)));
+      await write("kept", key, Math.ceil((e.until - Date.now()) / 1000), body, { "x-kept": encodeURIComponent(JSON.stringify(e)) });
+    },
+    async changed(what) { for (const x of what) await write("changed", x, 30 * 86_400, String(Date.now())); },
+    clear() {},
+  };
+}
+
+/** The answers that handlers want kept. An answer is found by its place and by the headers it has looked at. */
+function keeper({ most = 50_000_000 } = {}, log) {
+  let store;
+  const making = new Map();
+  const open = () => (store ??= EDGE && globalThis.caches?.default ? edge(caches.default, log) : memory(most));
+  const under = (place, reads, headers) => JSON.stringify([place, reads.map((n) => [n, headers.get(n) ?? ""])]);
+
+  /** Make it once for all who wait. */
+  function start(at, k, place, headers, make) {
+    const it = { old: false, about: [k.name, ...k.about], headers }, since = Date.now();
+    it.done = make().then(async (a) => {
+      const key = a && under(place, a.reads, headers);
+      // Nothing is kept that was made from what has changed since.
+      if (a && !it.old && k.seconds && a.status >= 200 && a.status < 300 && a.status !== 206) {
+        const fresh = since + k.seconds * 1000, e = { status: a.status, headers: a.headers, body: a.body, about: it.about, since, fresh, until: fresh + k.old * 1000 };
+        if (e.until > Date.now()) await open().put(place, a.reads, key, e);
+      }
+      return a;
+    }).finally(() => { if (making.get(at) === it) making.delete(at); });
+    // A promise must not cross from one visitor's request to another on Cloudflare.
+    if (!EDGE) making.set(at, it);
+    return it;
+  }
+
+  return {
+    async get(k, where, headers, make, ctx) {
+      const place = JSON.stringify(where), s = open();
+      for (let round = 0; ; round++) {
+        const known = await s.shapes(place), now = Date.now();
+        for (const reads of known) {
+          const key = under(place, reads, headers), e = await s.get(key);
+          if (!e) continue;
+          if (now >= e.until) { await s.drop(key); continue; }
+          if (now < e.fresh) return { ...e, how: "kept" };
+          if (!making.has(key)) {
+            const later = start(key, k, place, headers, make).done.catch((x) => log(`Platelix: "${k.name}" could not be made again: ${x.message}`));
+            if (ctx?.waitUntil) ctx.waitUntil(later); else if (EDGE) await later;
+          }
+          return { ...e, how: "old" };
+        }
+        const at = known.length ? under(place, known[0], headers) : place, other = making.get(at);
+        if (!other || round === 3) {
+          const a = await start(round === 3 ? {} : at, k, place, headers, make).done;
+          return a && { ...a, how: "new" };
+        }
+        // Someone is making it. It is for this person too if the headers it looks at are the same.
+        // If that fails, or was decided by who the other one is, look again.
+        const a = await other.done.catch(() => null);
+        if (a && under(place, a.reads, headers) === under(place, a.reads, other.headers)) return { ...a, how: "new" };
+      }
+    },
+    async changed(what) {
+      for (const [at, it] of making) if (it.about.some((x) => what.includes(x))) { it.old = true; making.delete(at); }
+      await open().changed(what);
+    },
+  };
+}
+
 const HOP = new Set(["host", "cookie", "authorization", "connection", "keep-alive", "transfer-encoding", "te", "trailer", "upgrade", "proxy-authorization", "content-length", "expect", "accept-encoding"]);
 const pairs = (all) => join(number(all.length), ...all.map(([k, v]) => strings(k, String(v))));
 
@@ -336,8 +468,11 @@ const pairs = (all) => join(number(all.length), ...all.map(([k, v]) => strings(k
  *   service binding, or anything else with `fetch(request)`, such as your own way to a database.
  * - `files(request, env)`: answers with a static file; by default from `env.ASSETS`.
  * - `most`: bytes of a request's body, and of what another server answers.
+ * - `keep`: `{ most }`, the bytes of memory for answers that the handler wants kept, 50 MB if not said.
+ * - `tell`: add `x-platelix-kept` to those, which says "new", "kept" or "old". `platelix dev` does.
  */
-export function worker(module, { settings = [], services = [], files = (request, env) => env?.ASSETS?.fetch(request), most = 1_000_000, log = console.error } = {}) {
+export function worker(module, { settings = [], services = [], files = (request, env) => env?.ASSETS?.fetch(request), most = 1_000_000, keep = {}, tell = false, log = console.error } = {}) {
+  const kept = keeper(keep, log);
   let it;
   function call(raw) {
     it ??= open(module);
@@ -351,15 +486,23 @@ export function worker(module, { settings = [], services = [], files = (request,
       throw e;
     }
   }
-  function ask(first, step, answers) {
+  const replies = (all) => join(number(all.length), ...all.map((a) => join(number(a.status), pairs(a.headers), strings(a.body))));
+  // `turn` is there when a kept answer is to be made: which one, and how far that is.
+  function ask({ first, fixed }, step, answers, turn) {
     const now = Date.now();
     return read(call(join(first, strings([...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join(""), step),
-      number(now >>> 0), number(Math.floor(now / 2 ** 32)), answers.fixed, number(answers.length), ...answers.map((a) => join(number(a.status), pairs(a.headers), strings(a.body))))));
+      number(now >>> 0), number(Math.floor(now / 2 ** 32)), fixed, replies(answers), turn ? join(strings(turn.name, turn.per, turn.step), replies(turn.answers)) : new Uint8Array(0))));
   }
+  const all = (r) => Array.from({ length: r.u32() }, () => r.str());
   function read(r) {
     const a = { kind: String.fromCharCode(r.u8()), status: r.u32(), wait: r.u32(), step: r.str() };
     a.headers = Array.from({ length: r.u32() }, () => [r.str(), r.str()]);
-    a.asks = Array.from({ length: r.u32() }, () => ({ method: r.str(), url: r.str(), body: r.str(), headers: Array.from({ length: r.u32() }, () => r.str()) }));
+    a.asks = Array.from({ length: r.u32() }, () => ({ method: r.str(), url: r.str(), body: r.str(), headers: all(r) }));
+    a.changed = all(r);
+    if (a.kind === "k") {
+      a.kept = { name: r.str(), seconds: r.u32(), old: r.u32(), per: r.str(), about: all(r), reads: all(r), wrong: r.str() };
+      if (r.more()) a.kept.made = read(r);
+    }
     a.body = r.rest();
     return a;
   }
@@ -374,7 +517,7 @@ export function worker(module, { settings = [], services = [], files = (request,
     } catch (e) { return { status: 0, headers: [], body: e.message }; }
   }
 
-  async function answer(request, env) {
+  async function answer(request, env, ctx, again = 0) {
     const url = new URL(request.url), { search } = url;
     let { pathname } = url;
     if (BASE) {
@@ -385,20 +528,44 @@ export function worker(module, { settings = [], services = [], files = (request,
     const page = (raw, headers) => ((BASE || Object.keys(NAMES).length) && /^text\/html/i.test(headers.get("content-type") ?? "") ? encoder.encode(settled(new TextDecoder().decode(raw), BASE, NAMES, { here: pathname })) : raw);
     const raw = await body(request.clone(), most);
     if (!raw) return new Response("Too much at once.", { status: 413 });
-    const first = strings(request.method, pathname, search.slice(1)), none = [];
-    none.fixed = join(pairs([...request.headers]), pairs(settings.filter((k) => typeof env?.[k] === "string").map((k) => [k, env[k]])), strings(raw));
-    // Ask other servers until there is something to send.
-    async function next(step) {
-      let a = ask(first, step, none);
-      for (let turns = 0; a.kind === "q"; turns++) {
-        if (turns === 20 || a.asks.length > 20) throw new Error("the handler asks other servers without end");
-        const got = await Promise.all(a.asks.map((q) => other(q, env)));
-        got.fixed = none.fixed;
-        a = ask(first, a.step, got);
+    const asked = { first: strings(request.method, pathname, search.slice(1)), fixed: join(pairs([...request.headers]), pairs(settings.filter((k) => typeof env?.[k] === "string").map((k) => [k, env[k]])), strings(raw)) };
+    // Ask other servers until there is something to send. `turn` is for what goes on inside a kept answer.
+    async function next(step, answers = [], turn) {
+      let a = ask(asked, step, answers, turn);
+      for (let turns = 0; ; turns++) {
+        const inner = turn && a.kind === "k" && !a.kept.wrong && a.kept.made, q = inner || a;
+        if (turn && inner) turn.reads = [...new Set([...turn.reads, ...a.kept.reads])];
+        if (q.kind !== "q") return Object.assign(a, { from: { step, answers } });
+        if (turns === 20 || q.asks.length > 20) throw new Error("the handler asks other servers without end");
+        const got = await Promise.all(q.asks.map((x) => other(x, env)));
+        if (inner) Object.assign(turn, { step: q.step, answers: got }); else [step, answers] = [q.step, got];
+        a = ask(asked, step, answers, turn);
       }
-      return a;
     }
-    let a = await next("");
+    // Make the kept answer that `k` speaks of: by the same handler, which may now say something else.
+    async function make(k, from) {
+      const turn = { name: k.name, per: k.per, step: "", answers: [], reads: [] }, a = await next(from.step, from.answers, turn);
+      if (a.kind !== "k") return null;
+      if (a.kept.wrong) throw new Error(a.kept.wrong);
+      if (!a.kept.made) throw new Error(`the handler asks for "${k.name}" with something else in Keep.per each time`);
+      const { status, headers, body: said } = a.kept.made;
+      return { status, headers, body: page(said, new Headers(headers)), reads: turn.reads };
+    }
+    let a = await next(""), ready = false;
+    if (a.changed.length) await kept.changed(a.changed);
+    if (a.kind === "k") {
+      const k = a.kept, was = a;
+      if (k.wrong) throw new Error(k.wrong);
+      // The host is part of it, as one server may answer for several.
+      const got = await kept.get(k, [url.origin, request.headers.get("host") ?? "", k.name, k.per, pathname, search], request.headers, () => make(k, was.from), ctx);
+      if (!got) {
+        // In the meantime the handler has decided otherwise for this person.
+        if (again === 2) throw new Error(`the handler does not keep to its answer "${k.name}"`);
+        return answer(request, env, ctx, again + 1);
+      }
+      ready = true;
+      a = { ...was, kind: "a", status: was.status || got.status, headers: [...got.headers, ...was.headers, ...(tell ? [["x-platelix-kept", got.how]] : [])], body: got.body };
+    }
     if (a.kind === "f") {
       const res = await files(BASE ? new Request(url, request) : request, env);
       if (!res) return new Response("Not found", { status: 404 });
@@ -414,7 +581,7 @@ export function worker(module, { settings = [], services = [], files = (request,
     }
     const headers = new Headers(a.headers), to = headers.get("location"), quiet = request.method === "HEAD" || [204, 205, 304].includes(a.status);
     if (BASE && /^\/(?![/\\])/.test(to)) headers.set("location", BASE + to);
-    if (a.kind !== "t") return new Response(quiet ? null : page(a.body, headers), { status: a.status, headers });
+    if (a.kind !== "t") return new Response(quiet ? null : ready ? a.body : page(a.body, headers), { status: a.status, headers });
     if (quiet) return new Response(null, { status: a.status, headers });
     headers.set("x-accel-buffering", "no");
     let over = false, sent = false;
@@ -425,6 +592,7 @@ export function worker(module, { settings = [], services = [], files = (request,
             await new Promise((ok) => setTimeout(ok, a.wait));
             if (over) return;
             a = await next(a.step);
+            if (a.changed.length) await kept.changed(a.changed);
           }
           sent = true;
           if (over) return;
@@ -437,8 +605,8 @@ export function worker(module, { settings = [], services = [], files = (request,
   }
 
   return {
-    async fetch(request, env) {
-      try { return await answer(request, env); } catch (e) {
+    async fetch(request, env, ctx) {
+      try { return await answer(request, env, ctx); } catch (e) {
         // What went wrong is for the log and not for the visitor.
         log(`Platelix: ${request.method} ${new URL(request.url).pathname} failed: ${e.message}`);
         return new Response("Something went wrong.", { status: 500 });

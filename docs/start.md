@@ -11,7 +11,7 @@ You need three things:
 - **Platelix** itself:
 
 ```sh
-npm install -g github:kiranvm143/platelix
+npm install -g platelix
 ```
 
 ## 2. Make the app

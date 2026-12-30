@@ -75,7 +75,8 @@ pub struct Cx {
 
 /// Work for the browser, sent with the next frame.
 enum Command {
-    Fetch { tag: str, method: str, url: str, body: str }
+    /// `headers` has a line for each of its own, as `name: value`.
+    Fetch { tag: str, method: str, url: str, body: str, headers: str }
     Go { path: str, replace: bool }
     After { tag: str, ms: u32 }
     /// An element's id, or "" for the first field in error.
@@ -151,7 +152,7 @@ pub fn Cx.fetch(mut cx: Cx, tag: str, url: str) {
 /// Any method. A body is sent as JSON. A GET that fails on the way, or meets a busy server, is tried
 /// twice more; nothing else is ever repeated.
 pub fn Cx.request(mut cx: Cx, tag: str, method: str, url: str, body: str) {
-    cx.commands.push(.Fetch { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone() })
+    cx.commands.push(.Fetch { tag: tag.clone(), method: method.clone(), url: url.clone(), body: body.clone(), headers: "" })
 }
 
 /// Go to another page of the app. `on_route` hears about it.

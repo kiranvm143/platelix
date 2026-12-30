@@ -70,7 +70,7 @@ async function serverHalf(root, old, log, file, base) {
   const env = old?.when === when ? old.env : when ? (await import(`${pathToFileURL(script)}?${when}`)).default ?? {} : {};
   const names = (kind) => Object.keys(env).filter((k) => kind(env[k]));
   const site = worker(await WebAssembly.compile(await readFile(wasm)), {
-    settings: names((v) => typeof v === "string"), services: names((v) => typeof v?.fetch === "function"), files: (request) => file(new URL(request.url).pathname), log,
+    settings: names((v) => typeof v === "string"), services: names((v) => typeof v?.fetch === "function"), files: (request) => file(new URL(request.url).pathname), log, tell: true,
   });
   return { when, env, node: forNode, fetch: async (request) => forSafari(request, await site.fetch(request, env)) };
 }

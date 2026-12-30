@@ -11,7 +11,7 @@ fn Cx.do_in_browser(mut cx: Cx, what: str, tag: str, a: str, b: str, c: str) {
 }
 
 /// A whole number that may be below nought. Anything else counts as 0.
-priv fn whole(s: str) -> i64 {
+fn whole(s: str) -> i64 {
     if s.starts_with("-") { 0 - (std.num.parse_u64(s[1..]) ?? 0).to_i64() } else { (std.num.parse_u64(s) ?? 0).to_i64() }
 }
 
@@ -218,6 +218,31 @@ pub fn View.on_window_focus<S>(mut v: View<S>, run: (mut S, mut Cx) -> ()) { v.o
 /// Write an attribute on the page's `<html>` element for the style sheet to read, such as
 /// `cx.mark_page("data-theme", "dark")`. The name begins with `data-`.
 pub fn Cx.mark_page(mut cx: Cx, name: str, value: str) { cx.do_in_browser("mark", "", name, value, "") }
+
+/// Show the page in "light" or "dark" and remember it, or "" to follow the person's system again. It sets
+/// `color-scheme` and `data-theme` on `<html>`, so write colours with `light-dark()`. At the next visit
+/// [[theme_script]] does it before anything is drawn. What was chosen is `cx.saved()` in
+/// `v.on_saved("platelix-theme")`, also when it is chosen in another tab.
+pub fn Cx.choose_theme(mut cx: Cx, to: str) {
+    // What was saved can be anything.
+    let known = if to == "light" || to == "dark" { to.clone() } else { "" }
+    if known.is_empty() { cx.forget(THEME) } else { cx.save(THEME, known) }
+    cx.do_in_browser("theme", "", known, "", "")
+}
+
+/// The same name is in `platelix-plain.js`, for [[View.theme_button]].
+const THEME: str = "platelix-theme"
+
+/// A `<script>` for the page's `<head>`, before the style sheets: it sets what [[Cx.choose_theme]] or
+/// [[View.theme_button]] has remembered before anything is drawn, so that a dark page does not flash white.
+/// `platelix build` puts it in the pages of an app that needs it, and allows it in the content policy. This is for a server that
+/// makes its pages itself; allow it there with [[theme_policy]].
+pub fn theme_script() -> str { "<script>$THEME_CODE</script>" }
+
+/// What a content policy needs in its `script-src` for [[theme_script]].
+pub fn theme_policy() -> str { "'sha256-qtla3sQFTsqv5hB4wvJoAyUGF4wIuJmQmCxhh6D5dFE='" }
+
+const THEME_CODE: str = "try{const t=localStorage.getItem(\"platelix-theme\"),h=document.documentElement;if(/^(light|dark)$$/.test(t))h.style.colorScheme=h.dataset.theme=t}catch{}"
 
 /// How far an element is scrolled, in [[View.on_scroll]].
 @derive(Eq)

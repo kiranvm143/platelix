@@ -50,7 +50,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 Then install Platelix and make your first app:
 
 ```sh
-npm install -g github:kiranvm143/platelix
+npm install -g platelix
 platelix new counter
 cd counter
 platelix dev
@@ -62,7 +62,7 @@ Open the address it prints and edit the app. The page reloads when you save, and
 
 **Interface**
 - **Good looks from the start**, in light and dark and on a phone, that you can change with a few colours
-- [Components](docs/guide.md#ready-made-components): menus, dialogs, tabs, search boxes, toasts, date pickers, trees and grids, all ready for the keyboard
+- [Components](docs/guide.md#ready-made-components): buttons, fields, switches, menus, dialogs, drawers, tabs, toasts, date pickers, tables, trees and more, all ready for the keyboard
 - [Long lists](docs/guide.md#long-lists) of 100,000 rows that scroll smoothly
 - [Motion](docs/guide.md#motion), [dragging, gestures and shortcuts](docs/guide.md#pointers-keys-and-sizes)
 - [Styles](docs/guide.md#styles) in plain CSS, where a misspelt class fails the build
@@ -106,7 +106,7 @@ It is tested on Linux, in full with Chromium and mostly with Firefox and WebKit,
 - [Goals](docs/goals.md) and [roadmap](docs/roadmap.md)
 - [Release notes](CHANGELOG.md)
 
-The examples are [three small apps to copy from](examples/cookbook), [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [uploads and live updates](examples/files/files.blood), [the component kit](examples/kit/kit.blood), [a hundred thousand rows](examples/log/log.blood), [motion](examples/motion/motion.blood), [JavaScript libraries and the browser](examples/connect/connect.blood), [failures and unsaved work](examples/steady/steady.blood), [a table sorted from the address](examples/ranking/ranking.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood), and [a server that sends slow parts later](examples/stream_server/main.blood).
+The examples are [three small apps to copy from](examples/cookbook), [a to-do list](examples/todo/todo.blood), [a sign-up form](examples/signup/signup.blood), [nested pages](examples/pages/pages.blood), [uploads and live updates](examples/files/files.blood), [every ready-made part](examples/gallery/gallery.blood), [a small app with some of them](examples/kit/kit.blood), [a hundred thousand rows](examples/log/log.blood), [motion](examples/motion/motion.blood), [JavaScript libraries and the browser](examples/connect/connect.blood), [failures and unsaved work](examples/steady/steady.blood), [a table sorted from the address](examples/ranking/ranking.blood), [pages whose data is there at the click](examples/teas/teas.blood), [a shop with loaded data](examples/shop/shop.blood) and [a server for it](examples/shop_server/main.blood), and [a server that sends slow parts later](examples/stream_server/main.blood).
 
 ## Taking part
 

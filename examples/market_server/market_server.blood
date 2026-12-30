@@ -1,0 +1,47 @@
+namespace market_server
+
+pub fn handle(req: platelix.WebRequest) -> platelix.WebAnswer {
+    if req.is_call() {
+        let c = req.calls(10_000)
+        c.keep(market.prices(), platelix.Keep.seconds(60).per(language(req))) { _, r => prices(mut r) }
+        c.on(market.set_price()) { given => set_price(req, given) }
+        return c.answer()
+    }
+    match req.path {
+        "/" => req.kept("front", platelix.Keep.seconds(60).show_old(300).per(language(req)).about("prices")) { r => front(mut r) },
+        _ => platelix.WebAnswer.file(),
+    }
+}
+
+/// One of the two that there are. The header itself has as many values as there are browsers.
+fn language(req: platelix.WebRequest) -> str { if req.header("accept-language").starts_with("mr") { "mr" } else { "en" } }
+
+fn store(method: str, path: str, body: str) -> platelix.Request {
+    platelix.Request { tag: "", method: method.clone(), url: "service://STORE$path", body: body.clone(), headers: ["content-type: application/json"] }
+}
+
+/// The prices from the database, once they are there.
+fn board(r: platelix.SharedRequest) -> Option<market.Board> {
+    if r.answers[0].status != 200 { return .None }
+    let all: Option<Vec<market.Price>> = try std.json.decode<Vec<market.Price>>(r.answers[0].text())
+    match move all { .Some(p) => .Some(market.Board { title: if r.per == "mr" { "आजचे भाव" } else { "Prices today" }, prices: move p }), .None => .None }
+}
+
+fn front(mut r: platelix.SharedRequest) -> platelix.WebAnswer {
+    if r.step.is_empty() { return platelix.WebAnswer.ask([store("GET", "/prices", "")], "got") }
+    let .Some(b) = board(r) else { return platelix.WebAnswer.text(503, "text/plain", "The prices are not there. Try again in a minute.") }
+    platelix.WebAnswer.page(market.init, platelix.start_data(r.address(), std.json.encode(b)), market.app, "", "/start.js")
+}
+
+fn prices(mut r: platelix.SharedRequest) -> platelix.Outcome<market.Board> {
+    if r.step.is_empty() { return platelix.Outcome.ask([store("GET", "/prices", "")], "got") }
+    let .Some(b) = board(r) else { return platelix.Outcome.fail() }
+    platelix.Outcome.done(b)
+}
+
+/// Only the owner, who has the key in a cookie.
+fn set_price(req: platelix.WebRequest, given: market.Price) -> platelix.Outcome<platelix.Nothing> {
+    if req.step == "set" { return if req.answers[0].status == 200 { platelix.Outcome.done(platelix.Nothing {}).changed("prices") } else { platelix.Outcome.fail() } }
+    if req.setting("OWNER").is_empty() || !req.header("cookie").split("; ").any({ c => c == "owner=${req.setting("OWNER")}" }) { return platelix.Outcome.refuse(platelix.Refusal.new("Only the owner can do that.")) }
+    platelix.Outcome.ask([store("PUT", "/prices", std.json.encode(given))], "set")
+}

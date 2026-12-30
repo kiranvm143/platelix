@@ -280,13 +280,24 @@ export async function mount(root, source, { data = document.getElementById("plat
   }
   // What the app has set with `cx.header`, by origin; "" is the page's own.
   const headers = { __proto__: null };
-  function carried(url) {
-    const { origin } = new URL(url, location.href), own = origin === location.origin;
-    const mine = { ...headers[origin], ...(own && headers[""]) };
+  function carried(url, own = "") {
+    const { origin } = new URL(url, location.href), ours = origin === location.origin;
+    // `own` is a line for each header of this request alone.
+    const mine = { ...headers[origin], ...(ours && headers[""]), ...Object.fromEntries([...own.matchAll(/^(.+?): (.*)$/gm)].map((m) => m.slice(1))) };
     // A redirect would take them along to another origin, so those fail.
-    return Object.keys(mine).length ? { headers: mine, ...(own ? { mode: "same-origin" } : { redirect: "error" }) } : {};
+    return Object.keys(mine).length ? { headers: mine, ...(ours ? { mode: "same-origin" } : { redirect: "error" }) } : {};
   }
-  async function request(tag, method, url, body) {
+  // What `v.before_click` has fetched, by address. Each is used once, not after half a minute, and only
+  // with the headers it was asked with. A change may make any of it old.
+  const ahead = new Map(), SOON = 30000;
+  async function get(url, extra, init) {
+    const it = ahead.get(url);
+    ahead.delete(url);
+    const good = it && Date.now() - it.at < SOON && it.asked === JSON.stringify(extra) && await it.res;
+    return good || fetch(under(url), { ...init, ...extra });
+  }
+  async function request(tag, method, url, body, own) {
+    if (method !== "GET") ahead.clear();
     stop(tag);
     const mine = new AbortController();
     requests.set(tag, mine);
@@ -295,7 +306,7 @@ export async function mount(root, source, { data = document.getElementById("plat
       let wait = 0;
       try {
         // The headers as they are now, whatever changes while this waits.
-        extra ??= carried(url);
+        extra ??= carried(url, own);
         const sent = method === "GET" && await followed(url);
         if (requests.get(tag) !== mine) return;
         let res;
@@ -303,7 +314,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         else {
           const init = { method, signal: mine.signal, ...extra };
           if (body) { init.body = body; init.headers = { "content-type": "application/json", ...init.headers }; }
-          res = await fetch(under(url), init);
+          res = await (method === "GET" ? get(url, extra, init) : fetch(under(url), init));
           text = await res.text();
           status = res.status;
         }
@@ -316,6 +327,7 @@ export async function mount(root, source, { data = document.getElementById("plat
       if (requests.get(tag) !== mine) return;
     }
     requests.delete(tag);
+    if (method !== "GET") ahead.clear();
     reply(tag, text, status);
   }
   function stop(tag) {
@@ -331,7 +343,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     es.onerror = () => { if (es.readyState === 2) { requests.delete(tag); reply(tag, "", 0); } };
   }
 
-  const later = offline?.({ reply, carried, requests, stop, under });
+  const later = offline?.({ reply, carried, requests, stop, under, get });
   const soon = (f, ...given) => queueMicrotask(() => f(...given));
 
   // A WebSocket that is opened again when it is lost. The statuses are those `Cx.socket` reads.
@@ -410,6 +422,7 @@ export async function mount(root, source, { data = document.getElementById("plat
     }).join("\n");
   }
   function upload(id, tag, url, field) {
+    ahead.clear();
     stop(tag);
     const f = files.get(id);
     if (!f) { queueMicrotask(() => reply(tag, "", 0)); return; }
@@ -621,7 +634,7 @@ export async function mount(root, source, { data = document.getElementById("plat
   let extra;
   const load = async () => {
     const file = new URL("platelix-browser.js", import.meta.url);
-    try { return (await import(file)).open({ at: (id) => nodes[id], root, send, reply, choose, refused, under, based }); } catch (e) {
+    try { return (await import(file)).open({ at: (id) => nodes[id], root, send, reply, choose, refused, under, based, carried, ahead, SOON, whole: () => { again?.(); return coming; } }); } catch (e) {
       extra = undefined;
       // From before a newer release, whose files have other names.
       if (!/javascript/.test((await fetch(file, { cache: "no-store" })).headers.get("content-type")) && confirm(stopped)) location.reload();
@@ -930,6 +943,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         case 43: { const k = str(), s = str(); storage((all) => s ? all.setItem(k, s.slice(1)) : all.removeItem(k)); break; }
         case 44: copy(str(), str()); break;
         case 45: connect(str(), str()); break;
+        case 47: request(str(), str(), str(), str(), str()); break;
         case 46: {
           const tag = str(), s = str();
           if (!requests.get(tag)?.send?.(s)) soon(reply, tag, s, 503);
@@ -944,6 +958,7 @@ export async function mount(root, source, { data = document.getElementById("plat
         }
         case 60: case 61: case 62: case 63: case 64: {
           if (!later) throw new Error("Platelix: mount needs the option offline, from offline.js");
+          if (op === 61) ahead.clear();
           later[op - 60](...Array.from({ length: [0, 5, 2, 1, 0][op - 60] }, str));
           break;
         }

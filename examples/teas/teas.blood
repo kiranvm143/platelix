@@ -1,0 +1,81 @@
+namespace teas
+
+@derive(Eq, std.Json)
+pub struct Tea { pub id: u64, pub name: str, pub left: u64, pub version: str }
+
+pub struct State {
+    pub at: platelix.Route
+    pub teas: platelix.Cache<Tea>
+    pub note: platelix.Signal<str>
+    pub theme: platelix.Signal<str>
+}
+
+pub fn init(mut cx: platelix.Cx) -> State {
+    State { at: cx.route("/"), teas: cx.cache("teas"), note: cx.signal(""), theme: cx.signal("") }
+}
+
+fn address(id: str) -> str { "/api/teas/$id" }
+
+fn this_one(s: State, mut r: platelix.Reader) -> str { address(r.param(s.at, "/tea/:id", "id")) }
+
+pub fn app(mut v: platelix.View<State>) {
+    v.main { v =>
+        v.on_route { s, cx => cx.arrive(mut s.at) }
+        v.on_data("teas") { s, cx => cx.received(mut s.teas) { move text => (try std.json.decode<Tea>(text)).ok() } }
+        v.on_reply("sold") { s, cx => sold(mut s, mut cx) }
+        v.on_saved("platelix-theme") { s, cx =>
+            cx.set(mut s.theme, cx.saved() ?? "")
+            cx.choose_theme(cx.saved() ?? "")
+        }
+
+        v.nav { v =>
+            v.link("/") { v => v.text("Teas") }
+            // platelix: fixed
+            for id in 1..6 { tea_link(mut v, "$id") }
+        }
+        v.page({ s, r => r.at(s.at, "/") }) { v => v.h1 { v => v.text("Teas") } }
+        v.page({ s, r => r.at(s.at, "/tea/:id") }) { v => tea_page(mut v) }
+        v.button { v =>
+            v.on_click { s, cx =>
+                let to = if cx.peek(s.theme) == "dark" { "light" } else { "dark" }
+                cx.choose_theme(to)
+                cx.set(mut s.theme, to)
+            }
+            v.show { s, r => if r.get(s.theme) == "dark" { "Light colours" } else { "Dark colours" } }
+        }
+    }
+}
+
+fn tea_link(mut v: platelix.View<State>, id: str) {
+    v.link("/tea/$id") { v =>
+        // The page asks for this too. Said here, it is on its way before the click.
+        v.before_click { s, soon => soon.want(s.teas, address(id)) }
+        v.text("Tea $id")
+    }
+}
+
+fn tea_page(mut v: platelix.View<State>) {
+    v.derive { s, r, cx => cx.want(mut s.teas, this_one(s, mut r)) }
+    v.h1 { v => v.show { s, r => r.data(s.teas, this_one(s, mut r), "Loading", { t => t.name.clone() }) } }
+    v.p { v => v.show { s, r => r.data(s.teas, this_one(s, mut r), "", { t => "${t.left} left" }) } }
+    v.button { v =>
+        v.on_click { s, cx => sell(mut s, mut cx) }
+        v.text("Sell one")
+    }
+    v.p { v =>
+        v.attr("role", "status")
+        v.show { s, r => r.get(s.note) }
+    }
+}
+
+/// The server refuses it if someone else has changed the tea since this version.
+fn sell(mut s: State, mut cx: platelix.Cx) {
+    let url = "/api/teas${cx.path(s.at)[4..]}"
+    let version = cx.data(s.teas, url, "", { t => t.version.clone() })
+    cx.request_with("sold", "POST", url, "{\"sell\":1}", [("If-Match", version)])
+}
+
+fn sold(mut s: State, mut cx: platelix.Cx) {
+    cx.set(mut s.note, if cx.ok() { "Sold" } else if cx.status() == 412 { "Someone was faster" } else { "That did not work" })
+    cx.refresh(mut s.teas, "/api/teas/")
+}

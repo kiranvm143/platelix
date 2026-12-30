@@ -1,4 +1,4 @@
-npm install -g github:kiranvm143/platelix
+npm install -g platelix
 platelix new my_app
 cd my_app
 platelix dev

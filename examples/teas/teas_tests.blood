@@ -1,0 +1,22 @@
+namespace teas
+
+const ASSAM: str = "{\"id\":2,\"name\":\"Assam\",\"left\":3,\"version\":\"a\"}"
+
+test "the tea is on its way before the click, and is asked for once" {
+    let p = platelix.Page.open(init, app, "/")
+    p.point_at("Tea 2")
+    assert p.early() == ["/api/teas/2"]
+    p.press("Tea 2")
+    assert p.early().is_empty() && p.waiting().len() == 1
+    p.answer("/api/teas/2", 200, ASSAM)
+    assert p.heading() == "Assam"
+}
+
+test "a sale names the version it was made from" {
+    let p = platelix.Page.open(init, app, "/tea/2")
+    p.answer("/api/teas/2", 200, ASSAM)
+    p.press("Sell one")
+    assert p.waiting()[0].headers == ["if-match: a"]
+    p.answer("POST /api/teas/2", 412, "")
+    p.expect("Someone was faster")
+}

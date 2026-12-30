@@ -1,0 +1,49 @@
+namespace market_server
+
+/// The database: its prices, and how often it was asked.
+struct Store { cents: u64, asked: u64, down: bool }
+
+fn reply(mut s: Store, ask: platelix.Request) -> platelix.WebReply {
+    s.asked += 1
+    if ask.method == "PUT" { if (try std.json.decode<market.Price>(ask.body)) is .Ok(p) { s.cents = p.cents } }
+    let b = std.bytes.Bytes.new()
+    let all: Vec<market.Price> = [market.Price { name: "Milk", cents: s.cents }]
+    b.push_str(std.json.encode(all))
+    platelix.WebReply { status: if s.down { 503 } else { 200 }, headers: [], body: move b }
+}
+
+test "everyone gets the page that was made once, until its time is over" {
+    let db = Store { cents: 120, asked: 0, down: false }
+    let site = platelix.TestSite.open(handle)
+    let first = site.get("/", "who=ann") { r => reply(mut db, r) }
+    assert first.status == 200 && first.text().contains("Milk 1.20") && !first.text().contains("ann")
+    assert (site.get("/", "who=bob") { r => reply(mut db, r) }).text() == first.text()
+    assert db.asked == 1 && site.made() == 1
+
+    // In another language it is another page.
+    let mr = site.get_with("/", [("accept-language", "mr-IN,mr;q=0.9")]) { r => reply(mut db, r) }
+    assert mr.text().contains("आजचे भाव") && site.made() == 2
+
+    // Old: this person still gets it at once, and the next one gets the new one.
+    db.cents = 130
+    site.pass(61)
+    assert (site.get("/", "") { r => reply(mut db, r) }).text().contains("Milk 1.20")
+    assert (site.get("/", "") { r => reply(mut db, r) }).text().contains("Milk 1.30")
+
+    // A database that is down is not remembered.
+    site.pass(400)
+    db.down = true
+    assert (site.get("/", "") { r => reply(mut db, r) }).status == 503
+    db.down = false
+    assert (site.get("/", "") { r => reply(mut db, r) }).status == 200
+}
+
+test "a stranger cannot change a price" {
+    let db = Store { cents: 120, asked: 0, down: false }
+    let site = platelix.TestSite.open(handle)
+    let got = site.call(market.prices(), platelix.Nothing {}, "") { r => reply(mut db, r) }
+    assert got is .Done(b) && b.prices[0].cents == 120
+    let no = site.call(market.set_price(), market.Price { name: "Milk", cents: 1 }, "") { r => reply(mut db, r) }
+    assert no is .Refused(_)
+    assert db.cents == 120
+}

@@ -63,10 +63,23 @@ export function fileOf(address) {
 
 const attr = (tag, name) => { const m = new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)'|[^\\s"'>]+)`, "i").exec(tag); return m && (m[2] ?? m[3] ?? m[1]); };
 
+/** `platelix.theme_script()` in browser.blood: light or dark as it was chosen, before anything is drawn. */
+export const THEME = `<script>try{const t=localStorage.getItem("platelix-theme"),h=document.documentElement;if(/^(light|dark)$/.test(t))h.style.colorScheme=h.dataset.theme=t}catch{}</script>`;
+
+/** The app or a button of its pages lets people choose light or dark. */
+export const chooses = (texts) => texts.some((t) => /\.(choose_theme|theme_button)\(/.test(t));
+
+/** `html` with `THEME` before anything that is drawn, unless it is there. */
+export function dusk(html) {
+  if (html.includes(THEME)) return html;
+  const at = html.search(/<link\b|<style\b|<\/head\s*>|<body\b|<div\b/i);
+  return at < 0 ? html : `${html.slice(0, at)}${THEME}\n  ${html.slice(at)}`;
+}
+
 /** One page: the project's own index.html, with this page's words in it. */
 export function fill(template, page, own = false) {
   let html = template;
-  if (page.plain) html = html.replace(/<script\b[^>]*>[^]*?<\/script\s*>\s*/gi, "").replace(/<link\b[^>]*>\s*/gi, (t) => (/modulepreload/i.test(attr(t, "rel") ?? "") || /^(script|fetch)$/i.test(attr(t, "as") ?? "") ? "" : t));
+  if (page.plain) html = html.replace(/<script\b[^>]*>[^]*?<\/script\s*>\s*/gi, (t) => (t.startsWith(THEME) ? t : "")).replace(/<link\b[^>]*>\s*/gi, (t) => (/modulepreload/i.test(attr(t, "rel") ?? "") || /^(script|fetch)$/i.test(attr(t, "as") ?? "") ? "" : t));
   if (page.attrs) html = html.replace(/<html\b[^>]*>/i, (t) => `${t.slice(0, -1).replace(/\s(lang|dir)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)/gi, "")}${page.attrs}>`);
   // What the page says of itself comes in place of what index.html says for all.
   if (/<title>/.test(page.head)) html = html.replace(/<title\b[^>]*>[^]*?<\/title\s*>\s*/i, "");

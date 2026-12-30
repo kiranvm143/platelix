@@ -1,0 +1,15 @@
+/* The gallery's own page. What the parts look like is in kit.css. */
+.gallery { max-width: 72rem; }
+.gallery-top { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: nowrap; gap: .25rem; overflow-x: auto; margin: 0 -1.25rem 2rem; padding: .5rem 1.25rem; background: var(--page); border-bottom: 1px solid var(--line); }
+.gallery-top button { flex: none; margin: 0; }
+.gallery section > h2 { scroll-margin-top: 5rem; margin-top: 3rem; }
+.gallery-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: 1.25rem; align-items: start; }
+.gallery-part { min-width: 0; padding: 1.25rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); }
+.gallery-part > h3 { margin: 0 0 1rem; }
+.gallery-show { display: grid; gap: 1rem; justify-items: start; }
+.gallery-show > :is(.field, .kit-carousel, .kit-alert, .kit-empty, .kit-folds, .kit-files, .tabs, [role=tabpanel], table, .kit-pages, .date-picker, .tree, .kit-card, .kit-cards, .kit-skeleton, .scroll-area) { width: 100%; margin: 0; }
+.gallery-show > p { margin: 0; }
+.gallery-code { margin-top: 1rem; border-top: 1px solid var(--line); }
+.gallery-code summary { padding: .7rem 0; color: var(--quiet); font-weight: 600; cursor: pointer; }
+.gallery-code pre { margin: 0; padding: .85rem; overflow-x: auto; background: var(--page); border-radius: var(--round); font: .85rem/1.5 ui-monospace, monospace; }
+.gallery-slide { display: grid; place-items: center; height: 10rem; font-size: 1.4rem; font-weight: 600; background: var(--kit-soft); }
