@@ -1,0 +1,119 @@
+{
+  "Platelix app": {
+    "prefix": "plapp",
+    "description": "A Platelix app: State, init and app",
+    "body": [
+      "namespace ${1:my_app}",
+      "",
+      "pub struct State {",
+      "    pub ${2:count}: platelix.Signal<${3:u64}>",
+      "}",
+      "",
+      "pub fn init(mut cx: platelix.Cx) -> State {",
+      "    State { $2: cx.signal(${4:0}) }",
+      "}",
+      "",
+      "pub fn app(mut v: platelix.View<State>) {",
+      "    v.main { v =>",
+      "        v.h1 { v => v.text(\"${5:Hello}\") }",
+      "        $0",
+      "    }",
+      "}"
+    ]
+  },
+  "Signal in State": {
+    "prefix": "plsignal",
+    "description": "A value that the page follows",
+    "body": [
+      "pub ${1:name}: platelix.Signal<${2:str}>"
+    ]
+  },
+  "Text that follows a signal": {
+    "prefix": "plshow",
+    "description": "v.show: text that changes with a signal",
+    "body": [
+      "v.show { s, r => ${1:\"Count: \\${r.get(s.${2:count})\\}\"} }"
+    ]
+  },
+  "Button with a click": {
+    "prefix": "plbutton",
+    "description": "A button and what a click does",
+    "body": [
+      "v.button { v =>",
+      "    v.on_click { s, cx => ${2:cx.update(mut s.${3:count}) { n => n += 1 \\}} }",
+      "    v.text(\"${1:Add}\")",
+      "}"
+    ]
+  },
+  "Part that comes and goes": {
+    "prefix": "plwhen",
+    "description": "v.when: a part shown only while the condition holds",
+    "body": [
+      "v.when({ s, r => ${1:r.get(s.${2:open})} }) { v =>",
+      "    $0",
+      "}"
+    ]
+  },
+  "List": {
+    "prefix": "pleach",
+    "description": "v.each: one row for each id",
+    "body": [
+      "v.ul { v =>",
+      "    v.each({ s, r => r.get(s.${1:order}) }) { v, id =>",
+      "        v.li { v =>",
+      "            $0",
+      "        }",
+      "    }",
+      "}"
+    ]
+  },
+  "Text field": {
+    "prefix": "plinput",
+    "description": "A labelled input bound to a signal",
+    "body": [
+      "v.label { v =>",
+      "    v.text(\"${1:Name}\")",
+      "    v.input { v =>",
+      "        v.value { s, r => r.get(s.${2:name}) }",
+      "        v.on_input { s, cx => cx.set(mut s.$2, cx.input()) }",
+      "    }",
+      "}"
+    ]
+  },
+  "Form that is sent": {
+    "prefix": "plform",
+    "description": "A form and what sending it does",
+    "body": [
+      "v.form { v =>",
+      "    v.on_submit { s, cx => ${1:save(mut s, mut cx)} }",
+      "    $0",
+      "    v.button { v =>",
+      "        v.attr(\"type\", \"submit\")",
+      "        v.text(\"${2:Save}\")",
+      "    }",
+      "}"
+    ]
+  },
+  "Page at an address": {
+    "prefix": "plpage",
+    "description": "v.page: what shows at an address (the state needs a platelix.Route)",
+    "body": [
+      "v.page({ s, r => r.at(s.${1:route}, \"${2:/about}\") }) { v =>",
+      "    v.h1 { v => v.text(\"${3:About}\") }",
+      "    $0",
+      "}"
+    ]
+  },
+  "Test": {
+    "prefix": "pltest",
+    "description": "A test that presses and reads by the names a person sees",
+    "body": [
+      "test \"${1:what the app must do}\" {",
+      "    let p = platelix.Page.open(init, app, \"/\")",
+      "    p.press(\"${2:Add}\")",
+      "    p.expect(\"${3:Count: 1}\")",
+      "    $0",
+      "}"
+    ]
+  }
+}
