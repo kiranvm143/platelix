@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { bug } from "./bug.mjs";
 import { ask } from "./agent.mjs";
+import { deploy } from "./deploy.mjs";
 import { dev } from "./dev.mjs";
 import { mcp } from "./mcp.mjs";
 import { baseOf, sizeOf } from "./host.mjs";
@@ -30,13 +31,17 @@ platelix build          write dist/, ready for a web server
     --most 60kb         fail if the front page needs more than this, with gzip
     --whole             keep the app in one file, where it would come in two parts
     --plain-names       leave out the hash in file names, for a server that names them itself
+platelix deploy [HOST]  build, then put it online: cloudflare, netlify, vercel or github
+                        (the host is remembered for next time)
+    --name NAME         the site's name on the host, if not the app's
+    --dry-run           build and get dist/ ready, and say what would run
 platelix upgrade [PATH] give a project the version of Platelix that this command has; undone if its tests then fail
     --keep              leave the new version in place even then
 platelix --version      say which version this is`;
 
 /** Take the options that `command` knows out of `args`. */
 function options(command, args) {
-  const said = {}, left = [], known = { build: ["--base", "--most", "--plain-names", "--whole"], dev: ["--base"], bug: ["--save"], review: ["--html", "--json", "--no-size"], look: ["--json"], upgrade: ["--keep"], see: ["--picture"], do: ["--enter"] }[command] ?? [];
+  const said = {}, left = [], known = { build: ["--base", "--most", "--plain-names", "--whole"], deploy: ["--base", "--most", "--whole", "--name", "--dry-run"], dev: ["--base"], bug: ["--save"], review: ["--html", "--json", "--no-size"], look: ["--json"], upgrade: ["--keep"], see: ["--picture"], do: ["--enter"] }[command] ?? [];
   for (let i = 0; i < args.length; i++) {
     const [name, given] = args[i].split(/=([^]*)/);
     if (!known.includes(name)) { left.push(args[i]); continue; }
@@ -44,6 +49,7 @@ function options(command, args) {
       if (name === "--base") said.base = baseOf(given ?? args[++i]);
       else if (name === "--most") said.most = sizeOf(given ?? args[++i]);
       else if (name === "--plain-names") said.hashed = false;
+      else if (name === "--name") { said.name = given ?? args[++i]; if (!said.name) throw new Error("--name needs the site's name, such as --name my-shop."); }
       else said[name.slice(2).replace("-", "_")] = true;
     } catch (e) { throw new Stop(e.message); }
   }
@@ -118,6 +124,11 @@ try {
     case "build": {
       const dist = await build(findRoot(), console.log, said);
       console.log(`Wrote ${relative(process.cwd(), dist) || "."}/`);
+      break;
+    }
+    case "deploy": {
+      if (arg?.startsWith("-")) throw new Stop(`There is no option ${arg}.\n\n${HELP}`);
+      await deploy(findRoot(), arg, { base: said.base, most: said.most, whole: said.whole, name: said.name, dry: said.dry_run });
       break;
     }
     case "see": case "why": case "do": {
