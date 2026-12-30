@@ -240,7 +240,7 @@ function scene(el) {
     gl = null;
     if (!gone) setTimeout(() => { if (!gone && !gl && living <= 8) lose?.restoreContext(); }, 100);
   });
-  el.addEventListener("webglcontextrestored", () => { start(); it.draw(); });
+  el.addEventListener("webglcontextrestored", () => { if (!gone) { start(); it.draw(); } });
   function start() {
     gl = el.getContext("webgl2");
     made = new Map();
@@ -451,9 +451,14 @@ function scene(el) {
       it.destroy();
       gone = true;
       living--;
-      if (gl) for (const x of made.values()) free(x);
-      // Browsers allow only a few of these at a time.
-      if (gl) lose?.loseContext();
+      parts.$changed = undefined;
+      if (!gl || gl.isContextLost()) return;
+      for (const x of made.values()) free(x);
+      // WebKit still evicts contexts lost by hand, reporting a second loss as an error.
+      // Give back the drawing buffer there and leave the loss to the browser.
+      if (navigator.vendor === "Apple Computer, Inc.") el.width = el.height = 0;
+      else lose?.loseContext();
+      gl = null;
     },
   };
 }

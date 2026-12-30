@@ -67,6 +67,9 @@ function worker(version, files, server, base) {
       const headers = new Headers(res.headers);
       // The body is no longer compressed.
       for (const h of ["content-encoding", "content-length"]) headers.delete(h);
+      // Safari can reuse a response from memory even after another worker takes over.
+      // Keep it in this version's cache alone, including when its name never changes.
+      headers.set("cache-control", "no-store");
       return cache.put(path, new Response(body, { headers }));
     }
     throw new Error(`Platelix: the server does not send ${path} as it was built, so this version is not kept.`);
@@ -81,14 +84,23 @@ function worker(version, files, server, base) {
   self.addEventListener("activate", (e) => e.waitUntil((async () => {
     for (const name of await caches.keys()) if (name.startsWith(START) && name !== NAME) await caches.delete(name);
   })()));
+  let latest = "", changing = false;
   self.addEventListener("message", (e) => {
     if (e.data === "platelix-start") self.skipWaiting();
-    if (e.data === "platelix-again") e.waitUntil(alone().then((yes) => yes && self.registration.waiting?.postMessage("platelix-start")));
+    if (e.data === "platelix-again") e.waitUntil(alone(e.source.id).then((yes) => {
+      const next = self.registration.waiting;
+      if (!yes || !next || (latest && latest !== e.source.id)) return;
+      changing = true;
+      next.postMessage("platelix-start");
+    }));
   });
   // Is one page all there is? One that has just gone counts a moment longer.
-  async function alone() {
+  // Never change while another page, even a reload of this one, is still starting.
+  async function alone(id) {
     for (let i = 0; i < 10; i++) {
-      if ((await self.clients.matchAll({ type: "window" })).length <= 1) return true;
+      const pages = await self.clients.matchAll({ type: "window" });
+      if (!pages.some((p) => p.id === id)) return false;
+      if (pages.length === 1) return true;
       await new Promise((ok) => setTimeout(ok, 100));
     }
     return false;
@@ -109,7 +121,8 @@ function worker(version, files, server, base) {
     // The page that goes still counts; when a new tab opens, the one that counts is staying.
     // Safari does not say which of the two it is. There the page itself asks, in offline.js.
     const next = self.registration.waiting, going = (request.isReloadNavigation ?? request.cache !== "default") ? 1 : 0;
-    if (page && next && !asked && (await self.clients.matchAll({ type: "window" })).length <= going) {
+    // A second reload during the handover must not start the old script with the new app.
+    if (page && (changing || (next && !asked && (await self.clients.matchAll({ type: "window" })).length <= going))) {
       asked = true;
       return new Response(`<!doctype html><script>(${change})()</script>`, { headers: { "content-type": "text/html" } });
     }
@@ -122,6 +135,7 @@ function worker(version, files, server, base) {
     // A page that the build has made as HTML is itself, and not the front page.
     const file = [pathname, ...(page ? [`${bare}/index.html`, `${bare}.html`] : [])].find((p) => Object.hasOwn(files, p)), own = file !== undefined;
     if (!own && (!page || server.some((p) => pathname.startsWith(p)) || /\.[^/]+$/.test(pathname))) return;
+    if (page) latest = e.resultingClientId;
     e.respondWith(answer(e.request, file ?? PAGE, page));
   });
 }
