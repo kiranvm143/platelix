@@ -1,4 +1,3 @@
-[![BloodPkg](https://bloodpkg.org/badge/kiranvm143/platelix.svg)](https://bloodpkg.org/pkg/kiranvm143/platelix/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/platelix-wordmark-dark.svg">
